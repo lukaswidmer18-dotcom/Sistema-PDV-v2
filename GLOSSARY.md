@@ -33,7 +33,7 @@ Representante comercial que pede Degustações pelo portal, sem login no sistema
 _Avoid_: Solicitante, requerente
 
 **Aparelho**:
-Celular em que um usuário está autorizado a usar o app; cada usuário tem um só por vez.
+Celular, na prática uma instalação do app, em que um usuário está autorizado a entrar; cada usuário tem um só por vez. Reinstalar o app, limpar os dados ou trocar de navegador conta como Aparelho novo.
 _Avoid_: Dispositivo, device, celular
 
 **Liberação de Aparelho**:

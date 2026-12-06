@@ -1,0 +1,26 @@
+# Protótipo do PWA em aparelhos reais
+
+Type: prototype
+Status: open
+Map: ../map.md
+
+## Question
+
+A decisão PWA (ticket "Stack do PWA do Promotor") se apoia em fatos de especificação e em relatos de tracker, e a pesquisa `docs/research/2026-12-capacidades-do-pwa.md` listou treze lacunas que só aparelho real resolve. Montar um PWA descartável, o menor possível, e rodar nele os seis testes abaixo em um iPhone e em um Android intermediário. O resultado confirma a decisão ou reabre o ticket "Stack do PWA do Promotor".
+
+O que o protótipo tem: HTTPS (qualquer hospedagem estática), manifesto, service worker, uma tela com botão de câmera ao vivo (`getUserMedia` e canvas, com marca d'água de data, hora e posição), uma fila de fotos em IndexedDB e um botão de envio para um endpoint de teste. Código descartável, fora do repositório da v2 ou numa pasta que não vira produto.
+
+| # | Teste | Aparelho | Reabre o ticket "Stack do PWA" se... | Alimenta |
+|---|---|---|---|---|
+| 1 | Posição com a tela bloqueada e o app em segundo plano, com economia de bateria ligada (Samsung, Xiaomi ou Motorola); ver se a posição volta sozinha ao reabrir | Android | a posição não voltar ao reabrir o app no início da Visita | Jornada, localização e LGPD |
+| 2 | Prompt de permissão de câmera e de localização a cada abertura do app instalado; trocar de rota e bloquear a tela com a câmera ativa | iPhone (iOS 26 ou 27) | o prompt aparecer mais de uma vez dentro de uma Visita, mesmo com o fluxo de fotos em uma tela só | Fluxo da Visita |
+| 3 | Fila em IndexedDB parada por mais de 7 dias, com o app instalado e sem abrir | iPhone | os dados forem apagados com o app instalado | Modelo de sincronização offline |
+| 4 | Envio de 20 fotos com o app fechado logo depois de enfileirar | iPhone e Android | (só informa) o esperado é não enviar no iPhone; medir quanto o Android conclui com Background Sync | Modelo de sincronização offline |
+| 5 | Fluxo de 30 a 40 fotos seguidas com marca d'água, em um iPhone mais antigo da frota | iPhone antigo | a página cair ou a foto sair sem marca d'água, mesmo reduzindo a resolução | Fluxo da Visita |
+| 6 | Restaurar backup do iCloud ou do Google em aparelho novo e ver se a chave do Aparelho volta | iPhone e Android | (só informa) define quantos pedidos de Liberação esperar na troca de celular | Vínculo do Aparelho (regra de Liberação) |
+
+Pendências para começar:
+- O dono do produto **não confirmou** se tem acesso a um iPhone (iOS 26 ou 27), a um iPhone mais antigo e a um Android intermediário com economia de bateria de fabricante. Sem iPhone, os testes 2, 3 e 5 ficam "não garantidos" e a decisão PWA no iPhone segue com o risco registrado.
+- O dev é Windows, sem Mac: depurar o iPhone é limitado (o Web Inspector do Safari está no Mac). O Android depura pelo Chrome remoto, por cabo.
+
+Quando resolvido, o ticket registra o resultado de cada teste (passou, falhou, não testado e por quê) e linka o protótipo como asset.
