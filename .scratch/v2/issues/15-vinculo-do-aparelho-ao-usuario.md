@@ -1,7 +1,7 @@
 # Vínculo do Aparelho ao usuário
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: 05
 Map: ../map.md
 
@@ -20,3 +20,15 @@ Falta definir os detalhes:
 - Um mesmo Aparelho pode ser usado por mais de um usuário (celular compartilhado)?
 
 Relaciona-se com "Antifraude: sinais e consequências" (10) e "Modelo de sincronização offline" (08); a forma de identificar o Aparelho depende de "Capacidades nativas do app Android" (01).
+
+## Answer
+
+Resolvido com o dono do produto em 06/12/2026 (antes do ticket 05, porque as respostas não dependem dele):
+
+1. **Escopo:** vale para todo login no app Android (Promotor e Supervisor). O painel web do Admin fica fora; uma sessão única por vez no painel continua como opção a avaliar depois.
+2. **Primeiro acesso:** o Aparelho do primeiro login é vinculado automaticamente.
+3. **Outro Aparelho:** o app bloqueia e mostra "aguardando liberação". Gera um pedido de Liberação de Aparelho com usuário, modelo do Aparelho, data e localização. Só o Admin libera; o Supervisor vê os pedidos da própria equipe, sem liberar.
+4. **Aparelho antigo:** perde o acesso no momento da liberação do novo, mas pode enviar registros offline pendentes por até 7 dias, sem criar nada novo.
+5. **Reinstalar/formatar:** reinstalar o app no mesmo Aparelho não exige liberação; formatar conta como Aparelho novo. A confirmação técnica do identificador fica com "Capacidades nativas do app Android" (01).
+6. **Desvincular:** o Admin pode desvincular um Aparelho a qualquer momento e consultar o histórico de Aparelhos de cada usuário.
+7. **Compartilhado:** um Aparelho fica vinculado a um único usuário; outro usuário tentando entrar nele também precisa de liberação.

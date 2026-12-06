@@ -24,6 +24,8 @@ Uma especificação completa da v2, pronta para virar tickets de desenvolvimento
 
 <!-- uma linha por ticket resolvido: [título](issues/NN-slug.md): resumo da resposta -->
 
+- [Vínculo do Aparelho ao usuário](issues/15-vinculo-do-aparelho-ao-usuario.md): um Aparelho por usuário no app Android; primeiro login vincula; troca só com Liberação do Admin; antigo só sincroniza pendências por 7 dias; Admin desvincula e vê histórico.
+
 ## Not yet specified
 
 - **Estratégia de migração e virada da v1 para a v2:** ordem de migração, período em paralelo, o que acontece com Visitas em andamento no dia da virada. Depende do inventário dos dados da v1.
