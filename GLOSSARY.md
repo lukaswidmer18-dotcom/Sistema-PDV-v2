@@ -1,0 +1,96 @@
+# Controle de PDV
+
+Gestão da execução no ponto de venda: o escritório planeja onde os promotores vão, os promotores executam e registram as visitas, e a gestão mede a qualidade dessa execução.
+
+## Organização e pessoas
+
+**Empresa**:
+Unidade de negócio do grupo (ex.: Bello, Levo, Pluma) dona dos seus PDVs, produtos, promotores e relatórios.
+_Avoid_: Cliente, tenant, marca
+
+**Admin**:
+Usuário do escritório que configura e acompanha toda a operação de uma Empresa.
+_Avoid_: Backoffice, gestor
+
+**Supervisor**:
+Gestor regional que acompanha e avalia somente a própria equipe de Promotores.
+_Avoid_: Coordenador, líder
+
+**Promotor**:
+Funcionário de campo que executa as Visitas aos PDVs.
+_Avoid_: Repositor, merchandiser, vendedor
+
+**Vendedor**:
+Representante comercial que pede Degustações pelo portal, sem login no sistema.
+_Avoid_: Solicitante, requerente
+
+## Planejamento
+
+**PDV**:
+Ponto de venda (loja do varejo) onde a Empresa quer presença dos seus produtos.
+_Avoid_: Loja, cliente, estabelecimento
+
+**Clifor**:
+Código do PDV no sistema comercial da Empresa.
+_Avoid_: Código do cliente
+
+**Rota**:
+Lista ordenada de PDVs que um Promotor deve visitar em uma data.
+_Avoid_: Roteiro, agenda, itinerário
+
+**Frequência de visita**:
+Com que regularidade um PDV deve receber Visitas, definida pela importância dele.
+_Avoid_: Periodicidade, cadência
+
+## Execução
+
+**Jornada**:
+Período de trabalho do Promotor em um dia, do início ao fim declarados no app.
+_Avoid_: Expediente, turno
+
+**Visita**:
+Presença de um Promotor em um PDV, do início ao encerramento, com tudo o que foi registrado nela.
+_Avoid_: Atendimento, check-in
+
+**Visita fora da rota**:
+Visita a um PDV que não estava na Rota do Promotor naquela data.
+
+**Justificativa**:
+Explicação do Promotor para um PDV da Rota que não recebeu Visita.
+
+**Checklist**:
+Sequência ordenada de perguntas e fotos que o Promotor cumpre em toda Visita.
+_Avoid_: Formulário, questionário
+
+**Foto de fachada**:
+Primeiro item do Checklist, que comprova a presença do Promotor no PDV e libera o resto da Visita.
+
+**Validade**:
+Registro da data de vencimento e quantidade de um Produto encontrado no PDV.
+
+**Ruptura**:
+Registro das quantidades de um Produto na gôndola, no depósito e separadas para troca.
+_Avoid_: Falta, estoque
+
+**Pesquisa de preço**:
+Registro do preço de um Produto no PDV, opcionalmente comparado ao de um concorrente.
+
+**Caixas abertas**:
+Quantidade de caixas de produto que o Promotor abriu para abastecer o PDV na Visita.
+
+## Medição
+
+**Execução Perfeita**:
+Nota de 0 a 100 da qualidade da execução em um PDV, composta por Pilares ponderados.
+_Avoid_: Perfect Store, score da loja
+
+**Pilar**:
+Dimensão avaliada na Execução Perfeita (ex.: disponibilidade, preço, espaço na gôndola).
+
+## Degustação
+
+**Degustação**:
+Ação promocional em um PDV, pedida por um Vendedor e aprovada ou reprovada pelo Admin.
+
+**Código de acompanhamento**:
+Código entregue ao Vendedor ao pedir uma Degustação, que permite consultar só aquele pedido.

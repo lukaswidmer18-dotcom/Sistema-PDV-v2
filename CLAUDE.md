@@ -11,7 +11,7 @@ tickets em português).
 
 ### Issue tracker
 
-Issues, tickets e o mapa do wayfinder ficam no GitHub Issues do repo da v2 (via `gh`). See `docs/agents/issue-tracker.md`.
+Provisório: tickets e o mapa do wayfinder ficam em markdown em `.scratch/` até o repo do GitHub ser conectado; depois migram para o GitHub Issues (`docs/agents/issue-tracker-github.md`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
