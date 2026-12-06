@@ -24,6 +24,14 @@ _Avoid_: Repositor, merchandiser, vendedor
 Representante comercial que pede Degustações pelo portal, sem login no sistema.
 _Avoid_: Solicitante, requerente
 
+**Aparelho**:
+Celular em que um usuário está autorizado a usar o app; cada usuário tem um só por vez.
+_Avoid_: Dispositivo, device, celular
+
+**Liberação de Aparelho**:
+Autorização do Admin para que um usuário passe a usar um Aparelho novo no lugar do anterior.
+_Avoid_: Desbloqueio, troca de device
+
 ## Planejamento
 
 **PDV**:

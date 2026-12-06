@@ -1,0 +1,22 @@
+# Vínculo do Aparelho ao usuário
+
+Type: grilling
+Status: open
+Blocked by: 05
+Map: ../map.md
+
+## Question
+
+Premissa já decidida pelo dono do produto (06/12/2026): por segurança, cada usuário só pode usar o app em um único Aparelho; tentar entrar de outro Aparelho exige liberação do Admin.
+
+Falta definir os detalhes:
+
+- A regra vale para quais perfis e canais (app Android do Promotor, Supervisor no app, painel web do Admin)?
+- O primeiro Aparelho fica vinculado automaticamente no primeiro login?
+- O que o usuário vê ao tentar entrar em outro Aparelho, e o que o Admin recebe (pedido de liberação com modelo do Aparelho, data e local)? Só o Admin libera, ou o Supervisor da equipe também?
+- Ao liberar um Aparelho novo, o que acontece com o antigo e com os registros offline que ainda não sincronizaram nele?
+- Reinstalar o app ou formatar o celular conta como Aparelho novo?
+- O Admin pode desvincular um Aparelho sem pedido (perda, roubo, desligamento) e consultar o histórico de Aparelhos de cada usuário?
+- Um mesmo Aparelho pode ser usado por mais de um usuário (celular compartilhado)?
+
+Relaciona-se com "Antifraude: sinais e consequências" (10) e "Modelo de sincronização offline" (08); a forma de identificar o Aparelho depende de "Capacidades nativas do app Android" (01).

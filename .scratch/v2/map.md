@@ -16,6 +16,7 @@ Uma especificação completa da v2, pronta para virar tickets de desenvolvimento
   - Perfis: Admin, Supervisor e Promotor. O Vendedor pede Degustação sem login, com Código de acompanhamento.
   - App só para Android.
   - Escopo: tudo o que a v1 faz, corrigido; offline-first; antifraude; localização só durante a Jornada; nota de Execução Perfeita; Frequência de visita por importância do PDV; Supervisor; separação por Empresa.
+  - Um único Aparelho por usuário; entrar de outro Aparelho exige liberação do Admin (detalhes no ticket "Vínculo do Aparelho ao usuário", 06/12/2026).
   - Equipe: o dono do produto e o Claude. Entrega em fases (base → Visita completa → indicadores), sem data fixa.
 - **Tracker provisório:** markdown em `.scratch/v2/`; migra para o GitHub Issues quando o repo for conectado.
 
