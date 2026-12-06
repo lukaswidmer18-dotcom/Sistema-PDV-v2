@@ -1,6 +1,6 @@
 # Sistema PDV v2
 
-Nova versão do sistema de controle de promotores nos pontos de venda do Grupo Pluma (Bello, Levo, Pluma): app para Android e iPhone (promotores e supervisores) e painel web (administração).
+Nova versão do sistema de controle de promotores nos pontos de venda do Grupo Pluma (Bello, Levo, Pluma): PWA para Android e iPhone (promotores e supervisores), acessado por link e painel web (administração).
 
 **Estado:** planejamento. Ainda não há código.
 

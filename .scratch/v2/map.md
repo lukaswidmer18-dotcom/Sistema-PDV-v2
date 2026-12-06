@@ -14,7 +14,7 @@ Uma especificação completa da v2, pronta para virar tickets de desenvolvimento
   - Sem migração de dados da v1: a v2 começa do zero, sem histórico e sem v1 e v2 em paralelo (decisão do dono do produto, 06/12/2026, que revisou a premissa de 05/12 de migrar tudo).
   - Separação por Empresa desde o início (`docs/adr/0002-separacao-por-empresa-desde-o-inicio.md`).
   - Perfis: Admin, Supervisor, Promotor e Diretoria (só leitura, sem Empresa; incluída em 06/12/2026). O Vendedor pede Degustação sem login, com Código de acompanhamento.
-  - App para Android e iPhone (iPhone incluído em 06/12/2026).
+  - O app do Promotor é um **PWA** (acessado por link e instalado na tela inicial), no Android e no iPhone, sem app nativo e sem loja (decisão do dono do produto, 06/12/2026, que substituiu app nativo; limites e consequências em "Stack do PWA do Promotor").
   - Escopo: tudo o que a v1 faz, corrigido; offline-first; antifraude; localização só durante a Jornada; nota de Execução Perfeita; Frequência de visita por importância do PDV; Supervisor; separação por Empresa.
   - Um único Aparelho por usuário; entrar de outro Aparelho exige liberação do Admin (detalhes no ticket "Vínculo do Aparelho ao usuário", 06/12/2026).
   - Equipe: o dono do produto e o Claude. Entrega em fases (base → Visita completa → indicadores), sem data fixa.
@@ -26,9 +26,9 @@ Uma especificação completa da v2, pronta para virar tickets de desenvolvimento
 
 - [Perfis e permissões](issues/05-perfis-e-permissoes.md): quatro perfis (Admin por Empresa e só ele monta Rotas; Supervisor só consulta, sinaliza e aprova Justificativas nas Regiões dele; Promotor só executa; Diretoria só leitura, sem Empresa); Região é lista plana por Empresa com no máximo um Supervisor, e Promotor e PDV pertencem a uma só; Rota só com PDVs da Região do Promotor; Visita encerrada nunca se apaga, o Admin anula com motivo.
 - [Modelo de separação por Empresa](issues/04-modelo-de-separacao-por-empresa.md): nada é compartilhado entre Empresas; mesma loja física em duas Empresas são dois PDVs; usuário pertence a uma só Empresa (login único no sistema); Promotor transferido ganha cadastro novo; visão do grupo só de leitura; Empresa nova criada fora do app; isolamento lógico num banco só.
-- [Capacidades nativas do app (Android e iPhone)](issues/01-capacidades-nativas-do-app.md): Capacitor 9 e RN/Expo 58 cobrem GPS falso, câmera, SQLite, segundo plano e ID do Aparelho, mas nenhum entrega foto ao vivo com marca d'água pronta; plugins de segundo plano do Capacitor são de comunidade/pagos e sem verificação na v9; Keychain do iPhone não documentado; lacunas pedem aparelho real. Não escolhe a stack.
+- [Capacidades nativas do app (Android e iPhone)](issues/01-capacidades-nativas-do-app.md): Capacitor 9 e RN/Expo 58 cobrem GPS falso, câmera, SQLite, segundo plano e ID do Aparelho, mas nenhum entrega foto ao vivo com marca d'água pronta; plugins de segundo plano do Capacitor são de comunidade/pagos e sem verificação na v9; Keychain do iPhone não documentado; lacunas pedem aparelho real. Não escolhe a stack. Feita para app nativo; o dono do produto escolheu PWA depois (06/12/2026), então vale só como contraste.
 - [Intervalo de almoço no app sem REP-P](issues/02-intervalo-de-almoco-no-app-sem-rep-p.md): o risco central é o art. 62, I da CLT (Jornada, Visitas, Rota e GPS pesam mais que o almoço); rótulo não protege; ônus da prova é do empregador (Tema 73); depende de fatos do jurídico/RH (ticket "Validar o enquadramento dos Promotores"). Não decide manter ou tirar o almoço.
-- [Vínculo do Aparelho ao usuário](issues/15-vinculo-do-aparelho-ao-usuario.md): um Aparelho por usuário no app; primeiro login vincula; troca só com Liberação do Admin; antigo só sincroniza pendências por 7 dias; Admin desvincula e vê histórico.
+- [Vínculo do Aparelho ao usuário](issues/15-vinculo-do-aparelho-ao-usuario.md): um Aparelho por usuário no app; primeiro login vincula; troca só com Liberação do Admin; antigo só sincroniza pendências por 7 dias; Admin desvincula e vê histórico. A resposta sobre reinstalar e formatar foi reaberta pela decisão PWA e será refeita em "Stack do PWA do Promotor".
 
 ## Not yet specified
 
@@ -36,7 +36,7 @@ Uma especificação completa da v2, pronta para virar tickets de desenvolvimento
 - **Autenticação e sessão:** login por e-mail ou usuário curto (o identificador é único no sistema todo), recuperação de senha, tempo de sessão, bloqueio por tentativas, e se o painel web do Admin precisa de verificação em duas etapas. Surgiu nos tickets "Modelo de separação por Empresa" e "Perfis e permissões".
 - **Notificações:** o que avisa quem (Promotor sobre nota que caiu, Supervisor sobre Visita suspeita, Admin sobre Degustação nova) e por qual canal.
 - **Identidade visual e padrões de tela do app e do painel:** marcas por Empresa ou uma identidade única do grupo.
-- **Qualidade e entrega:** estratégia de testes, CI, ambientes (homologação e produção) e distribuição do app (Play Store ou APK direto no Android; App Store, TestFlight ou distribuição corporativa no iPhone, com conta de desenvolvedor Apple). Pesquisa de capacidades nativas deixou aberto se Play Store e App Store aceitam rastreamento de Jornada exigido pelo empregador (declaração de FGS e `ACCESS_FINE_LOCATION` no Play, obrigatória em 27/01/2027).
+- **Qualidade e entrega:** estratégia de testes, CI, ambientes (homologação e produção) e entrega do PWA (domínio e HTTPS, como o Promotor instala no Android e no iPhone, como uma versão nova chega ao celular sem o Promotor perceber). Sem loja: as questões de Play Store e App Store saíram com a decisão PWA.
 - **Integração com o sistema comercial:** importar PDVs, Clifor e produtos automaticamente em vez de planilha. Inclui como entra a carga inicial dos cadastros (PDVs, produtos, Promotores), já que não há migração da v1.
 
 ## Out of scope
