@@ -5,7 +5,7 @@ Gestão da execução no ponto de venda: o escritório planeja onde os promotore
 ## Organização e pessoas
 
 **Empresa**:
-Unidade de negócio do grupo (ex.: Bello, Levo, Pluma) dona dos seus PDVs, produtos, promotores e relatórios.
+Unidade de negócio do grupo (ex.: Bello, Levo, Pluma) dona dos seus PDVs, Produtos, Checklists, Promotores, Rotas, Visitas e relatórios. Nada é compartilhado entre Empresas.
 _Avoid_: Cliente, tenant, marca
 
 **Admin**:
@@ -13,11 +13,19 @@ Usuário do escritório que configura e acompanha toda a operação de uma Empre
 _Avoid_: Backoffice, gestor
 
 **Supervisor**:
-Gestor regional que acompanha e avalia somente a própria equipe de Promotores.
+Gestor regional que acompanha e avalia somente os Promotores das Regiões sob sua responsabilidade.
 _Avoid_: Coordenador, líder
 
+**Região**:
+Divisão da Empresa em áreas de atuação sem sobreposição, às quais pertencem PDVs e Promotores; tem no máximo um Supervisor.
+_Avoid_: Território, praça, área, equipe
+
+**Diretoria**:
+Perfil do grupo, sem Empresa própria, que apenas consulta painéis e relatórios de todas as Empresas.
+_Avoid_: Visão do grupo, super admin
+
 **Promotor**:
-Funcionário de campo que executa as Visitas aos PDVs.
+Funcionário de campo de uma única Empresa, que executa as Visitas aos PDVs dela.
 _Avoid_: Repositor, merchandiser, vendedor
 
 **Vendedor**:
@@ -35,7 +43,7 @@ _Avoid_: Desbloqueio, troca de device
 ## Planejamento
 
 **PDV**:
-Ponto de venda (loja do varejo) onde a Empresa quer presença dos seus produtos.
+Ponto de venda (loja do varejo) onde a Empresa quer presença dos seus produtos. A mesma loja física atendida por duas Empresas são dois PDVs, cada um com seu Clifor.
 _Avoid_: Loja, cliente, estabelecimento
 
 **Clifor**:
@@ -64,7 +72,11 @@ _Avoid_: Atendimento, check-in
 Visita a um PDV que não estava na Rota do Promotor naquela data.
 
 **Justificativa**:
-Explicação do Promotor para um PDV da Rota que não recebeu Visita.
+Explicação do Promotor para um PDV da Rota que não recebeu Visita, aprovada ou reprovada pelo Supervisor ou pelo Admin.
+
+**Visita anulada**:
+Visita encerrada que o Admin, com motivo, tirou das notas e relatórios sem apagá-la.
+_Avoid_: Visita excluída, Visita removida
 
 **Checklist**:
 Sequência ordenada de perguntas e fotos que o Promotor cumpre em toda Visita.

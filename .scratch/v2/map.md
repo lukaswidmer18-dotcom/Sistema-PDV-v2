@@ -2,7 +2,7 @@
 
 ## Destination
 
-Uma especificação completa da v2, pronta para virar tickets de desenvolvimento com `/to-spec` e `/to-tickets`: o que o sistema faz, para quem, com que arquitetura, e como os dados da v1 chegam até ele.
+Uma especificação completa da v2, pronta para virar tickets de desenvolvimento com `/to-spec` e `/to-tickets`: o que o sistema faz, para quem, com que arquitetura. A v2 é um projeto novo e multiempresas; a v1 só empresta as regras de negócio.
 
 ## Notes
 
@@ -11,9 +11,9 @@ Uma especificação completa da v2, pronta para virar tickets de desenvolvimento
 - **Fontes:** v1 em https://github.com/lukaswidmer18-dotcom/SISTEMA-CONTROLE-DE-PDV (referência de regras); `docs/research/2026-12-diagnostico-v1.md`; `docs/research/2026-12-pesquisa-mercado.md`.
 - **Premissas fixadas no mapeamento (05/12/2026):**
   - Código novo, com a v1 como referência de regras e origem dos dados (`docs/adr/0001-reescrita-com-a-v1-como-referencia.md`).
-  - Migrar todos os dados da v1, inclusive o histórico; v1 e v2 em paralelo por um período curto.
+  - Sem migração de dados da v1: a v2 começa do zero, sem histórico e sem v1 e v2 em paralelo (decisão do dono do produto, 06/12/2026, que revisou a premissa de 05/12 de migrar tudo).
   - Separação por Empresa desde o início (`docs/adr/0002-separacao-por-empresa-desde-o-inicio.md`).
-  - Perfis: Admin, Supervisor e Promotor. O Vendedor pede Degustação sem login, com Código de acompanhamento.
+  - Perfis: Admin, Supervisor, Promotor e Diretoria (só leitura, sem Empresa; incluída em 06/12/2026). O Vendedor pede Degustação sem login, com Código de acompanhamento.
   - App para Android e iPhone (iPhone incluído em 06/12/2026).
   - Escopo: tudo o que a v1 faz, corrigido; offline-first; antifraude; localização só durante a Jornada; nota de Execução Perfeita; Frequência de visita por importância do PDV; Supervisor; separação por Empresa.
   - Um único Aparelho por usuário; entrar de outro Aparelho exige liberação do Admin (detalhes no ticket "Vínculo do Aparelho ao usuário", 06/12/2026).
@@ -24,19 +24,24 @@ Uma especificação completa da v2, pronta para virar tickets de desenvolvimento
 
 <!-- uma linha por ticket resolvido: [título](issues/NN-slug.md): resumo da resposta -->
 
+- [Perfis e permissões](issues/05-perfis-e-permissoes.md): quatro perfis (Admin por Empresa e só ele monta Rotas; Supervisor só consulta, sinaliza e aprova Justificativas nas Regiões dele; Promotor só executa; Diretoria só leitura, sem Empresa); Região é lista plana por Empresa com no máximo um Supervisor, e Promotor e PDV pertencem a uma só; Rota só com PDVs da Região do Promotor; Visita encerrada nunca se apaga, o Admin anula com motivo.
+- [Modelo de separação por Empresa](issues/04-modelo-de-separacao-por-empresa.md): nada é compartilhado entre Empresas; mesma loja física em duas Empresas são dois PDVs; usuário pertence a uma só Empresa (login único no sistema); Promotor transferido ganha cadastro novo; visão do grupo só de leitura; Empresa nova criada fora do app; isolamento lógico num banco só.
+- [Capacidades nativas do app (Android e iPhone)](issues/01-capacidades-nativas-do-app.md): Capacitor 9 e RN/Expo 58 cobrem GPS falso, câmera, SQLite, segundo plano e ID do Aparelho, mas nenhum entrega foto ao vivo com marca d'água pronta; plugins de segundo plano do Capacitor são de comunidade/pagos e sem verificação na v9; Keychain do iPhone não documentado; lacunas pedem aparelho real. Não escolhe a stack.
+- [Intervalo de almoço no app sem REP-P](issues/02-intervalo-de-almoco-no-app-sem-rep-p.md): o risco central é o art. 62, I da CLT (Jornada, Visitas, Rota e GPS pesam mais que o almoço); rótulo não protege; ônus da prova é do empregador (Tema 73); depende de fatos do jurídico/RH (ticket "Validar o enquadramento dos Promotores"). Não decide manter ou tirar o almoço.
 - [Vínculo do Aparelho ao usuário](issues/15-vinculo-do-aparelho-ao-usuario.md): um Aparelho por usuário no app; primeiro login vincula; troca só com Liberação do Admin; antigo só sincroniza pendências por 7 dias; Admin desvincula e vê histórico.
 
 ## Not yet specified
 
-- **Estratégia de migração e virada da v1 para a v2:** ordem de migração, período em paralelo, o que acontece com Visitas em andamento no dia da virada. Depende do inventário dos dados da v1.
 - **Relatórios e painéis do Admin e do Supervisor:** quais telas de indicadores, exportações (Excel/PDF) e filtros a v2 precisa ter. Depende da nota de Execução Perfeita e dos perfis.
+- **Autenticação e sessão:** login por e-mail ou usuário curto (o identificador é único no sistema todo), recuperação de senha, tempo de sessão, bloqueio por tentativas, e se o painel web do Admin precisa de verificação em duas etapas. Surgiu nos tickets "Modelo de separação por Empresa" e "Perfis e permissões".
 - **Notificações:** o que avisa quem (Promotor sobre nota que caiu, Supervisor sobre Visita suspeita, Admin sobre Degustação nova) e por qual canal.
 - **Identidade visual e padrões de tela do app e do painel:** marcas por Empresa ou uma identidade única do grupo.
-- **Qualidade e entrega:** estratégia de testes, CI, ambientes (homologação e produção) e distribuição do app (Play Store ou APK direto no Android; App Store, TestFlight ou distribuição corporativa no iPhone, com conta de desenvolvedor Apple).
-- **Integração com o sistema comercial:** importar PDVs, Clifor e produtos automaticamente em vez de planilha.
+- **Qualidade e entrega:** estratégia de testes, CI, ambientes (homologação e produção) e distribuição do app (Play Store ou APK direto no Android; App Store, TestFlight ou distribuição corporativa no iPhone, com conta de desenvolvedor Apple). Pesquisa de capacidades nativas deixou aberto se Play Store e App Store aceitam rastreamento de Jornada exigido pelo empregador (declaração de FGS e `ACCESS_FINE_LOCATION` no Play, obrigatória em 27/01/2027).
+- **Integração com o sistema comercial:** importar PDVs, Clifor e produtos automaticamente em vez de planilha. Inclui como entra a carga inicial dos cadastros (PDVs, produtos, Promotores), já que não há migração da v1.
 
 ## Out of scope
 
+- Migração dos dados da v1 e período em paralelo com a v1: o dono do produto decidiu em 06/12/2026 que a v2 começa do zero e só aproveita a ideia e as regras da v1. Ticket [Inventário dos dados da v1](issues/03-inventario-dos-dados-da-v1.md) fechado sem levantamento; a estratégia de migração e virada saiu do mapa.
 - Reconhecimento de imagem por IA (share de gôndola, ruptura e planograma pela foto): fase futura; a v2 só padroniza as fotos.
 - Gamificação completa (pontos, conquistas, competições): fase futura; a v2 mantém o ranking.
 - Controle de despesas e quilometragem.
