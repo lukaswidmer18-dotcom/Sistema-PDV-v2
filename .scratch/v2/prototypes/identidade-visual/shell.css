@@ -1,0 +1,72 @@
+/* PROTÓTIPO DESCARTÁVEL. Casca neutra: molduras, legendas e alternador.
+   Nada aqui faz parte do design avaliado; cada direção só estiliza o que está dentro de .screen.v-<chave>. */
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font: 14px/1.5 system-ui, sans-serif;
+  background: #e6e7ea;
+  color: #1c1d21;
+  min-height: 100vh;
+  padding-bottom: 96px;
+}
+body[data-shell='escuro'] { background: #0f1013; color: #e7e8ea; }
+
+.shell-head { padding: 20px 28px 4px; max-width: 1480px; margin: 0 auto; }
+.shell-head h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .01em; }
+.shell-head p { margin: 4px 0 0; font-size: 13px; opacity: .72; max-width: 900px; }
+.shell-head .tag {
+  display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; margin-right: 8px;
+  border-radius: 9px; background: #b4540a; color: #fff; vertical-align: 1px;
+}
+
+.stage { display: flex; flex-wrap: wrap; gap: 36px; padding: 24px 28px 40px; max-width: 1480px; margin: 0 auto; align-items: flex-start; }
+.stage.col { flex-direction: column; flex-wrap: nowrap; }
+figure { margin: 0; min-width: 0; max-width: 100%; }
+.stage.col figure { width: 100%; }
+figcaption { font-size: 12px; font-weight: 600; margin: 0 0 8px 4px; opacity: .8; }
+
+/* Celular */
+.phone {
+  width: 390px; height: 800px; border-radius: 34px; padding: 10px;
+  background: #0b0b0d; box-shadow: 0 10px 30px #0004;
+}
+.phone .screen { width: 100%; height: 100%; border-radius: 26px; overflow: auto; }
+
+/* Navegador (painel e portal) */
+.browser {
+  width: 1280px; max-width: 100%; border-radius: 12px; overflow: hidden;
+  background: #cfd1d6; box-shadow: 0 10px 30px #0003;
+}
+.browser .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #d9dbe0; }
+.browser .dots { display: flex; gap: 6px; }
+.browser .dots i { width: 10px; height: 10px; border-radius: 50%; background: #a8abb3; }
+.browser .url {
+  flex: 1; background: #f4f5f7; color: #4a4d55; border-radius: 6px; padding: 3px 10px;
+  font: 12px/1.4 ui-monospace, Consolas, monospace;
+}
+.browser.desk .screen { height: 720px; overflow: auto; }
+.browser.portal { width: 760px; max-width: 100%; }
+.browser.portal .screen { min-height: 760px; }
+.browser.portal-m { width: 390px; }
+.browser.portal-m .screen { height: 780px; overflow: auto; }
+
+/* Alternador flutuante */
+.switcher {
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99999;
+  display: flex; align-items: center; gap: 6px; padding: 6px;
+  background: #16171b; color: #f4f4f6; border-radius: 999px; box-shadow: 0 6px 22px #0006;
+  font: 13px/1 system-ui, sans-serif; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: center;
+}
+.switcher button {
+  font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer;
+  height: 34px; padding: 0 12px; border-radius: 999px;
+}
+.switcher button:hover { background: #ffffff1f; }
+.switcher button[aria-pressed='true'] { background: #f4f4f6; color: #16171b; font-weight: 650; }
+.switcher .sep { width: 1px; height: 20px; background: #ffffff33; margin: 0 4px; }
+.switcher .nome { min-width: 200px; text-align: center; font-weight: 650; padding: 0 6px; }
+.switcher .arrow { width: 34px; padding: 0; font-size: 18px; }
+.switcher .hint { opacity: .55; font-size: 11px; padding: 0 8px; }
+body.clean .switcher, body.clean .shell-head { display: none; }
+body.clean .stage { padding-top: 12px; }
