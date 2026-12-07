@@ -100,3 +100,4 @@ Decidido em 06/12/2026 com o dono do produto, em uma rodada de 8 itens, todos ac
 
 - 06/12/2026: o dono do produto respondeu "pode gravar" logo depois da rodada 1, sem resumo intermediário; interpretei como aceite das 8 recomendações.
 - A rodada refina dois pontos do ticket 09: o encerramento das esquecidas passa para as 03:00 locais do dia seguinte e o "dia local do PDV" passa a ser o dia no fuso da Região.
+- 07/12/2026 (ticket "Nota de Execução Perfeita"): a lista de Produtos vinculados ao PDV quando a Visita começa é gravada com a Visita (é o universo da Disponibilidade, da Validade e do Preço, e a correção do Admin recalcula com ela); o app mostra "nota ao sincronizar" enquanto a Visita está na fila, pois a nota é calculada só no servidor; e o dia da Rota fecha às 03:00 locais do dia seguinte para a Cobertura.

@@ -36,3 +36,7 @@ Resolvido em conversa com o dono do produto em 06/12/2026.
 - Desativar um usuário (desligamento) guarda o histórico dele, como na transferência de Promotor.
 
 Fica para outros tickets: efeito de Justificativa e de Visita sinalizada no ranking e na nota (tickets 10 e 12); quem vê o trajeto de localização (11); como a Frequência de visita sugere a Rota (13); autenticação e sessão (sem ticket, em "Not yet specified").
+
+## Comments
+
+- 07/12/2026 (ticket "Antifraude: sinais e consequências"): refina o Supervisor. "Sinaliza Visita como suspeita ou a revisar" vira: o Supervisor marca à mão qualquer Visita como "a revisar" ou dá o veredito "suspeita", com nota; o Admin reverte o veredito do Supervisor, e o Supervisor não reverte o do Admin. Só o Admin anula Visita e corrige a coordenada do PDV. Visita sinalizada não muda nota, Cobertura nem Ranking.

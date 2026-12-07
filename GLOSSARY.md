@@ -99,17 +99,43 @@ _Avoid_: Falta, estoque
 **Pesquisa de preço**:
 Registro do preço de um Produto no PDV, opcionalmente comparado ao de um concorrente.
 
+**Preço sugerido**:
+Preço de venda ao consumidor que a Empresa espera ver no PDV para um Produto, cadastrado pelo Admin. Só o Produto que o tem entra na pontuação de Preço.
+
 **Caixas abertas**:
 Quantidade de caixas de produto que o Promotor abriu para abastecer o PDV na Visita.
 
 ## Medição
 
 **Execução Perfeita**:
-Nota de 0 a 100 da qualidade da execução em um PDV, composta por Pilares ponderados.
+Nota de 0 a 100 da qualidade da execução em uma Visita completa, composta por Pilares ponderados. A de um PDV, Promotor, Região ou Empresa em um período é a média das Visitas completas.
 _Avoid_: Perfect Store, score da loja
 
 **Pilar**:
-Dimensão avaliada na Execução Perfeita (ex.: disponibilidade, preço, espaço na gôndola).
+Dimensão avaliada na Execução Perfeita. Três são do sistema (Disponibilidade, Validade e Preço); os demais o Admin da Empresa cria a partir do Checklist (ex.: espaço na gôndola, ponto extra).
+
+**Cobertura**:
+Proporção das entradas de Rota já encerradas de um Promotor que tiveram Visita completa, sem contar as com Justificativa aprovada. Visita fora da rota não a aumenta.
+_Avoid_: Aderência à rota
+
+**Ranking**:
+Ordem dos Promotores de uma Empresa em um período, pela combinação da média das notas de Execução Perfeita com a Cobertura. O Promotor vê só a própria posição.
+_Avoid_: Placar, leaderboard
+
+## Antifraude
+
+**Sinal**:
+Indício automático, calculado pelo servidor, de que algo numa Visita merece um olhar humano (ex.: foto longe do PDV, Visita curta demais, foto repetida). Nunca impede o registro nem muda a nota.
+
+**A revisar**:
+Estado da Visita que tem ao menos um Sinal, ou que nasceu sinalizada (fora da rota, incompleta sem Foto de fachada, encerrada pelo sistema ou pelo Admin), à espera de Supervisor ou Admin. Não é acusação, e o Promotor não a vê. A revisão termina em "sem problema", "suspeita" ou anulação.
+_Avoid_: Sinalizada
+
+**Suspeita**:
+Veredito do Supervisor ou do Admin, depois de olhar uma Visita a revisar, de que há indício real de fraude. O sistema nunca a atribui.
+
+**Posição de referência**:
+Ponto que o sistema usa como o lugar do PDV para medir a distância de uma Visita. Começa igual à coordenada do cadastro e se ajusta com as Visitas confirmadas; a coordenada que o Admin cadastrou nunca é sobrescrita por ela.
 
 ## Degustação
 

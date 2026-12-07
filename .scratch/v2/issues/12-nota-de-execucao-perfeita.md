@@ -1,7 +1,7 @@
 # Nota de Execução Perfeita
 
 Type: grilling
-Status: claimed
+Status: resolved
 Blocked by: 09
 Map: ../map.md
 
@@ -15,9 +15,9 @@ Insumo do ticket resolvido "Perfis e permissões": a Justificativa nasce pendent
 
 Insumo do ticket resolvido "Fluxo da Visita na v2" (06/12/2026): a Visita é completa, incompleta ou anulada (a anulada sai das notas). Decidir aqui: (1) como a Visita incompleta entra na nota (PDV só com incompleta conta como não visitado, como Justificativa, ou com nota parcial) e se o motivo (loja fechada, esquecida) muda o efeito; (2) como a falta de registro de Ruptura e de Pesquisa de preço entra (ambas são opcionais para encerrar; ausência não vale "sem ruptura"); (3) a Visita fora da rota não aumenta a cobertura, mas conta na nota e no custo; (4) a Justificativa aprovada, reprovada ou pendente, sem repetir a distorção da v1, em que justificar piorava o ranking; (5) a correção do Admin (respostas, quantidades e datas) exige recalcular a nota da Visita; (6) a v1 tinha nota manual de 0,5 a 5 sobre "qualidade das fotos", que a v2 tirou: se a qualidade da foto for um Pilar, quem a avalia (pessoa ou, na fase futura, IA)? O Supervisor não altera nota (ticket 05).
 
-## Progresso
+## Answer
 
-Rascunho de trabalho; vira Answer quando o ticket fechar. Rodada 1 confirmada em 06/12/2026 pelo dono do produto ("pode gravar" logo após a rodada, tomado como aceite dos 4 itens).
+Resolvido em conversa com o dono do produto, em quatro rodadas: a 1 em 06/12/2026 ("pode gravar" logo após a rodada, tomado como aceite dos 4 itens) e as 2 a 4 em 07/12/2026 ("Sim" a cada item). A v1 serve só de referência de regras; nada é migrado.
 
 ### Já decidido em outros tickets, sem pergunta aqui
 
@@ -53,6 +53,90 @@ Rascunho de trabalho; vira Answer quando o ticket fechar. Rodada 1 confirmada em
    - Item de Checklist que pontua e não foi respondido vale 0 ponto.
    - "Não encontrei produtos" zera a Disponibilidade. Como ele entra na Validade é da Rodada 2.
 
-### Ainda a decidir (Rodada 2)
+### Rodada 2, parte 1: fórmulas dos Pilares do sistema, Justificativa e Visita incompleta
 
-Fórmula de cada Pilar do sistema e como "Não encontrei produtos" entra na Validade; pesos padrão; como a Visita incompleta (e o motivo dela) e a Justificativa aprovada, reprovada e pendente entram no Ranking dos Promotores, sem repetir a distorção da v1; componentes e período do Ranking; como a nota aparece para Promotor e Supervisor.
+Confirmada em 07/12/2026 pelo dono do produto ("Sim" aos 6 itens). A v1 não pôde ser relida (repositório privado); as regras partem de `docs/research/2026-12-regras-da-visita-na-v1.md`, que não cita preço sugerido no Produto.
+
+5. **Disponibilidade.**
+   - Universo: os Produtos vinculados ao PDV quando a Visita começa. A lista fica gravada na Visita, para a correção do Admin recalcular com a lista da época.
+   - Produto em ruptura é o que tem gôndola zero, mesmo com estoque no depósito.
+   - Disponibilidade = (vinculados − em ruptura) ÷ vinculados × 100. Etapa de Ruptura nunca concluída vale 0.
+6. **Validade.**
+   - Mede o estado do PDV por Produto. O Produto passa se tem ao menos um registro de Validade e nenhuma unidade registrada vencida ou vencendo em até 30 dias.
+   - Validade = Produtos que passam ÷ Produtos vinculados ao PDV × 100. O limite de 30 dias é fixo, igual em todas as Empresas.
+   - Razão sobre unidades registradas ficou de fora: o Promotor tiraria 100 registrando um lote novo só.
+   - Efeitos aceitos: Produto em ruptura também reprova (ausente não prova prazo); quem registra vencido derruba a própria nota, porque o Pilar mede o que ele achou na chegada, não o trabalho depois.
+7. **"Não encontrei produtos".** Zera Disponibilidade, Validade e Preço. Enquanto a marca estiver ligada, o app não aceita "Todos disponíveis" nem Preço (a Validade já é exclusiva, ticket 09). A Visita continua completa e a nota sai só dos Pilares do Checklist, se houver.
+8. **Preço.**
+   - O Produto ganha um **preço sugerido** opcional, cadastrado pelo Admin da Empresa.
+   - Preço = Produtos vinculados ao PDV **com preço sugerido** cujo preço pesquisado ficou entre −5% e +5% do sugerido ÷ Produtos vinculados com preço sugerido × 100. Tolerância fixa no sistema.
+   - Produto com sugerido e sem registro reprova. Produto sem sugerido pode ser pesquisado (concorrente e tudo), mas não pontua.
+9. **Cobertura e Justificativa.**
+   - Cobertura = entradas de Rota com Visita completa ÷ entradas de Rota já fechadas, sem contar as de Justificativa aprovada. O dia da Rota fecha às 03:00 locais do dia seguinte (mesma hora em que o sistema encerra Visitas esquecidas, ticket 09). Rota de hoje e futura não conta (na v1 a futura contava como não visitada).
+   - Justificativa **aprovada**: a entrada sai da conta (nem visitada, nem falta). **Reprovada**, **pendente** (até alguém decidir; se aprovar depois, a Cobertura sobe) e **sem Justificativa** (prazo de 2 dias esgotado): contam como não visitada.
+   - A Justificativa deixa de ser componente do Ranking (era 20% na v1): só ajusta a Cobertura. Justificar nunca piora a nota, e aprovar não dá crédito de visita.
+   - A Visita anulada deixa a entrada sem Visita completa: conta como não visitada, salvo Justificativa aprovada.
+10. **Visita incompleta e motivo.**
+    - PDV da Rota que só teve Visita incompleta conta como não visitado (ticket 09). O motivo (loja fechada, sem acesso, esquecida) não perdoa sozinho: para ficar neutro, o Promotor registra Justificativa e o Supervisor ou o Admin aprova.
+    - Ao encerrar como incompleta, o app oferece criar a Justificativa já com o motivo preenchido.
+    - Razão: o motivo é texto do próprio Promotor, sem prova além da Foto de fachada; perdão automático seria rota livre para fugir da Cobertura.
+
+**Consequências para outros tickets:**
+
+- Ticket 09 (Fluxo da Visita): com "Não encontrei produtos" ligado o app trava "Todos disponíveis" e Preço; encerrar como incompleta oferece criar a Justificativa. A Justificativa continua só para PDV da Rota sem Visita completa, com prazo de 2 dias.
+- Ticket 08 (Sincronização): a lista de Produtos vinculados ao PDV é gravada com a Visita.
+- Cadastros e carga inicial (fog "Integração com o sistema comercial"): o Produto tem preço sugerido opcional, no cadastro e na importação.
+- Ticket 13 (Frequência e Rotas): a Cobertura lê entradas de Rota; Rota de hoje e futura não conta.
+
+### Rodada 3: Pilar do Checklist, pesos padrão e Ranking
+
+Confirmada em 07/12/2026 pelo dono do produto ("Sim" aos 5 itens).
+
+11. **Pilar do Checklist.** Pilar = itens que pontuam e foram acertados ÷ itens que pontuam naquele Pilar × 100, todos com o mesmo peso. Sim/Não vale se a resposta marcada é a certa; múltipla escolha vale se a escolhida está entre as certas; foto vale se existe. Item que pontua e não foi respondido vale 0.
+12. **Pilar sem item aplicável.**
+    - A regra de falta de registro não muda: vale 0 e os pesos não se redistribuem.
+    - Quando a falta vem do **cadastro** (PDV sem Produto com preço sugerido, que tira o Preço; PDV sem Produtos vinculados, que tira Disponibilidade e Validade), o Pilar sai da nota **daquela Visita** e os pesos dos aplicáveis se redistribuem proporcionalmente. O Promotor não causa isso, então não dá para ganhar nota com a regra.
+    - Se nenhum Pilar se aplica, a Visita completa fica sem nota, como a incompleta.
+    - Pilar do Checklist com peso maior que 0 exige ao menos um item que pontua: o painel recusa salvar sem isso.
+13. **Pesos padrão.** Toda Empresa nasce com Disponibilidade 50, Validade 30 e Preço 20 (sem Pilares do Checklist; o Admin ajusta). Disponibilidade pesa mais, como nos benchmarks de mercado, e é o que o Promotor mais controla; Preço pesa menos porque depende da loja e só vale para Produto com preço sugerido.
+14. **Componentes e pesos do Ranking dos Promotores.**
+    - Dois componentes: **Nota média** 50 e **Cobertura** 50, fixos no sistema e iguais em todas as Empresas (o Admin não configura). Na v1 era 50/30/20 (nota, cobertura, justificativa), com presença somando 50; o equilíbrio entre qualidade e presença se mantém.
+    - Nota média = média das notas das Visitas completas do período. Promotor com Rota fechada e nenhuma Visita completa tem Nota média 0, sem redistribuir (na v1 o componente ausente saía e premiava).
+    - A Frequência de visita fica fora até o ticket 13 definir como medi-la por Promotor; se virar componente, os pesos são revistos lá.
+15. **Período e quem aparece no Ranking.**
+    - Período padrão: mês corrente, com filtro (mês anterior ou intervalo livre).
+    - O Ranking é por Empresa. O Admin vê todos e filtra por Região; o Supervisor vê só os Promotores das Regiões dele; o Promotor vê só a própria posição (ticket 05).
+    - O Promotor só aparece se a Cobertura dele tem denominador maior que 0. Quem só tem Justificativa aprovada, ou ficou sem Rota (férias, recém-chegado), fica sem posição, em vez de ganhar 0 ou 100 por acaso.
+    - Sem mínimo de Visitas e sem normalização por dificuldade de território na fase 1.
+
+**Consequências para outros tickets (acrescentadas na Rodada 3):**
+
+- Ticket 13 (Frequência e Rotas): decidir se a Frequência de visita vira componente do Ranking e como medi-la por Promotor; se virar, revisar os pesos 50/50.
+- Painel do Admin (fog "Relatórios e painéis"): a configuração de Pilares e pesos recusa salvar Pilar com peso maior que 0 sem item que pontua, e soma diferente de 100.
+
+### Rodada 4: apresentação para Promotor e Supervisor
+
+Confirmada em 07/12/2026 pelo dono do produto ("sim" aos 4 itens). Aqui se decidiu só *o que* cada perfil enxerga; telas, filtros, exportações e avisos ficam nos itens do mapa "Relatórios e painéis" e "Notificações".
+
+16. **Visita encerrada, para o Promotor.** Vê a nota da Visita (0 a 100), o valor de cada Pilar e o que não pontuou, em fatos contáveis ("3 de 20 Produtos sem gôndola", "2 Produtos vencidos ou a vencer em 30 dias", "preço de 4 Produtos fora de ±5%", itens do Checklist errados ou sem resposta). A nota é calculada só no servidor, com a configuração da época; Visita ainda na fila mostra "nota ao sincronizar". O app não calcula sozinho, para não existirem duas contas.
+17. **Mês do Promotor.** Na tela inicial: Nota média e Cobertura do mês e a própria posição no Ranking ("12º de 40"), sem nome nem nota dos colegas (ticket 05). Vê também os PDVs que hoje contam como não visitados e o estado das Justificativas (pendente, aprovada, reprovada). Sem posição, o app diz o motivo ("sem Rota fechada no período") em vez de mostrar 0.
+18. **Visita sem nota, anulada e corrigida, para o Promotor.**
+    - **Incompleta**: aparece como "Sem nota", com o motivo, nunca como 0.
+    - **Anulada**: aparece marcada "Anulada", com o motivo escrito pelo Admin, porque a anulação mexe na Cobertura e no Ranking dele. O formulário do Admin avisa que o Promotor lê o motivo. A sinalização de suspeita continua invisível para ele (Rodada 1).
+    - **Corrigida pelo Admin**: mostra a nota atual com a marca "corrigida pelo Admin em dd/mm", sem o valor anterior (a trilha completa fica com o Admin).
+19. **Supervisor.** Nas Regiões dele vê: a nota de cada Visita com os Pilares e os itens que não pontuaram (para dar retorno ao Promotor); as notas médias por Promotor, PDV e Região; o Ranking completo dos Promotores das Regiões dele, com nome, Nota média e Cobertura; as Justificativas pendentes. Não altera nota (ticket 05); comentar e sinalizar segue o ticket 09. O Admin vê tudo da Empresa; o que a Diretoria lê da nota fica no item "Relatórios e painéis".
+
+## Consequências que outros tickets herdam
+
+- **Antifraude** (ticket 10): a sinalização de suspeita não muda nota nem Cobertura; só a anulação tira a Visita das contas, e o Promotor não vê a sinalização.
+- **Frequência e Rotas** (ticket 13): decidir se a Frequência vira componente do Ranking e como medi-la por Promotor (revisar 50/50 se virar). Dedução, não perguntada ao dono do produto: a Cobertura deve contar as entradas da versão da Rota que o app do Promotor tinha, pelo princípio do ticket 08 (ele não é punido por mudança que não chegou a ele). O ticket 13 confirma.
+- **Relatórios e painéis** (ticket novo "Relatórios e painéis do Admin, do Supervisor e da Diretoria"): herda tudo o que está nos itens 1 a 19, incluindo o caso de relatório de período que cruza mudança de pesos.
+- **Notificações** (fog): "a nota caiu" no mesmo dia (prática de mercado) é decisão de aviso, não de nota.
+- **Cadastros e carga inicial** (fog "Integração com o sistema comercial"): Produto com preço sugerido opcional; PDV com Produtos vinculados.
+- Ticket 09 e ticket 08: refinados por este ticket (ver `## Comments` deles).
+- ADR `docs/adr/0005-nota-por-visita-com-configuracao-versionada.md`.
+
+## Comments
+
+- 07/12/2026: glossário atualizado: novos **Cobertura**, **Ranking** e **Preço sugerido**; **Execução Perfeita** passa a ser por Visita completa e **Pilar** lista os três do sistema e os do Checklist.
+- 07/12/2026: o repositório da v1 é privado e o `gh` estava sem login, então o schema dela não foi relido; as regras partem de `docs/research/2026-12-regras-da-visita-na-v1.md`, que não cita preço sugerido no Produto. Se a v1 já tiver esse campo, só a carga inicial muda.
