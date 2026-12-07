@@ -6,9 +6,9 @@ Map: ../map.md
 
 ## Question
 
-A decisão PWA (ticket "Stack do PWA do Promotor") se apoia em fatos de especificação e em relatos de tracker, e a pesquisa `docs/research/2026-12-capacidades-do-pwa.md` listou treze lacunas que só aparelho real resolve. Montar um PWA descartável, o menor possível, e rodar nele os seis testes abaixo em um iPhone e em um Android intermediário. O resultado confirma a decisão ou reabre o ticket "Stack do PWA do Promotor".
+A decisão PWA (ticket "Stack do PWA do Promotor") se apoia em fatos de especificação e em relatos de tracker, e a pesquisa `docs/research/2026-12-capacidades-do-pwa.md` listou treze lacunas que só aparelho real resolve. Montar um PWA descartável, o menor possível, e rodar nele os sete testes abaixo em um iPhone e em um Android intermediário. O resultado confirma a decisão ou reabre o ticket "Stack do PWA do Promotor".
 
-O que o protótipo tem: HTTPS (qualquer hospedagem estática), manifesto, service worker, uma tela com botão de câmera ao vivo (`getUserMedia` e canvas, com marca d'água de data, hora e posição), uma fila de fotos em IndexedDB e um botão de envio para um endpoint de teste. Código descartável, fora do repositório da v2 ou numa pasta que não vira produto.
+O que o protótipo tem: HTTPS, manifesto, service worker, uma tela com botão de câmera ao vivo (`getUserMedia` e canvas, com marca d'água de data, hora e posição), uma fila de fotos em IndexedDB e um botão de envio para um endpoint de teste. Como a v2 roda na Cloudflare (ticket "Backend, banco e hospedagem"), o protótipo sobe num Worker em `workers.dev`, com um D1 e um bucket R2 de teste atrás do endpoint, para o teste 7 medir o caminho real. Código descartável, fora do repositório da v2 ou numa pasta que não vira produto.
 
 | # | Teste | Aparelho | Reabre o ticket "Stack do PWA" se... | Alimenta |
 |---|---|---|---|---|
@@ -18,6 +18,7 @@ O que o protótipo tem: HTTPS (qualquer hospedagem estática), manifesto, servic
 | 4 | Envio de 20 fotos com o app fechado logo depois de enfileirar | iPhone e Android | (só informa) o esperado é não enviar no iPhone; medir quanto o Android conclui com Background Sync | Modelo de sincronização offline |
 | 5 | Fluxo de 30 a 40 fotos seguidas com marca d'água, em um iPhone mais antigo da frota | iPhone antigo | a página cair ou a foto sair sem marca d'água, mesmo reduzindo a resolução | Fluxo da Visita |
 | 6 | Restaurar backup do iCloud ou do Google em aparelho novo e ver se a chave do Aparelho volta | iPhone e Android | (só informa) define quantos pedidos de Liberação esperar na troca de celular | Vínculo do Aparelho (regra de Liberação) |
+| 7 | Latência do Brasil até o Worker, o D1 e o R2 da Cloudflare: gravar um registro de Visita e enviar uma foto de ~500 KB, em wi-fi e em 4G de campo, de pelo menos duas cidades; anotar onde a Cloudflare colocou o D1 | Android e iPhone | (só informa) os números vão ao dono do produto; se o tempo de gravar ou de enviar a foto inviabilizar o uso em campo, reabre o ticket "Backend, banco e hospedagem". O limite aceitável é definido com o dono do produto ao ver os números | Backend, banco e hospedagem; Modelo de sincronização offline |
 
 Pendências para começar:
 - O dono do produto **não confirmou** se tem acesso a um iPhone (iOS 26 ou 27), a um iPhone mais antigo e a um Android intermediário com economia de bateria de fabricante. Sem iPhone, os testes 2, 3 e 5 ficam "não garantidos" e a decisão PWA no iPhone segue com o risco registrado.

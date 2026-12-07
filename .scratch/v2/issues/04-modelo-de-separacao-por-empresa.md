@@ -18,6 +18,6 @@ Resolvido em conversa com o dono do produto em 06/12/2026.
 4. **Promotor que muda de Empresa:** o cadastro antigo é desativado e guarda o histórico; na outra Empresa nasce um cadastro novo, com histórico vazio. Nada atravessa Empresas.
 5. **Existe uma visão do grupo, só leitura,** sobre todas as Empresas (painéis e relatórios), sem editar nem criar usuários. Nome do perfil e permissões exatas: ticket "Perfis e permissões".
 6. **Empresa nova e primeiro Admin são criados fora do app** (dono do produto ou TI do grupo, por rotina técnica, sem tela e sem perfil novo). O Admin cria os demais usuários da própria Empresa.
-7. **Isolamento lógico:** um banco só, toda tabela com a Empresa e filtro obrigatório em toda consulta; nenhuma Empresa exige banco separado. Como impor (aplicação ou regra no banco): ticket "Backend, banco e hospedagem".
+7. **Isolamento lógico:** um banco só, toda tabela com a Empresa e filtro obrigatório em toda consulta; nenhuma Empresa exige banco separado. Como impor (aplicação ou regra no banco): ticket "Backend, banco e hospedagem". **Revisado em 06/12/2026 por esse ticket:** com a Cloudflare (o D1 não tem regra no banco por linha), o isolamento passou a ser um banco por Empresa mais um banco de controle (ADR 0004). As regras 1 a 6 não mudam.
 
 Fica para outros tickets: qual Empresa recebe o pedido do Vendedor no portal de Degustação (Portal de Degustação v2) e pesos da Execução Perfeita por Empresa (Nota de Execução Perfeita).

@@ -71,19 +71,23 @@ _Avoid_: Atendimento, check-in
 **Visita fora da rota**:
 Visita a um PDV que não estava na Rota do Promotor naquela data.
 
+**Visita incompleta**:
+Visita encerrada sem cumprir o que a Empresa exige: pelo Promotor, com motivo (loja fechada, sem acesso), pelo sistema quando esquecida em aberto, ou pelo Admin à força. Não conta como visitada; a Visita que cumpre tudo é a completa.
+_Avoid_: Visita cancelada, Visita abandonada
+
 **Justificativa**:
-Explicação do Promotor para um PDV da Rota que não recebeu Visita, aprovada ou reprovada pelo Supervisor ou pelo Admin.
+Explicação do Promotor para um PDV da Rota que não recebeu Visita completa, aprovada ou reprovada pelo Supervisor ou pelo Admin.
 
 **Visita anulada**:
 Visita encerrada que o Admin, com motivo, tirou das notas e relatórios sem apagá-la.
 _Avoid_: Visita excluída, Visita removida
 
 **Checklist**:
-Sequência ordenada de perguntas e fotos que o Promotor cumpre em toda Visita.
+Sequência ordenada de perguntas e fotos, configurada pelo Admin da Empresa, que o Promotor cumpre em toda Visita, depois da Foto de fachada.
 _Avoid_: Formulário, questionário
 
 **Foto de fachada**:
-Primeiro item do Checklist, que comprova a presença do Promotor no PDV e libera o resto da Visita.
+Primeiro registro de toda Visita, fixo e fora do Checklist, que comprova a presença do Promotor no PDV e libera o resto da Visita.
 
 **Validade**:
 Registro da data de vencimento e quantidade de um Produto encontrado no PDV.
