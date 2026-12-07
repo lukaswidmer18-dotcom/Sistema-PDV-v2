@@ -26,4 +26,6 @@ Pendências para começar:
 - O dono do produto **não confirmou** se tem acesso a um iPhone (iOS 26 ou 27), a um iPhone mais antigo e a um Android intermediário com economia de bateria de fabricante. Sem iPhone, os testes 2, 3 e 5 ficam "não garantidos" e a decisão PWA no iPhone segue com o risco registrado.
 - O dev é Windows, sem Mac: depurar o iPhone é limitado (o Web Inspector do Safari está no Mac). O Android depura pelo Chrome remoto, por cabo.
 
+Insumo do ticket resolvido "Jornada, localização e LGPD" (07/12/2026): (1) a posição é lida no início e no fim da Jornada, na Foto de fachada e no encerramento da Visita, e **não** no início da Visita; no teste 1, "reabrir o app no início da Visita" vale como "reabrir o app para a Foto de fachada". (2) Só a Foto de fachada leva coordenada na marca d'água; as outras levam data, hora e loja, então nos testes 5 e na tela de câmera do protótipo a posição só precisa aparecer na foto de fachada. (3) Sugestão, sem decisão do dono do produto: anotar nos testes de posição a `accuracy` e o tempo até a melhor leitura, esperando até cerca de 20 s dentro de uma loja, porque os limites do ticket "Antifraude" (1 km, 500 m e 100 m) dependem disso; os sete testes atuais não medem isso.
+
 Quando resolvido, o ticket registra o resultado de cada teste (passou, falhou, não testado e por quê) e linka o protótipo como asset.

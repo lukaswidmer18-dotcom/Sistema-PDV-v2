@@ -29,7 +29,7 @@ Funcionário de campo de uma única Empresa, que executa as Visitas aos PDVs del
 _Avoid_: Repositor, merchandiser, vendedor
 
 **Vendedor**:
-Representante comercial que pede Degustações pelo portal, sem login no sistema.
+Representante comercial que pede Degustações pelo link da Empresa, sem login nem cadastro; informa só o próprio nome.
 _Avoid_: Solicitante, requerente
 
 **Aparelho**:
@@ -39,6 +39,10 @@ _Avoid_: Dispositivo, device, celular
 **Liberação de Aparelho**:
 Autorização do Admin para que um usuário passe a usar um Aparelho novo no lugar do anterior.
 _Avoid_: Desbloqueio, troca de device
+
+**Termo de ciência**:
+Texto de cada Empresa, com versão, que o usuário aceita antes de o app ler a localização, dizendo o que é coletado, para quê, por quanto tempo, quem vê e onde fica. É ciência, não consentimento.
+_Avoid_: Termo de consentimento
 
 ## Planejamento
 
@@ -50,19 +54,45 @@ _Avoid_: Loja, cliente, estabelecimento
 Código do PDV no sistema comercial da Empresa.
 _Avoid_: Código do cliente
 
+**Classe**:
+Letra A, B ou C que o Admin dá a um PDV para dizer a importância dele. Define a Frequência de visita.
+_Avoid_: Curva ABC, prioridade
+
 **Rota**:
-Lista ordenada de PDVs que um Promotor deve visitar em uma data.
+Lista ordenada de PDVs que um Promotor deve visitar em uma data, montada pelo Admin à mão ou criada pela Repetição. A ordem é só sugestão de percurso.
 _Avoid_: Roteiro, agenda, itinerário
 
+**Revisão da Rota**:
+Cada versão de uma Rota, criada a cada edição do Admin. O Promotor é julgado pela revisão que o app dele recebeu.
+
+**Repetição**:
+Grade de um a quatro semanas, de segunda a domingo, que o Admin monta para um Promotor e que o sistema usa para criar as Rotas dos dias seguintes. A Rota que o Admin edita à mão deixa de seguir a Repetição.
+_Avoid_: Rota padrão, Rota modelo, recorrência
+
+**Dia sem Rota**:
+Data em que um Promotor, ou todos os de uma Região, não têm Rota por folga, férias ou feriado. Marcado pelo Admin; não pesa na Cobertura.
+_Avoid_: Folga (é um dos motivos, não o termo)
+
 **Frequência de visita**:
-Com que regularidade um PDV deve receber Visitas, definida pela importância dele.
+Intervalo máximo, em dias, entre Visitas completas de um PDV, definido pela Classe dele.
 _Avoid_: Periodicidade, cadência
+
+**PDV em atraso**:
+PDV que passou do intervalo da Frequência de visita sem receber Visita completa.
 
 ## Execução
 
 **Jornada**:
-Período de trabalho do Promotor em um dia, do início ao fim declarados no app.
-_Avoid_: Expediente, turno
+Período do dia em que o Promotor declara estar em campo, do início ao fim declarados no app. Não é registro de ponto: o sistema não calcula horas nem saldo.
+_Avoid_: Expediente, turno, ponto
+
+**Almoço**:
+Intervalo que o Promotor declara no app, só com o horário de saída e o de retorno, nas Empresas que ligaram essa opção. Não é registro de ponto.
+_Avoid_: Ponto
+
+**Leitura de localização**:
+Posição do Promotor, com a precisão do aparelho, colhida só em quatro momentos: início da Jornada, Foto de fachada, encerramento da Visita pelo Promotor e fim da Jornada. Não existe rastro contínuo.
+_Avoid_: Rastreamento, rastro
 
 **Visita**:
 Presença de um Promotor em um PDV, do início ao encerramento, com tudo o que foi registrado nela.
@@ -140,7 +170,7 @@ Ponto que o sistema usa como o lugar do PDV para medir a distância de uma Visit
 ## Degustação
 
 **Degustação**:
-Ação promocional em um PDV, pedida por um Vendedor e aprovada ou reprovada pelo Admin.
+Ação promocional em um PDV, pedida por um Vendedor e aprovada ou reprovada pelo Admin. Fica pendente, aprovada, reprovada ou cancelada. Não é Visita nem entra na Rota, na Cobertura ou no Ranking.
 
 **Código de acompanhamento**:
-Código entregue ao Vendedor ao pedir uma Degustação, que permite consultar só aquele pedido.
+Código entregue ao Vendedor ao pedir uma Degustação, que permite consultar ou cancelar só aquele pedido. Não expira nem se recupera: se for perdido, só o Admin acha o pedido.

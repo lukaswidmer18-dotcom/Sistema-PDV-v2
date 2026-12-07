@@ -18,3 +18,5 @@ O ticket "Backend, banco e hospedagem" decidiu que a v2 roda na Cloudflare, numa
 HITL: o dono do produto faz, porque envolve cartão e dados do Grupo; o Claude pode montar o passo a passo na tela da Cloudflare e do Registro.br. Não bloqueia nenhuma decisão do mapa nem o protótipo (que usa `workers.dev`); bloqueia o primeiro deploy real.
 
 Ao resolver, registrar: o domínio escolhido, a data, se a zona ficou ativa, a forma de pagamento usada (sem número de cartão) e onde o token foi guardado (sem o token).
+
+Insumo do ticket resolvido "Portal de Degustação v2" (07/12/2026): o portal público usa o **Cloudflare Turnstile** (envio e consulta por Código), que exige um widget na conta com o domínio `painel.<domínio>`, uma chave pública e um segredo por ambiente (homologação e produção). Criar o widget entra neste passo a passo depois do item 5; antes disso o desenvolvimento usa as chaves de teste da própria Cloudflare. Guardar o segredo fora do repositório, como o token do item 6.
