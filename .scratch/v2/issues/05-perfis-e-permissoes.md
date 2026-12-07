@@ -22,7 +22,7 @@ Resolvido em conversa com o dono do produto em 06/12/2026.
 4. **Diretoria** (quarto perfil, novo): sem Empresa própria, só leitura, só painel web, vê painéis e relatórios de todas as Empresas. Criada pela rotina técnica, como a Empresa.
 
 **Região**
-5. Lista plana por Empresa, criada e editada só pelo Admin. Cada Região tem zero ou um Supervisor; um Supervisor cobre uma ou mais Regiões. Região sem Supervisor: o Admin acompanha e aprova as Justificativas.
+5. Lista plana por Empresa, criada e editada só pelo Admin. Cada Região tem zero ou um Supervisor; um Supervisor cobre uma ou mais Regiões. Região sem Supervisor: o Admin acompanha e aprova as Justificativas. *Revisado em 06/12/2026 (ticket "Modelo de sincronização offline"):* a Região ganha um fuso horário (padrão America/Sao_Paulo), que define o dia local de PDVs e Promotores dela.
 6. Todo Promotor pertence a uma só Região (definida pelo Admin) e o Supervisor dele é o da Região, sem vínculo individual. Ao mudar de Região, as Visitas antigas ficam com a Região onde foram feitas.
 7. Todo PDV pertence a uma só Região, informada no cadastro ou na planilha de importação, sem cálculo por endereço ou GPS. PDV sem Região fica visível só ao Admin até receber uma.
 8. Rota e Visita fora da rota só com PDVs da Região atual do Promotor. Cobrir outra Região é o Admin trocar a Região do Promotor pelo período.

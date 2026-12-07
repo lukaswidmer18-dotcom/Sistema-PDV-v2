@@ -17,7 +17,7 @@ Gestor regional que acompanha e avalia somente os Promotores das Regiões sob su
 _Avoid_: Coordenador, líder
 
 **Região**:
-Divisão da Empresa em áreas de atuação sem sobreposição, às quais pertencem PDVs e Promotores; tem no máximo um Supervisor.
+Divisão da Empresa em áreas de atuação sem sobreposição, às quais pertencem PDVs e Promotores; tem no máximo um Supervisor e um fuso horário, que define o dia local de tudo o que acontece nela.
 _Avoid_: Território, praça, área, equipe
 
 **Diretoria**:

@@ -78,6 +78,7 @@ Decidido em 06/12/2026 com o dono do produto, em duas rodadas (10 itens, todos c
     - A Visita aberta de um dia anterior é encerrada pelo sistema na virada do dia local do PDV, como incompleta com motivo "esquecida". O Promotor nunca fica travado de um dia para o outro (na v1 ele ficava para sempre).
     - Encerramento feito offline antes da virada vale, com o horário original. Como o servidor trata isso é do ticket 08.
     - Visita encerrada pelo sistema ou pelo Admin entra na lista de revisão do Admin.
+    - *Refinado em 06/12/2026 (ticket "Modelo de sincronização offline"):* a Visita pertence ao dia em que começou; o sistema encerra as esquecidas às 03:00 locais do dia seguinte, não à meia-noite; e o "dia local do PDV" é o dia no fuso da Região.
 
 ### O que já estava decidido e não foi perguntado
 
