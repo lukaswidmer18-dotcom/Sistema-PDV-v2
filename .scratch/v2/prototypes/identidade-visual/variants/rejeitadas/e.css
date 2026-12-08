@@ -318,8 +318,10 @@
 .v-e .e-tbl tbody tr:hover { background: var(--e-hover); }
 .v-e .e-tbl th:first-child, .v-e .e-tbl td:first-child { padding-left: var(--e-s-6); }
 .v-e .e-tbl th:last-child, .v-e .e-tbl td:last-child { padding-right: var(--e-s-6); }
-.v-e .e-tbl--rev .c-foto { width: 104px; } .v-e .e-tbl--rev .c-sin { width: 200px; } .v-e .e-tbl--rev .c-nota { width: 72px; }
-.v-e .e-tbl--rev .c-est { width: 136px; } .v-e .e-tbl--rev .c-act { width: 232px; }
+.v-e .e-tbl--rev .c-foto { width: 96px; } .v-e .e-tbl--rev .c-sin { width: 200px; } .v-e .e-tbl--rev .c-nota { width: 64px; }
+.v-e .e-tbl--rev .c-est { width: 128px; } .v-e .e-tbl--rev .c-act { width: 264px; }
+.v-e .e-tbl--rev td.c-act, .v-e .e-tbl--rev th.c-act { padding-left: var(--e-s-2); padding-right: var(--e-s-4); }
+.v-e .e-tbl--rev .e-acts .e-btn--sm { padding-left: var(--e-s-3); padding-right: var(--e-s-3); white-space: nowrap; }
 .v-e .e-tbl--atr .c-dias { width: 156px; } .v-e .e-tbl--atr .c-cls { width: 88px; } .v-e .e-tbl--atr .c-freq { width: 136px; }
 .v-e .e-tbl--atr .c-prom { width: 188px; } .v-e .e-tbl--atr .c-act { width: 152px; }
 .v-e .e-thumb { width: 64px; height: 48px; border-radius: var(--e-r-md); overflow: hidden; }

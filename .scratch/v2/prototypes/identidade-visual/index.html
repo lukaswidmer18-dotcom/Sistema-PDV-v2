@@ -6,23 +6,20 @@
   <title>PROTÓTIPO · Identidade visual (descartável)</title>
   <!-- PROTÓTIPO DESCARTÁVEL (ticket "Identidade visual e padrões de tela").
        Pergunta: qual direção visual serve ao app, ao painel e ao portal?
-       Rodada 2: três direções (D, E, F) feitas a partir de DESIGN.md de referência, mesmas telas, trocadas por ?variant=d|e|f.
-       A, B e C (Rodada 1) foram rejeitadas pelo dono do produto e ficam em variants/rejeitadas/ só como registro.
+       Rodada 3: o dono do produto escolheu a direção "Tátil" (pasta design/ na raiz). Esta página mostra o Tátil
+       (variants/t.js e t.css) em claro e escuro, incluindo as telas que a referência não tem.
+       A a F (Rodadas 1 e 2) foram rejeitadas ou substituídas e ficam em variants/rejeitadas/ só como registro.
        Rodar: node .scratch/v2/prototypes/identidade-visual/serve.mjs  (http://localhost:4174) -->
   <link rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="shell.css">
-  <link rel="stylesheet" href="variants/d.css">
-  <link rel="stylesheet" href="variants/e.css">
-  <link rel="stylesheet" href="variants/f.css">
+  <link rel="stylesheet" href="variants/t.css">
 </head>
 <body>
   <header class="shell-head" id="head"></header>
   <main class="stage" id="stage"></main>
   <nav class="switcher" id="switcher" aria-label="Alternar direção do protótipo"></nav>
   <script src="data.js"></script>
-  <script src="variants/d.js"></script>
-  <script src="variants/e.js"></script>
-  <script src="variants/f.js"></script>
+  <script src="variants/t.js"></script>
   <script src="shell.js"></script>
 </body>
 </html>

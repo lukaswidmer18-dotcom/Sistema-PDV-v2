@@ -3,7 +3,7 @@
 (() => {
   const D = window.PDV_DATA;
   const V = (window.Variants = window.Variants || {});
-  const KEYS = ['d', 'e', 'f'];
+  const KEYS = ['t'];
   const TELAS = [
     ['app', 'App'],
     ['painel', 'Painel'],
@@ -13,7 +13,7 @@
   const params = new URLSearchParams(location.search);
   const pick = (v, ok, def) => (ok.includes(v) ? v : def);
   const state = {
-    variant: pick(params.get('variant'), KEYS, 'd'),
+    variant: pick(params.get('variant'), KEYS, 't'),
     tela: pick(params.get('tela'), TELAS.map((t) => t[0]), 'app'),
     tema: pick(params.get('tema'), ['claro', 'escuro'], 'claro'),
     clean: params.get('clean') === '1',
@@ -61,7 +61,7 @@
 
   function renderHead() {
     const v = V[state.variant];
-    head.innerHTML = `<h1><span class="tag">PROTÓTIPO</span>Identidade visual, Rodada 2: 3 direções a partir de referências (descartável)</h1>
+    head.innerHTML = `<h1><span class="tag">PROTÓTIPO</span>Identidade visual, Rodada 3: direção Tátil, claro e escuro (descartável)</h1>
       <p>${v ? `<strong>${state.variant.toUpperCase()} · ${v.nome}.</strong> ${v.resumo}` : ''}
       Dados fictícios. Nome do produto é provisório (“${D.produto}”). Empresa (“${D.empresa}”) só como texto.</p>`;
   }
@@ -69,14 +69,12 @@
   function renderBar() {
     const v = V[state.variant];
     bar.innerHTML = `
-      <button class="arrow" data-act="prev" aria-label="Direção anterior">‹</button>
-      <span class="nome">${state.variant.toUpperCase()} · ${v ? v.nome : '...'}</span>
-      <button class="arrow" data-act="next" aria-label="Próxima direção">›</button>
+      <span class="nome">${v ? v.nome : state.variant.toUpperCase()}</span>
       <span class="sep"></span>
       ${TELAS.map(([id, nome], i) => `<button data-tela="${id}" aria-pressed="${state.tela === id}">${i + 1} ${nome}</button>`).join('')}
       <span class="sep"></span>
       <button data-act="tema" aria-pressed="${state.tema === 'escuro'}">${state.tema === 'escuro' ? 'Escuro' : 'Claro'} (T)</button>
-      <span class="hint">← →</span>`;
+      <span class="hint">1 2 3 · T</span>`;
   }
 
   function sync() {

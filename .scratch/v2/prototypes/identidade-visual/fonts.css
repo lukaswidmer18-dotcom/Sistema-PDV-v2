@@ -43,3 +43,11 @@
   font-style: normal;
   font-display: swap;
 }
+/* Rodada 3: direção Tátil (escolhida). Nunito pesada (700 a 900). Nada de Google Fonts. */
+@font-face {
+  font-family: 'Nunito Variable';
+  src: url('fonts/nunito-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 1000;
+  font-style: normal;
+  font-display: swap;
+}

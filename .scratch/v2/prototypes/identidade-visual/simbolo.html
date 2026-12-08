@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTÓTIPO · Símbolo do Primor (descartável)</title>
+  <!-- PROTÓTIPO DESCARTÁVEL (ticket "Identidade visual e padrões de tela", Rodada 4).
+       Pergunta: qual símbolo e ícone de app para o Primor, na direção Tátil?
+       Quatro opções em SVG puro, sem imagem externa. Cada uma aparece como tecla (favicon, marca no cabeçalho)
+       e como ícone de app em tela cheia, com o recorte circular e o arredondado que o Android e o iPhone aplicam.
+       Rodar: node .scratch/v2/prototypes/identidade-visual/serve.mjs  e abrir http://localhost:4174/simbolo.html -->
+  <link rel="stylesheet" href="fonts.css">
+  <style>
+    :root { --ink:#0F1E4F; --soft:#4A5A85; --bg:#F5F7FB; --card:#fff; --line:#D8DFEC; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:'Nunito Variable',system-ui,sans-serif; font-weight:700; color:var(--ink); background:var(--bg); padding:24px 28px 40px; }
+    h1 { font-size:22px; font-weight:900; margin:0 0 4px; }
+    .sub { color:var(--soft); margin:0 0 20px; font-size:14px; max-width:900px; }
+    .tag { display:inline-block; background:#F97316; color:#431407; font-weight:900; font-size:11px; padding:3px 8px; border-radius:999px; margin-right:8px; letter-spacing:.04em; }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; max-width:1180px; }
+    .opt { background:var(--card); border:2px solid var(--line); border-bottom-width:5px; border-radius:18px; padding:16px 18px 18px; }
+    .opt h2 { margin:0; font-size:18px; font-weight:900; }
+    .opt p { margin:2px 0 14px; color:var(--soft); font-size:13px; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .panel { border-radius:14px; padding:14px; border:2px solid var(--line); }
+    .panel.light { background:#F5F7FB; }
+    .panel.dark { background:#0B1230; border-color:#26356E; color:#EEF2FF; }
+    .panel small { display:block; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; margin-bottom:10px; opacity:.8; }
+    .line { display:flex; align-items:flex-end; gap:14px; flex-wrap:wrap; }
+    .brand { display:flex; align-items:center; gap:8px; font-weight:900; font-size:18px; }
+    .tab { display:inline-flex; align-items:center; gap:7px; background:#fff; color:#0F1E4F; border:2px solid #D8DFEC; border-radius:10px 10px 0 0; padding:6px 12px; font-size:12px; font-weight:800; }
+    .dark .tab { background:#131C45; color:#EEF2FF; border-color:#26356E; }
+    .crop { overflow:hidden; display:block; }
+    .crop.circ { border-radius:50%; }
+    .crop.sq { border-radius:22%; }
+    .cap { font-size:11px; color:var(--soft); margin-top:4px; text-align:center; }
+    .dark .cap { color:#A9B6E0; }
+    .col { display:flex; flex-direction:column; align-items:center; }
+    @media (max-width: 900px) { .grid { grid-template-columns:1fr; } .row { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <h1><span class="tag">PROTÓTIPO</span>Símbolo e ícone do Primor, direção Tátil (descartável)</h1>
+  <p class="sub">Quatro opções feitas só com formas simples em SVG, para reagir. Cada uma aparece como <strong>tecla</strong> (favicon, marca do cabeçalho, avatar) e como <strong>ícone de app em tela cheia</strong>, com o recorte circular (Android) e o arredondado (iPhone). Claro e escuro lado a lado. Nada aqui é arquivo final.</p>
+  <main class="grid" id="grid"></main>
+
+  <script>
+    // Cores do Tátil (claro) e do par escuro. Face e borda 3D da tecla.
+    const TEMA = {
+      light: { face: '#1E3A8A', edge: '#0F1E4F', glyph: '#FFFFFF', accent: '#F97316', accentEdge: '#C2410C', accentInk: '#431407' },
+      dark:  { face: '#3F63DD', edge: '#1A2B86', glyph: '#FFFFFF', accent: '#F97316', accentEdge: '#C2410C', accentInk: '#431407' },
+    };
+
+    // Glifos desenhados numa caixa de 96x96, centro óptico em (48,46). Cada um recebe as cores da tecla.
+    const OPCOES = [
+      {
+        id: 'A', nome: 'A · Letra P',
+        desc: 'A inicial do nome, em traço grosso e arredondado, como a letra de uma tecla. Direta e fácil de reconhecer em tamanho pequeno.',
+        keyFace: (t) => t.face, keyEdge: (t) => t.edge,
+        glyph: (t) => `<path d="M37 68V25h13a14 14 0 0 1 0 28H37" fill="none" stroke="${t.glyph}" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+      },
+      {
+        id: 'B', nome: 'B · Visto',
+        desc: 'O sinal de "feito com capricho": um visto laranja sobre a tecla azul. Fala de execução perfeita sem usar letra. Pode lembrar aplicativo de tarefas.',
+        keyFace: (t) => t.face, keyEdge: (t) => t.edge,
+        glyph: (t) => `<path d="M27 49l15 15 28-33" fill="none" stroke="${t.accent}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>`,
+      },
+      {
+        id: 'C', nome: 'C · P em tecla laranja',
+        desc: 'A mesma letra P, mas na tecla laranja (a cor de atenção e progresso). Destaca-se na tela inicial entre ícones azuis e escuros.',
+        keyFace: (t) => t.accent, keyEdge: (t) => t.accentEdge,
+        glyph: (t) => `<path d="M37 68V25h13a14 14 0 0 1 0 28H37" fill="none" stroke="${t.accentInk}" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+      },
+      {
+        id: 'D', nome: 'D · Alvo',
+        desc: 'Anel branco com um ponto laranja no centro: acertar o alvo, que é o que a nota mede. Simples e geométrico; sem letra, não diz "Primor" sozinho.',
+        keyFace: (t) => t.face, keyEdge: (t) => t.edge,
+        glyph: (t) => `<circle cx="48" cy="46" r="23" fill="none" stroke="${t.glyph}" stroke-width="9"/><circle cx="48" cy="46" r="8.5" fill="${t.accent}"/>`,
+      },
+    ];
+
+    // Tecla: tile com borda inferior mais escura (o volume do Tátil). Serve de favicon, marca e avatar.
+    const tecla = (o, t, px) => `
+      <svg width="${px}" height="${px}" viewBox="0 0 96 96" role="img" aria-label="Primor, ${o.nome}">
+        <rect x="4" y="10" width="88" height="82" rx="22" fill="${o.keyEdge(t)}"/>
+        <rect x="4" y="4" width="88" height="82" rx="22" fill="${o.keyFace(t)}"/>
+        ${o.glyph(t)}
+      </svg>`;
+
+    // Ícone de app: tela cheia (o sistema recorta). O glifo fica dentro da zona segura (80% central).
+    const icone = (o, t, px, forma) => `
+      <span class="crop ${forma}" style="width:${px}px;height:${px}px">
+        <svg width="${px}" height="${px}" viewBox="0 0 96 96" role="img" aria-label="Ícone do app Primor, ${o.nome}">
+          <rect width="96" height="96" fill="${o.keyFace(t)}"/>
+          <g transform="translate(48 48) scale(.86) translate(-48 -46)">${o.glyph(t)}</g>
+        </svg>
+      </span>`;
+
+    const painel = (o, nomeTema, t) => `
+      <div class="panel ${nomeTema}">
+        <small>${nomeTema === 'light' ? 'Claro' : 'Escuro'}</small>
+        <div class="line">
+          <div class="col">${tecla(o, t, 96)}<div class="cap">tecla 96 px</div></div>
+          <div class="col">${tecla(o, t, 48)}<div class="cap">48 px</div></div>
+          <div class="col">${tecla(o, t, 32)}<div class="cap">32 px</div></div>
+          <div class="col"><span class="tab">${tecla(o, t, 16)} Primor</span><div class="cap">aba do navegador</div></div>
+        </div>
+        <div class="line" style="margin-top:14px">
+          <div class="col">${icone(o, t, 96, 'circ')}<div class="cap">ícone, recorte circular</div></div>
+          <div class="col">${icone(o, t, 96, 'sq')}<div class="cap">ícone, arredondado</div></div>
+          <div class="col"><div class="brand">${tecla(o, t, 32)} Primor</div><div class="cap">marca no cabeçalho</div></div>
+        </div>
+      </div>`;
+
+    document.getElementById('grid').innerHTML = OPCOES.map((o) => `
+      <section class="opt">
+        <h2>${o.nome}</h2>
+        <p>${o.desc}</p>
+        <div class="row">${painel(o, 'light', TEMA.light)}${painel(o, 'dark', TEMA.dark)}</div>
+      </section>`).join('');
+  </script>
+</body>
+</html>
