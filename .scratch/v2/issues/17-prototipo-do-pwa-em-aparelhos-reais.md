@@ -31,3 +31,5 @@ Insumo do ticket resolvido "Jornada, localização e LGPD" (07/12/2026): (1) a p
 Quando resolvido, o ticket registra o resultado de cada teste (passou, falhou, não testado e por quê) e linka o protótipo como asset.
 
 Insumo do ticket resolvido "Provedor de mapa do painel" (07/12/2026): se a escolha for MapLibre (mapa vetorial por WebGL, ~467 kB), vale testar a abertura do mapa no Android de entrada e no iPhone do Supervisor (WebGL, memória, tempo de abertura) e se o service worker (Workbox) deixa os tiles de terceiro passarem sem cache indevido. Só entra se o ticket "Escolher o provedor do mapa" ainda não tiver descartado o mapa embutido.
+
+Atualização de 08/12/2026 (ticket "Escolher o provedor do mapa"): o insumo do MapLibre acima **cai**. O app do Promotor e o do Supervisor não têm mapa na fase 1 (a Visita usa um diagrama em SVG), e o mapa dos PDVs é Leaflet com tiles da OSM só no painel. Nada de mapa a testar neste protótipo.

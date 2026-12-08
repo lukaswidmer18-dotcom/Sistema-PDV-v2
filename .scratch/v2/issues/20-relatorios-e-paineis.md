@@ -75,3 +75,7 @@ Resolvido em conversa com o dono do produto, em três rodadas, em 07/12/2026 ("s
 - **Integração com o sistema comercial (névoa):** sem mudança; a Classe, o Clifor, as coordenadas e o preço sugerido já listados continuam sendo insumos de cadastro.
 - **Spec e tickets:** a nota, o Ranking e os relatórios são derivados das Visitas, sem tabela de resumo como fonte da verdade (item 7).
 - **Ticket de pesquisa novo:** [Provedor de mapa do painel](22-provedor-de-mapa-do-painel.md).
+
+## Comments
+
+- 08/12/2026 (ticket "Escolher o provedor do mapa"): resolve o item 13. (1) O detalhe da Visita (item 9) mostra um **diagrama em SVG** com coordenadas, distância e precisão em texto e o botão "Abrir no mapa" (só openstreetmap.org), sem mapa embutido; cada vez que a posição individual aparece, grava-se o registro de acesso (a área Auditoria lista isso, hoje chamado "registro de acesso aos mapas"). (2) O painel ganha mapas **só de PDV**, com tiles da OSM e Leaflet: arrastar o pino no cadastro de PDV (Cadastros), pinos numerados no editor da Rota (Rotas, sem traçado por ruas) e alternância Lista e Mapa em Hoje, com pino por situação; esses mapas não gravam registro de acesso. O Supervisor vê Rotas e Hoje, só leitura. (3) O mapa ao vivo com rastro e o traçado da Rota por ruas ficam fora da fase 1. (4) A planilha de importação de PDVs aceita endereço ou lat/lng, e a coordenada nasce da geocodificação do endereço ao salvar. (5) O relatório de Ruptura passa a listar o Produto e a observação da etapa, sem quantidades.

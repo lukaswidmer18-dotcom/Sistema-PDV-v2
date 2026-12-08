@@ -123,7 +123,7 @@ Primeiro registro de toda Visita, fixo e fora do Checklist, que comprova a prese
 Registro da data de vencimento e quantidade de um Produto encontrado no PDV.
 
 **Ruptura**:
-Registro das quantidades de um Produto na gôndola, no depósito e separadas para troca.
+Registro de que um Produto do PDV está sem unidades na gôndola, indicado pelo Promotor, com uma observação de texto livre opcional para a etapa toda. Não registra quantidades.
 _Avoid_: Falta, estoque
 
 **Pesquisa de preço**:
