@@ -44,6 +44,10 @@ _Avoid_: Desbloqueio, troca de device
 Texto de cada Empresa, com versão, que o usuário aceita antes de o app ler a localização, dizendo o que é coletado, para quê, por quanto tempo, quem vê e onde fica. É ciência, não consentimento.
 _Avoid_: Termo de consentimento
 
+**Senha provisória**:
+Senha aleatória que o sistema gera quando o Admin cria o usuário ou redefine a senha. Aparece uma só vez para o Admin, vale 7 dias e uma única entrada, e só serve para o usuário criar a senha verdadeira.
+_Avoid_: Senha padrão, senha inicial
+
 ## Planejamento
 
 **PDV**:

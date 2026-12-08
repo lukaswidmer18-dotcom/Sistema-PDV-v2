@@ -51,7 +51,7 @@ Resolvido com o dono do produto em 06/12/2026, em três rodadas, sobre a pesquis
 - Latência do Brasil até D1 e R2: não medida (a pesquisa não tem medição). Entra como teste no ticket "Protótipo do PWA em aparelhos reais".
 - Se a Cloudflare oferece as cláusulas-padrão da Resolução ANPD 19/2024 sem alteração: não verificado (ticket do jurídico).
 - Preço do Cloudflare Access, termos do Cloudflare for SaaS e `.com.br` no Cloudflare Registrar: não verificados; não pesam nesta decisão.
-- Limite de iterações do PBKDF2 no WebCrypto e escolha do hash de senha: ficam no ticket de autenticação.
+- ~~Limite de iterações do PBKDF2 no WebCrypto e escolha do hash de senha: ficam no ticket de autenticação.~~ Fechado em 08/12/2026 pelo ticket "Autenticação e sessão": scrypt do `node:crypto` (o PBKDF2 tem teto de 100.000 iterações em produção); a CPU real num Worker Paid falta medir.
 
 **Consequências que outros tickets herdam**
 
@@ -63,3 +63,4 @@ Resolvido com o dono do produto em 06/12/2026, em três rodadas, sobre a pesquis
 ## Comments
 
 - 06/12/2026: a pergunta original era "qual fornecedor". O dono do produto decidiu a Cloudflare no meio da primeira rodada ("hospedagem, deploy e todo o resto"), o que invalidou as perguntas de região no Brasil e de Postgres com RLS; a rodada 1 foi refeita e a pesquisa reorientada para a Cloudflare.
+- 08/12/2026 (ticket "Autenticação e sessão"): o banco de controle ganha as tabelas de usuário, sessão (só o hash do ID), bloqueio por tentativas, TOTP (semente cifrada) e registro de segurança; o login e a leitura da sessão passam por ele (uma leitura por requisição, latência do Brasil a medir). O Worker ganha, por ambiente, um segredo para a chave que cifra a semente do TOTP. O hash de senha exige CPU acima dos 10 ms do plano Free, então o Workers Paid, já no custo do item 3, é obrigatório. A regra de rate limiting do `/login` é configurada na zona do domínio próprio (ticket 18).
