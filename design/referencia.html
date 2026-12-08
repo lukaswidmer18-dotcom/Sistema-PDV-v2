@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primor · Referência de design (Tátil)</title>
+<link rel="icon" href="marca/primor-tecla.svg" type="image/svg+xml">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<script>
+  // Tema: nasce do aparelho (prefers-color-scheme) e o botão do cabeçalho alterna. Roda antes da primeira pintura.
+  // No produto o tema segue o aparelho (ver DESIGN.md, "Tema claro e escuro"); o botão é só para comparar os dois.
+  (function () {
+    var root = document.documentElement;
+    root.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.addEventListener('DOMContentLoaded', function () {
+      var btn = document.getElementById('tema');
+      var sync = function () {
+        var escuro = root.dataset.theme === 'dark';
+        btn.textContent = escuro ? 'Tema: escuro' : 'Tema: claro';
+        btn.setAttribute('aria-pressed', String(escuro));
+      };
+      btn.addEventListener('click', function () { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; sync(); });
+      sync();
+    });
+  })();
+</script>
+<style>
+  body { margin: 0; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 32px 24px 64px; display: flex; flex-direction: column; gap: 40px; }
+  h1, h2, h3 { margin: 0; font-weight: 900; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .phones { display: flex; flex-wrap: wrap; gap: 32px; }
+  .phone { width: 390px; height: 844px; max-width: 100%; box-sizing: border-box; border-radius: 36px; border: 10px solid var(--pdv-side-bg); overflow: hidden; display: flex; flex-direction: column; background: var(--pdv-bg); }
+  .muted { color: var(--pdv-ink-soft); }
+  .swatch { width: 120px; border-radius: 14px; overflow: hidden; border: 2px solid var(--pdv-line); font-size: 12px; font-weight: 800; background: var(--pdv-card); }
+  .swatch div { height: 56px; }
+  .swatch span { display: block; padding: 6px 8px; }
+  svg { flex-shrink: 0; }
+</style>
+</head>
+<body class="pdv-app">
+<div class="wrap">
+
+  <header style="display:flex;flex-direction:column;gap:10px;align-items:flex-start">
+    <div class="pdv-brand" style="font-size:22px"><span class="pdv-mark" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><path d="M37 68V25h13a14 14 0 0 1 0 28H37"/></svg></span>Primor</div>
+    <h1 style="font-size:34px">Referência de design · direção Tátil</h1>
+    <span class="muted" style="font-size:16px">Azul-marinho + laranja · Nunito (local) · botões e cartões 3D · claro e escuro. Tudo nesta página usa só <code>tokens.css</code> e <code>components.css</code>.</span>
+    <button id="tema" type="button" class="pdv-btn pdv-btn--secondary pdv-btn--sm" aria-pressed="false">Tema: claro</button>
+  </header>
+
+  <!-- ===== Catálogo ===== -->
+  <section style="display:flex;flex-direction:column;gap:18px">
+    <h2 style="font-size:24px">Cores (seguem o tema; alterne no botão acima)</h2>
+    <div class="row">
+      <div class="swatch"><div style="background:var(--pdv-primary)"></div><span>--pdv-primary</span></div>
+      <div class="swatch"><div style="background:var(--pdv-primary-edge)"></div><span>--pdv-primary-edge</span></div>
+      <div class="swatch"><div style="background:var(--pdv-accent)"></div><span>--pdv-accent</span></div>
+      <div class="swatch"><div style="background:var(--pdv-accent-edge)"></div><span>--pdv-accent-edge</span></div>
+      <div class="swatch"><div style="background:var(--pdv-primary-soft)"></div><span>--pdv-primary-soft</span></div>
+      <div class="swatch"><div style="background:var(--pdv-bg)"></div><span>--pdv-bg</span></div>
+      <div class="swatch"><div style="background:var(--pdv-card)"></div><span>--pdv-card</span></div>
+      <div class="swatch"><div style="background:var(--pdv-ink-soft)"></div><span>--pdv-ink-soft</span></div>
+      <div class="swatch"><div style="background:var(--pdv-ctl)"></div><span>--pdv-ctl (borda de controle)</span></div>
+    </div>
+
+    <h2 style="font-size:24px">Marca</h2>
+    <div class="row" style="align-items:flex-end;gap:24px">
+      <img src="marca/primor-tecla.svg" width="96" height="96" alt="Símbolo do Primor, 96 px">
+      <img src="marca/primor-tecla.svg" width="48" height="48" alt="Símbolo do Primor, 48 px">
+      <img src="marca/primor-tecla.svg" width="32" height="32" alt="Símbolo do Primor, 32 px">
+      <img src="marca/primor-tecla.svg" width="16" height="16" alt="Símbolo do Primor, 16 px (favicon)">
+      <img src="marca/primor-icone.svg" width="96" height="96" style="border-radius:50%" alt="Ícone do app, recorte circular">
+      <img src="marca/primor-icone.svg" width="96" height="96" style="border-radius:22%" alt="Ícone do app, arredondado">
+    </div>
+
+    <h2 style="font-size:24px">Botões (toque para ver o efeito)</h2>
+    <div class="row">
+      <button class="pdv-btn pdv-btn--primary">Primário</button>
+      <button class="pdv-btn pdv-btn--accent">Destaque</button>
+      <button class="pdv-btn pdv-btn--secondary">Secundário</button>
+      <button class="pdv-btn pdv-btn--soft">Suave</button>
+      <button class="pdv-btn pdv-btn--soft pdv-btn--sm">Aprovar</button>
+      <button class="pdv-btn pdv-btn--secondary pdv-btn--sm">Reprovar</button>
+      <button class="pdv-btn pdv-btn--secondary pdv-btn--icon" aria-label="Voltar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="pdv-btn pdv-btn--primary" disabled>Desabilitado</button>
+    </div>
+    <div style="max-width:360px"><button class="pdv-btn pdv-btn--primary pdv-btn--main">Continuar visita</button></div>
+
+    <h2 style="font-size:24px">Chips, progresso e cartões</h2>
+    <div class="row">
+      <span class="pdv-chip pdv-chip--info">Em visita</span>
+      <span class="pdv-chip pdv-chip--warn">Em trânsito</span>
+      <span class="pdv-chip pdv-chip--neutral">Almoço</span>
+      <span class="pdv-chip pdv-chip--danger">Aparelho bloqueado</span>
+      <span class="pdv-chip pdv-chip--success">No PDV</span>
+    </div>
+    <div style="max-width:360px;display:flex;flex-direction:column;gap:12px">
+      <div class="pdv-progress"><span style="width:44%"></span></div>
+      <div class="pdv-steps"><span class="is-done"></span><span class="is-done"></span><span class="is-done"></span><span class="is-now"></span><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div class="row" style="align-items:stretch">
+      <div class="pdv-card" style="width:220px">Cartão de lista</div>
+      <div class="pdv-card pdv-card--hero" style="width:220px">Cartão de destaque</div>
+      <div class="pdv-card pdv-card--hero pdv-card--focus" style="width:220px">Item atual</div>
+      <div class="pdv-card pdv-card--hero pdv-card--alert" style="width:220px">Precisa de você</div>
+    </div>
+    <div style="max-width:360px">
+      <label class="pdv-label" for="ex-nome">Nome do vendedor</label>
+      <input id="ex-nome" class="pdv-field" type="text" value="Ana Souza" autocomplete="off">
+      <p class="pdv-help">Como aparece no termo de Degustação.</p>
+    </div>
+  </section>
+
+  <!-- ===== Telas do app ===== -->
+  <section style="display:flex;flex-direction:column;gap:18px">
+    <h2 style="font-size:24px">App do promotor</h2>
+    <div class="phones">
+
+      <!-- Rota de hoje -->
+      <div class="phone pdv-surface-app">
+        <div style="padding:22px 18px 10px;display:flex;justify-content:space-between;align-items:center">
+          <div style="display:flex;align-items:center;gap:10px">
+            <button class="pdv-btn pdv-btn--secondary pdv-btn--icon" aria-label="Perfil">MS</button>
+            <div style="display:flex;flex-direction:column"><span class="muted" style="font-size:13px">Terça, 8 dez</span><span style="font-size:17px;font-weight:900">Bom dia, Marcos</span></div>
+          </div>
+          <button class="pdv-btn pdv-btn--accent pdv-btn--sm">2 a enviar</button>
+        </div>
+        <div style="padding:8px 18px 0;display:flex;justify-content:space-between;align-items:flex-end">
+          <div style="display:flex;align-items:flex-end;gap:10px"><span style="font-size:60px;font-weight:900;line-height:.9">3<span style="opacity:.35">/8</span></span><span style="font-size:16px;font-weight:800;padding-bottom:6px">PDVs hoje</span></div>
+          <span style="font-size:14px;font-weight:800;padding-bottom:6px">Nota média 82</span>
+        </div>
+        <div class="pdv-steps" style="margin:14px 18px 0"><span class="is-done"></span><span class="is-done"></span><span class="is-done"></span><span class="is-now"></span><span></span><span></span><span></span><span></span></div>
+        <div class="pdv-card pdv-card--hero" style="margin:20px 16px 0;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;gap:12px">
+            <span class="pdv-tile pdv-tile--lg"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9M3 9h18v11H3zM9 20v-6h6v6"/></svg></span>
+            <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase">Agora · desde 10:42</span><h3 style="font-size:24px">Super Vila Nova</h3></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:800"><span>Checklist</span><span>4 de 9</span></div>
+          <div class="pdv-progress"><span style="width:44%"></span></div>
+          <a href="#" class="pdv-btn pdv-btn--primary pdv-btn--main">Continuar visita</a>
+        </div>
+        <div style="padding:20px 18px 10px;display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:19px">Próximos</h3><a href="#" class="pdv-btn pdv-btn--secondary pdv-btn--sm">Ver mapa</a></div>
+        <div style="flex:1;overflow:hidden;padding:0 16px;display:flex;flex-direction:column;gap:10px">
+          <a href="#" class="pdv-card" style="display:flex;align-items:center;gap:12px"><span class="pdv-tile">5</span><span style="display:flex;flex-direction:column"><span style="font-size:16px;font-weight:800">Mercearia São José</span><span class="muted" style="font-size:13px">R. XV de Novembro, 88 · 1,2 km</span></span></a>
+          <a href="#" class="pdv-card" style="display:flex;align-items:center;gap:12px"><span class="pdv-tile">6</span><span style="display:flex;flex-direction:column"><span style="font-size:16px;font-weight:800">Hiper Oeste</span><span class="muted" style="font-size:13px">Av. Tancredo Neves, 2100 · 3,8 km</span></span></a>
+          <a href="#" class="pdv-card" style="display:flex;align-items:center;gap:12px"><span class="pdv-tile">7</span><span style="display:flex;flex-direction:column"><span style="font-size:16px;font-weight:800">Mercado Popular</span><span class="muted" style="font-size:13px">R. Goiás, 77 · 5,1 km</span></span></a>
+        </div>
+        <nav class="pdv-tabbar"><a href="#" aria-current="page">Rota</a><a href="#">Jornada</a><a href="#">Perfil</a></nav>
+      </div>
+
+      <!-- Visita -->
+      <div class="phone pdv-surface-app">
+        <div style="padding:20px 16px 8px;display:flex;align-items:center;gap:12px">
+          <a href="#" class="pdv-btn pdv-btn--secondary pdv-btn--icon" aria-label="Voltar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+          <div style="flex:1;display:flex;flex-direction:column"><h3 style="font-size:21px">Super Vila Nova</h3><span class="muted" style="font-size:13px">Desde 10:42 · 18 min</span></div>
+          <span class="pdv-chip pdv-chip--success" style="font-size:13px;padding:7px 10px">No PDV</span>
+        </div>
+        <div style="padding:6px 16px 0;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;font-size:14px;font-weight:900"><span>Checklist</span><span>4 de 9</span></div><div class="pdv-progress"><span style="width:44%"></span></div></div>
+        <div style="padding:16px 16px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+          <div class="pdv-card" style="padding:8px 10px;display:flex;gap:8px;align-items:center;border-bottom-width:4px"><span class="pdv-tile pdv-tile--done">✓</span><span style="display:flex;flex-direction:column"><b style="font-size:13px">Foto de fachada</b><span class="muted" style="font-size:12px">10:43</span></span></div>
+          <div class="pdv-card" style="padding:8px 10px;display:flex;gap:8px;align-items:center;border-bottom-width:4px"><span class="pdv-tile pdv-tile--done">✓</span><span style="display:flex;flex-direction:column"><b style="font-size:13px">Validades</b><span class="muted" style="font-size:12px">3 registros</span></span></div>
+          <div class="pdv-card" style="padding:8px 10px;display:flex;gap:8px;align-items:center;border-bottom-width:4px"><span class="pdv-tile pdv-tile--done">✓</span><span style="display:flex;flex-direction:column"><b style="font-size:13px">Ruptura</b><span class="muted" style="font-size:12px">12 produtos</span></span></div>
+          <div class="pdv-card" style="padding:8px 10px;display:flex;gap:8px;align-items:center;border-bottom-width:4px"><span class="pdv-tile pdv-tile--done">✓</span><span style="display:flex;flex-direction:column"><b style="font-size:13px">Pesquisa de preço</b><span class="muted" style="font-size:12px">6 preços</span></span></div>
+        </div>
+        <div class="pdv-card pdv-card--hero pdv-card--focus" style="margin:14px 16px 0;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;gap:10px"><span class="pdv-tile pdv-tile--accent" style="width:34px;height:34px">5</span><div style="display:flex;flex-direction:column"><h3 style="font-size:19px">Foto da gôndola</h3><span class="muted" style="font-size:13px">Mostre a frente da gôndola inteira</span></div></div>
+          <div class="muted" style="height:96px;border-radius:14px;border:2px dashed var(--pdv-ctl);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px">Nenhuma foto ainda</div>
+          <a href="#" class="pdv-btn pdv-btn--primary pdv-btn--main">Tirar foto</a>
+          <span class="muted" style="font-size:12px;text-align:center">Só pela câmera · data, hora e GPS gravados na foto</span>
+        </div>
+        <div class="muted" style="margin:12px 16px 0;background:var(--pdv-line-soft);border-radius:16px;padding:10px 12px;font-size:14px;font-weight:800">Depois: ponto extra, material de PDV e mais 2</div>
+        <div style="flex:1"></div>
+        <div style="padding:12px 16px 22px;background:var(--pdv-card);border-top:2px solid var(--pdv-line)"><button class="pdv-btn pdv-btn--primary pdv-btn--main" disabled style="font-size:17px">Encerrar visita · faltam 5</button></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== Painel do Admin ===== -->
+  <section style="display:flex;flex-direction:column;gap:18px">
+    <h2 style="font-size:24px">Painel do Admin</h2>
+    <div style="display:flex;flex-wrap:wrap;border-radius:22px;overflow:hidden;border:2px solid var(--pdv-line)">
+      <aside class="pdv-sidebar" style="flex:1 1 240px;padding:24px 16px;display:flex;flex-direction:column;gap:16px">
+        <div style="display:flex;align-items:center;gap:10px"><span class="pdv-brand"><span class="pdv-mark" aria-hidden="true"><svg viewBox="0 0 96 96" focusable="false"><path d="M37 68V25h13a14 14 0 0 1 0 28H37"/></svg></span>Primor</span></div>
+        <button class="pdv-btn pdv-btn--primary" style="justify-content:space-between;--pdv-face:var(--pdv-side-line);--pdv-edge:var(--pdv-side-line);--pdv-on:var(--pdv-side-badge-ink)">Empresa: Bello</button>
+        <nav style="display:flex;flex-direction:column;gap:4px">
+          <a href="#" aria-current="page">Visão geral</a>
+          <a href="#">Mapa ao vivo</a>
+          <a href="#">Rotas</a>
+          <a href="#">PDVs</a>
+          <a href="#">Promotores</a>
+          <a href="#">Aparelhos<span class="pdv-sidebar__badge">2</span></a>
+          <a href="#">Degustações<span class="pdv-sidebar__badge">3</span></a>
+          <a href="#">Relatórios</a>
+        </nav>
+      </aside>
+      <main style="flex:999 1 560px;min-width:0;padding:28px 32px 36px;display:flex;flex-direction:column;gap:22px">
+        <div class="row" style="justify-content:space-between">
+          <div><h3 style="font-size:30px">Visão geral</h3><span class="muted" style="font-size:15px">Terça, 8 de dezembro · atualizado há 1 min</span></div>
+          <div class="row"><button class="pdv-btn pdv-btn--secondary">Hoje</button><button class="pdv-btn pdv-btn--secondary">Todas as regiões</button><button class="pdv-btn pdv-btn--primary">+ Nova rota</button></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px">
+          <div class="pdv-card pdv-card--hero"><span class="muted" style="font-weight:800">Cobertura do dia</span><div class="pdv-kpi__value">62%</div><span class="muted" style="font-weight:800;font-size:13px">31 de 50 PDVs</span></div>
+          <div class="pdv-card pdv-card--hero"><span class="muted" style="font-weight:800">Execução Perfeita média</span><div class="pdv-kpi__value">81</div><span style="color:var(--pdv-success-text);font-weight:800;font-size:13px">+3 vs. semana passada</span></div>
+          <div class="pdv-card pdv-card--hero"><span class="muted" style="font-weight:800">Promotores em campo</span><div class="pdv-kpi__value">9 de 11</div><span class="muted" style="font-weight:800;font-size:13px">2 em almoço</span></div>
+          <div class="pdv-card pdv-card--hero"><span class="muted" style="font-weight:800">Rupturas abertas</span><div class="pdv-kpi__value">14</div><span style="color:var(--pdv-danger-text);font-weight:800;font-size:13px">+5 desde ontem</span></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start">
+          <div class="pdv-card pdv-card--hero" style="flex:999 1 520px;min-width:0">
+            <h3 style="font-size:19px;margin-bottom:8px">Promotores agora</h3>
+            <div style="overflow-x:auto"><table class="pdv-table" style="min-width:520px">
+              <thead><tr><th>Promotor</th><th>Situação</th><th>PDV atual</th><th>Rota</th><th style="text-align:right">Nota</th></tr></thead>
+              <tbody>
+                <tr><td><b>Marcos S.</b></td><td><span class="pdv-chip pdv-chip--info">Em visita</span></td><td>Super Vila Nova</td><td>3/8</td><td style="text-align:right"><b>82</b></td></tr>
+                <tr><td><b>Ana P.</b></td><td><span class="pdv-chip pdv-chip--danger">Aparelho bloqueado</span></td><td>—</td><td>0/7</td><td style="text-align:right">—</td></tr>
+                <tr><td><b>João L.</b></td><td><span class="pdv-chip pdv-chip--warn">Em trânsito</span></td><td>Indo p/ Hiper Oeste</td><td>5/9</td><td style="text-align:right"><b>88</b></td></tr>
+                <tr><td><b>Carla M.</b></td><td><span class="pdv-chip pdv-chip--info">Em visita</span></td><td>Atacado Norte</td><td>4/6</td><td style="text-align:right"><b>79</b></td></tr>
+                <tr><td><b>Rafael T.</b></td><td><span class="pdv-chip pdv-chip--danger">Visita suspeita</span></td><td>Mercado Bom Preço</td><td>2/8</td><td style="text-align:right"><b>71</b></td></tr>
+                <tr><td><b>Bruna K.</b></td><td><span class="pdv-chip pdv-chip--neutral">Almoço</span></td><td>—</td><td>4/7</td><td style="text-align:right"><b>85</b></td></tr>
+              </tbody>
+            </table></div>
+          </div>
+          <div style="flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:12px">
+            <h3 style="font-size:19px">Precisa de você</h3>
+            <div class="pdv-card pdv-card--hero pdv-card--alert" style="display:flex;flex-direction:column;gap:10px">
+              <span style="font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--pdv-accent-text)">Liberação de aparelho · 2</span>
+              <b style="font-size:16px">Ana P. tentou entrar de um Galaxy A15 novo</b>
+              <span class="muted" style="font-size:13px">Hoje, 07:58 · Cascavel/PR · aparelho antigo: Moto G54</span>
+              <div class="row"><button class="pdv-btn pdv-btn--primary" style="flex:1">Liberar</button><button class="pdv-btn pdv-btn--secondary" style="flex:1">Recusar</button></div>
+            </div>
+            <div class="pdv-card"><b>1 visita suspeita</b><br><span class="muted" style="font-size:13px">GPS simulado detectado · Rafael T.</span></div>
+            <div class="pdv-card"><b>3 degustações aguardando</b><br><span class="muted" style="font-size:13px">A mais próxima em 4 dias</span></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <footer class="muted" style="font-size:13px">Nomes, PDVs e números são fictícios. Canvas interativo: https://claude.ai/artifact/9q51Qae11GJUAzJwj1veEc</footer>
+</div>
+</body>
+</html>

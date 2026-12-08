@@ -49,13 +49,78 @@ O dono do produto viu as 3 direções inventadas do zero e **não gostou de nenh
   - **F**: referência Linear. Lavanda como único acento, bordas finas em escada de superfícies, tracking negativo, mono para IDs. Referência de painel denso; o tema claro é derivado (a referência é escura).
 - Limites de uso das referências: os `DESIGN.md` são análises de terceiros e alguns trazem aviso de licença (manter os cabeçalhos se o arquivo for copiado); aqui só serviram de guia de tokens, **nenhum deles é copiado para o projeto**. Fontes proprietárias das marcas são trocadas por substitutas livres (OFL) empacotadas na pasta; nome, logo e wordmark das marcas de referência nunca aparecem na interface.
 
+## Rodada 3: o dono do produto escolheu a direção Tátil (08/12/2026)
+
+Depois da Rodada 2, o dono do produto trouxe a **própria direção** na pasta `design/` da raiz do projeto (`DESIGN.md`, `tokens.css`, `components.css`, `referencia.html`; ainda sem commit): **Tátil**. Ideia: tudo que se toca tem volume, com borda inferior grossa e mais escura que afunda 3 px ao toque, como uma tecla. Azul-marinho `#1E3A8A` é ação; laranja `#F97316` é atenção e progresso; fundo `#F5F7FB`; fonte Nunito em peso 700 a 900; ação principal do app com 58 px e texto em maiúsculas. A referência traz Rota de hoje, Visita e a Visão geral do painel. Ela **substitui a D**, que a resposta de 07/12/2026 tinha escolhido (a resposta fica abaixo só como histórico). D, E e F foram para `variants/rejeitadas/`.
+
+Decisões (aceitas com "sim" em 08/12/2026, Q1 a Q5):
+
+1. **Tátil é a identidade única** do app, do painel e do portal, sem marca de Empresa (regra da Rodada 1 mantida).
+2. **Fonte Nunito empacotada** (OFL, arquivo local), sem o `@import` do Google que está em `design/tokens.css`. Mesma razão da Rodada 1: offline e sem enviar o IP do Promotor ao Google.
+3. **Par escuro do Tátil**, desenhado aqui porque a referência só tem o claro: fundo `#0B1230`, cartão `#131C45`, azul principal `#3F63DD` (texto branco, 5,2:1), laranja mantido, borda 3D sempre mais escura que a face do botão. Os pares de texto foram medidos (todos acima de 4,5:1). `design/` só muda depois que o dono do produto aprovar o escuro.
+4. **Acessibilidade que a referência não cobria:** alvo de toque mínimo de 48 px no app (ação principal continua com 58 px; painel com 44 px); anel de foco azul-marinho no claro (10,4:1 sobre branco) e laranja-claro `#FDBA74` no escuro; barra de progresso sempre com o número ao lado.
+5. **Telas que a referência não tem**, montadas no protótipo em Tátil, claro e escuro: Pendências de envio (offline), Visitas a revisar, PDVs em atraso e o portal da Degustação.
+
+Lacunas e riscos que a leitura de `design/` encontrou (medidos em 08/12/2026), para o ticket do painel e para a implementação:
+
+- Anel de foco laranja sobre branco dá 2,8:1 (mínimo 3:1); a barra de progresso laranja sobre o trilho dá 2,3:1; a borda do cartão sobre branco dá 1,34:1 (só decorativa, o texto identifica o cartão).
+- Botões pequenos da referência têm 36 a 40 px; a regra de 44 px não era cumprida em "Ver mapa" e "2 a enviar".
+- `components.css` é CSS puro (`.pdv-*`); na implementação os tokens viram o tema do Tailwind e os componentes viram variantes do shadcn/ui (botão e cartão com borda 3D). Não exige decisão.
+- A regra "nunca peso abaixo de 700" pode pesar em tabela densa do painel; o protótipo mostra como fica.
+- A paleta azul-marinho com laranja é parecida com a da direção B (rejeitada na Rodada 2). O dono do produto escolheu o Tátil mesmo assim; o que muda é o volume 3D e a fonte.
+
+**Nome do produto: Primor** (escolhido pelo dono do produto em 08/12/2026, Q6). Ele recusou a primeira lista (Gondolaria, Rondagem, Rondeiro, Gondolera, Ronday) e escolheu "Primor" entre quatro novas (Primor, Estive, Campeiro, Tropeiro). Primor é esmero, capricho: o que a nota de Execução Perfeita mede. Consulta ao RDAP do Registro.br em 08/12/2026: `primor.app.br` livre e `primor.com.br` ocupado; toda palavra comum do português testada (Prova, Prumo, Giro, Mirante, Farol, Norte, Pulso, Capricho e outras) está ocupada nas duas terminações, e por isso a lista nova saiu de palavras livres em `.app.br`. **Antes de comprar o domínio, conferir o INPI (manual) e a forma do endereço**: com `.app.br` os endereços seriam `app.primor.app.br` e `painel.primor.app.br`; essa escolha é do ticket "Abrir a conta Cloudflare e registrar o domínio". O nome é definitivo para o produto só se o INPI não apontar conflito; se apontar, a escolha volta à lista (Estive, Campeiro, Tropeiro). Símbolo e ícone do app: Rodada 4, na resposta abaixo.
+
 ## Assets
 
-- Protótipo descartável: `../prototypes/identidade-visual/` (HTML, CSS e JS puros, sem build; fontes Inter, Geist, Geist Mono, Manrope, Atkinson Hyperlegible Next e IBM Plex Sans, todas OFL, empacotadas na pasta). Rodar: `node .scratch/v2/prototypes/identidade-visual/serve.mjs` e abrir http://localhost:4174. Alternar com as setas (D, E, F), `1`/`2`/`3` (App, Painel, Portal) e `T` (tema).
-- Direções da Rodada 1, rejeitadas (em `variants/rejeitadas/`): **A** sóbria corporativa, **B** operacional viva, **C** neutra com um só acento.
-- A pasta é fonte primária descartável: quando uma direção vencer, o vencedor vira decisão aqui e no código real, e a pasta sai da `main` (ver a regra da skill de protótipo).
+- Protótipo descartável: fora da `main`, no branch `prototype/identidade-visual-tatil` (commit `f934e72`), pasta `.scratch/v2/prototypes/identidade-visual/` (HTML, CSS e JS puros, sem build; fontes OFL empacotadas na pasta, entre elas Nunito). Rodar: `git switch prototype/identidade-visual-tatil`, depois `node .scratch/v2/prototypes/identidade-visual/serve.mjs` e abrir http://localhost:4174. Mostra só o **Tátil** (`variants/t.js` e `t.css`), já com o símbolo C, o botão suave em tabela e a borda de controle; alternar com `1`/`2`/`3` (App, Painel, Portal) e `T` (tema). As 4 opções de símbolo estão em `simbolo.html` da mesma pasta.
+- **Fonte de verdade do design:** `../../../design/` (raiz do projeto), direção Tátil, atualizada em 08/12/2026 com o tema escuro, a Nunito local, a marca (`marca/*.svg`), os alvos de toque, o foco e as regras novas. Commitada na `main` em 08/12/2026.
+- Rejeitadas ou substituídas (em `variants/rejeitadas/`): Rodada 1: **A** sóbria corporativa, **B** operacional viva, **C** neutra com um só acento. Rodada 2: **D** (Uber), **E** (Wise), **F** (Linear).
+- A pasta é fonte primária descartável: o vencedor virou decisão aqui e em `design/`, e a pasta saiu da `main` em 08/12/2026 (regra da skill de protótipo). Ela continua inteira, com as direções rejeitadas, no branch `prototype/identidade-visual-tatil`, que não é mesclado.
 
 ## Resposta
+
+Resolvido em 08/12/2026, em 4 rodadas, com o dono do produto (Rodadas 1 e 2 em 07/12, 3 e 4 em 08/12). O ticket tinha sido resolvido em 07/12 com a direção D (preto e branco); o dono do produto trouxe a própria direção, a Tátil, e o ticket foi reaberto e refeito. A resposta de 07/12 fica abaixo só como histórico.
+
+### Identidade aprovada
+
+1. **Produto: Primor.** Escolhido pelo dono do produto entre quatro nomes livres em `.app.br` (Primor, Estive, Campeiro, Tropeiro). Significa esmero e capricho, o que a nota de Execução Perfeita mede. **Pendente, fora deste ticket:** conferir o INPI (manual) e a forma do endereço antes de comprar o domínio; isso é do ticket "Abrir a conta Cloudflare e registrar o domínio". Se o INPI apontar conflito, o nome volta à lista e o símbolo é refeito.
+2. **Direção visual: Tátil** (trazida pelo dono do produto em `design/`): tudo que se toca tem volume, com borda inferior grossa e mais escura que afunda 3 px ao toque. Azul-marinho `#1E3A8A` é ação; laranja `#F97316` é atenção e progresso; fundo `#F5F7FB`; Nunito em peso 700 a 900; sem emoji e sem gradiente decorativo. Identidade **única** para app, painel e portal; a Empresa aparece só como texto, sem logo nem cor própria (white-label fica para uma fase futura).
+3. **Símbolo e marca (Q7 e Q8, opção C):** letra P em traço grosso numa tecla laranja com borda 3D, `#431407` sobre laranja (5,6:1). Marca = tecla + a palavra "Primor" em Nunito 900. Favicon em SVG; um único ícone de instalação laranja em tela cheia, com o P na zona segura de 80%, que serve de "any" e "maskable". Os PNGs (192, 512, maskable 512, apple-touch 180) saem do SVG na implementação, por script local, sem serviço de IA externo. Arquivos: `design/marca/primor-tecla.svg` e `primor-icone.svg`.
+4. **Tipografia:** Nunito variável, **empacotada** (OFL, `design/fonts/`), nunca do Google: funciona offline e não envia o IP do Promotor a terceiros. O `@import` do Google que vinha em `tokens.css` foi removido. Números tabulares.
+5. **Tema claro e escuro desde o início**, seguindo o aparelho. O par escuro foi desenhado aqui (a referência só tinha o claro): fundo `#0B1230`, cartão `#131C45`, azul principal `#3F63DD` com texto branco (5,2:1), laranja mantido, laranja de texto `#FDBA74`, borda 3D sempre mais escura que a face. Medido por script em 08/12/2026: todo texto passa de 4,5:1; borda de controle (4,4 a 5,0:1), foco (9,7 a 10,9:1) e azul sobre cartão (3,2:1) passam de 3:1 para componente.
+6. **Acessibilidade e uso em campo:** alvo de toque de 48 px no app (ação principal 58 px) e 44 px no painel e no portal, incluindo a borda; botão pequeno nunca abaixo disso (a referência tinha botões de 36 e 40 px). Anel de foco de 3 px: azul-marinho no claro, `#FDBA74` no escuro, branco no menu lateral. Estado nunca só por cor (chip sempre com palavra). Progresso sempre com o número ao lado. Uma ação principal por tela no app. Respeito a "reduzir movimento".
+7. **Botão suave em linha de tabela (Q9):** Aprovar e Reagendar usam a variante suave (azul-claro com borda 3D); Reprovar e Ver ficam secundários. O azul-marinho cheio fica para a ação principal da tela e para o detalhe da visita. Motivo: seis "Aprovar" cheios em fila brigavam com os dados.
+8. **Borda de controle (Q10):** botão secundário, cartão tocável e campo usam `--pdv-ctl` (`#62729F` no claro, `#6F83C6` no escuro), que passa de 3:1; o cartão só de leitura mantém a borda suave decorativa. Correção de um número dito na pergunta: a borda mede 4,4 a 5,0:1, e o mínimo exigido é 3:1.
+9. **Superfícies:** o app é de campo (uma mão, sol): botões grandes, poucas escolhas por tela, barra inferior com até 4 itens (Rota, Visita, Envios, Conta no protótipo). O painel é desktop-first com menu lateral azul-marinho (troca de Empresa, grupos, badges), indicadores e tabelas. O portal é centrado, com rótulo acima do campo, texto de ajuda e contadores. Mesmos tokens nos três; muda só a densidade.
+10. **Implementação:** Tailwind CSS com componentes shadcn/ui (copiados para o repositório, sobre Radix), ícones Lucide de traço único. Os tokens `--pdv-*` viram o tema do Tailwind (lendo as variáveis, para o escuro valer) e os componentes `.pdv-*` viram variantes do shadcn (botão e cartão com borda 3D). O mapeamento está no `DESIGN.md`.
+11. **`design/` é a fonte de verdade** (Q11, aceita em 08/12/2026): `tokens.css`, `components.css`, `DESIGN.md`, `referencia.html` (com botão de tema), `fonts/` e `marca/`. Commitada na `main` em 08/12/2026.
+
+### Registro da escolha
+
+- A, B e C (Rodada 1) foram inventadas do zero e rejeitadas. D (Uber), E (Wise) e F (Linear) vieram de `DESIGN.md` de referência e também foram rejeitadas, depois de o dono do produto trazer a Tátil. Todas estão em `variants/rejeitadas/`.
+- A primeira lista de nomes (variações de gôndola e ronda) foi recusada por ser uma família só; a segunda saiu de palavras livres no Registro.br (RDAP, 08/12/2026), porque toda palavra comum do português testada estava ocupada em `.com.br` e `.app.br`.
+- Símbolo: A (P em azul) lembrava placa de estacionamento; B (visto laranja) some no escuro (cerca de 2:1) e lembra app de tarefas; D (alvo) lembra a marca de uma varejista; C foi aceita.
+
+### Riscos conhecidos (para a implementação e o ticket do painel)
+
+- **Painel denso:** a tabela de 8 colunas só coube com menu de 240 px e células apertadas, com nome de PDV quebrando em duas linhas; o Nunito 700 gasta mais largura. Testar com dados reais e, se preciso, trocar colunas por detalhe expansível.
+- **Volume no escuro:** a borda do cartão mede 1,4:1; o volume vem da borda inferior e fica sutil. Os botões mantêm o relevo.
+- **Laranja:** o anel de foco laranja sobre branco mede 2,8:1 (por isso o foco no claro é azul-marinho) e a barra de progresso laranja sobre o trilho mede 2,3:1 (por isso o número ao lado).
+- **Parecida com a direção B** (azul-marinho e laranja), rejeitada na Rodada 2; o que muda é o volume 3D e a fonte. O dono do produto escolheu mesmo assim.
+- O protótipo foi validado em screenshots do Chrome, não em aparelho real nem ao sol.
+
+### Consequências
+
+- **Ticket "Abrir a conta Cloudflare e registrar o domínio":** o nome é Primor; falta INPI e a forma do endereço (com `.app.br` ficaria `app.primor.app.br`). O insumo já está lá.
+- **Ticket "Relatórios e painéis do Admin, do Supervisor e da Diretoria":** usar o Tátil, o menu lateral, a ação suave em linha de tabela e o padrão de duas tabelas do protótipo (Visitas a revisar, PDVs em atraso) como ponto de partida, sem criar outra linguagem visual para o painel.
+- **Ticket do protótipo do PWA:** testar em aparelho real a legibilidade ao sol, o alvo de 48 px, o escuro, a instalação e o ícone laranja.
+- **Implementação:** gerar os PNGs do ícone a partir do SVG; converter os tokens e os componentes `.pdv-*` para o tema do Tailwind e para variantes do shadcn.
+- O protótipo é descartável e já foi para o branch `prototype/identidade-visual-tatil` (ver Assets); só a decisão e o `design/` ficam na `main`. Os tickets que citam o protótipo (como o dos relatórios e painéis) apontam para esse branch.
+
+## Resposta anterior (07/12/2026), substituída em 08/12/2026
+
+> **Histórico; não vale mais nas partes de direção visual.** O dono do produto escolheu o Tátil em 08/12/2026 (ver a Rodada 3 e a Resposta acima). Ficam substituídos o item 2 (nome provisório "PDV v2" e símbolo quadrado), o item 3 (direção D), o item 4 (Geist e Inter, agora Nunito) e a navegação superior do painel no item 6 (o Tátil traz menu lateral). Seguem valendo, e foram repetidos na Resposta, os itens 1, 5, 7 e 8.
 
 Resolvido em 07/12/2026, em 3 rodadas, com o dono do produto. A direção D foi escolhida; o nome definitivo continua provisório até a validação de domínio e INPI.
 
@@ -75,7 +140,7 @@ Resolvido em 07/12/2026, em 3 rodadas, com o dono do produto. A direção D foi 
 - **D** foi escolhida por atender melhor ao uso externo do Promotor e à acessibilidade, sem impedir densidade no painel.
 - **E** foi rejeitada por depender demais do verde-limão como ação e exigir cuidado maior de contraste.
 - **F** foi rejeitada por favorecer o painel escuro e denso, mas ser menos adequada ao app de campo e à leitura sob sol.
-- O protótipo em `.scratch/v2/prototypes/identidade-visual/` fica como registro descartável da comparação; a direção D é a única referência válida para o código real.
+- O protótipo da comparação ficou como registro descartável, hoje no branch `prototype/identidade-visual-tatil`; a direção D **não vale mais** como referência para o código real (ver o aviso acima desta seção).
 
 ### Consequências
 

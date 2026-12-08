@@ -1,0 +1,123 @@
+/* Primor — tokens da direção "Tátil" (azul-marinho + laranja), tema claro e escuro.
+   Fonte Nunito empacotada em ./fonts (OFL-1.1): sem Google Fonts, funciona offline e não envia o IP do Promotor a terceiros.
+   O subconjunto latin cobre todo o português. O tema escuro vale com data-theme="dark" na tag <html> (ver DESIGN.md). */
+
+@font-face {
+  font-family: "Nunito";
+  src: url("./fonts/nunito-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Cores — base */
+  --pdv-bg: #F5F7FB;          /* fundo das telas */
+  --pdv-card: #FFFFFF;        /* cartões, barras, menus */
+  --pdv-ink: #0F1E4F;         /* texto principal */
+  --pdv-ink-soft: #4A5A85;    /* texto secundário (6,8:1 sobre branco) */
+  --pdv-line: #D8DFEC;        /* borda suave: só decoração (1,3:1); nunca é a única pista de um controle */
+  --pdv-line-soft: #EDF1F8;   /* divisórias de tabela, faixas neutras */
+  --pdv-track: #E5EAF3;       /* trilho de barras de progresso */
+  --pdv-card-edge: #D8DFEC;   /* borda inferior 3D do cartão */
+
+  /* Controles tocáveis e campos: borda que passa de 3:1 (WCAG 1.4.11) */
+  --pdv-ctl: #62729F;         /* 4,7:1 sobre branco, 4,4:1 sobre o fundo */
+  --pdv-field: #F5F7FB;       /* fundo de campo de formulário */
+  --pdv-inset: rgba(15, 30, 79, .07);  /* sombra interna do campo */
+
+  /* Foco visível (3 px, afastado 2 px) */
+  --pdv-focus: #1E3A8A;       /* 9,7:1 sobre o fundo */
+
+  /* Cor principal — azul-marinho = ação */
+  --pdv-primary: #1E3A8A;
+  --pdv-primary-edge: #0F1E4F;   /* borda inferior 3D */
+  --pdv-primary-ink: #FFFFFF;
+  --pdv-primary-soft: #DEE5F5;
+  --pdv-primary-soft-edge: #B3C1E3;
+  --pdv-primary-soft-ink: #0F1E4F;
+  --pdv-info-bg: #DEE5F5;  --pdv-info-ink: #1E3A8A;
+  --pdv-link: #1E3A8A;
+
+  /* Destaque — laranja = atenção e progresso (nunca como cor de texto sobre branco) */
+  --pdv-accent: #F97316;
+  --pdv-accent-edge: #C2410C;
+  --pdv-accent-ink: #431407;     /* texto sobre laranja (5,6:1) */
+  --pdv-accent-text: #9A3412;    /* laranja escuro para texto sobre branco (7,3:1) */
+  --pdv-accent-soft: #FFEAD5;
+
+  /* Estados */
+  --pdv-success-bg: #DCF5E6;  --pdv-success-ink: #14532D;  --pdv-success-text: #15803D;
+  --pdv-danger-bg:  #FDE2E0;  --pdv-danger-ink:  #991B1B;  --pdv-danger-text:  #B91C1C;
+  --pdv-disabled-bg: #E5EAF3; --pdv-disabled-edge: #C4CCDC; --pdv-disabled-ink: #4A5A85;
+
+  /* Menu lateral do painel */
+  --pdv-side-bg: #0F1E4F;  --pdv-side-link: #D5DDF2;  --pdv-side-group: #B8C4E6;  --pdv-side-hover: rgba(255, 255, 255, .09);
+  --pdv-side-line: #2A4A9E;  --pdv-side-badge-bg: #2A4A9E;  --pdv-side-badge-ink: #FFFFFF;
+  --pdv-side-focus: #FFFFFF;     /* o foco azul-marinho some no menu azul-marinho */
+
+  /* Tipografia */
+  --pdv-font: "Nunito", system-ui, sans-serif;
+  --pdv-fw-regular: 700;   /* Nunito fica fraca abaixo de 700 nesta direção */
+  --pdv-fw-bold: 800;
+  --pdv-fw-black: 900;
+  --pdv-fs-xs: 12px;  --pdv-fs-sm: 13px;  --pdv-fs-md: 15px;  --pdv-fs-lg: 17px;
+  --pdv-fs-xl: 20px;  --pdv-fs-2xl: 24px; --pdv-fs-3xl: 30px; --pdv-fs-hero: 60px;
+
+  /* Raios */
+  --pdv-r-sm: 10px; --pdv-r-md: 14px; --pdv-r-lg: 18px; --pdv-r-xl: 22px; --pdv-r-full: 999px;
+
+  /* Profundidade 3D (espessura da borda inferior) */
+  --pdv-depth-sm: 4px;  /* chips, botões pequenos */
+  --pdv-depth-md: 5px;  /* botões médios, cartões de lista */
+  --pdv-depth-lg: 6px;  /* botão principal, cartões de destaque */
+  --pdv-press: 3px;     /* quanto o elemento afunda ao toque */
+
+  /* Espaçamento (base 4) */
+  --pdv-s1: 4px; --pdv-s2: 8px; --pdv-s3: 12px; --pdv-s4: 16px; --pdv-s5: 20px; --pdv-s6: 24px; --pdv-s8: 32px;
+
+  /* Toque: 44 px no painel e no portal; 48 px no app (classe .pdv-surface-app); 58 px na ação principal do app */
+  --pdv-touch-min: 44px;
+  --pdv-touch-main: 58px;
+}
+
+/* Tema escuro: não é o claro invertido. Fundo azul-marinho profundo, cartão um degrau acima,
+   borda 3D sempre mais escura que a face do botão, laranja mantido (texto laranja vira #FDBA74). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --pdv-bg: #0B1230;  --pdv-card: #131C45;  --pdv-ink: #EEF2FF;  --pdv-ink-soft: #A9B6E0;
+  --pdv-line: #26356E;  --pdv-line-soft: #1B2756;  --pdv-track: #243064;
+  --pdv-card-edge: #060B22;
+
+  --pdv-ctl: #6F83C6;         /* 4,5:1 sobre o cartão, 5,0:1 sobre o fundo */
+  --pdv-field: #0B1230;
+  --pdv-inset: rgba(0, 0, 0, .32);
+
+  --pdv-focus: #FDBA74;       /* 9,7:1 sobre o cartão */
+
+  --pdv-primary: #3F63DD;     /* texto branco 5,2:1; 3,2:1 sobre o cartão */
+  --pdv-primary-edge: #1A2B86;
+  --pdv-primary-ink: #FFFFFF;
+  --pdv-primary-soft: #1F2E6B;
+  --pdv-primary-soft-edge: #151F4E;
+  --pdv-primary-soft-ink: #DCE5FF;
+  --pdv-info-bg: #1F2E6B;  --pdv-info-ink: #DCE5FF;
+  --pdv-link: #DCE5FF;
+
+  --pdv-accent: #F97316;
+  --pdv-accent-edge: #C2410C;
+  --pdv-accent-ink: #431407;
+  --pdv-accent-text: #FDBA74;
+  --pdv-accent-soft: #3A2210;
+
+  --pdv-success-bg: #11351F;  --pdv-success-ink: #86EFAC;  --pdv-success-text: #86EFAC;
+  --pdv-danger-bg:  #451818;  --pdv-danger-ink:  #FCA5A5;  --pdv-danger-text:  #FCA5A5;
+  --pdv-disabled-bg: #1B2550; --pdv-disabled-edge: #121A3E; --pdv-disabled-ink: #8F9CCB;
+
+  --pdv-side-bg: #070D26;  --pdv-side-link: #C9D3F5;  --pdv-side-group: #9FB0E3;  --pdv-side-hover: rgba(255, 255, 255, .07);
+  --pdv-side-line: #26356E;  --pdv-side-badge-bg: #1F2E6B;  --pdv-side-badge-ink: #DCE5FF;
+  --pdv-side-focus: #FDBA74;
+}

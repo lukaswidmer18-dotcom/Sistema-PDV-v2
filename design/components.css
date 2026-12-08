@@ -1,0 +1,131 @@
+/* Primor — componentes da direção "Tátil". Requer tokens.css. Vale para o tema claro e o escuro. */
+
+/* ---------- Base ---------- */
+.pdv-app { background: var(--pdv-bg); color: var(--pdv-ink); font-family: var(--pdv-font); font-weight: var(--pdv-fw-regular); font-variant-numeric: tabular-nums; }
+.pdv-surface-app { --pdv-touch-min: 48px; }   /* app do Promotor: alvo de toque de 48 px (painel e portal ficam em 44 px) */
+.pdv-app :focus-visible { outline: 3px solid var(--pdv-focus); outline-offset: 2px; }
+.pdv-btn, .pdv-card, .pdv-mark, .pdv-field { box-sizing: border-box; }   /* o alvo de toque inclui a borda e width:100% não estoura o cartão */
+
+/* ---------- Botões 3D ---------- */
+.pdv-btn {
+  --pdv-d: var(--pdv-depth-md);
+  --pdv-face: var(--pdv-primary); --pdv-edge: var(--pdv-primary-edge); --pdv-on: var(--pdv-primary-ink); --pdv-bd: var(--pdv-face);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--pdv-s2);
+  min-height: var(--pdv-touch-min); margin: 0; padding: 0 var(--pdv-s4);
+  border: 2px solid var(--pdv-bd); border-bottom: var(--pdv-d) solid var(--pdv-edge); border-radius: var(--pdv-r-md);
+  background: var(--pdv-face); color: var(--pdv-on);
+  font: var(--pdv-fw-black) var(--pdv-fs-md)/1.1 var(--pdv-font);
+  text-decoration: none; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: transform .08s ease, border-bottom-width .08s ease, margin-bottom .08s ease;
+}
+/* ao toque afunda 3 px; a margem compensa para o que está abaixo não pular */
+.pdv-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(var(--pdv-press));
+  border-bottom-width: calc(var(--pdv-d) - var(--pdv-press));
+  margin-bottom: var(--pdv-press);
+}
+
+.pdv-btn--primary { }
+.pdv-btn--accent    { --pdv-face: var(--pdv-accent); --pdv-edge: var(--pdv-accent-edge); --pdv-on: var(--pdv-accent-ink); }
+/* secundário: borda de controle (>= 3:1), nunca a borda suave decorativa */
+.pdv-btn--secondary { --pdv-d: var(--pdv-depth-sm); --pdv-face: var(--pdv-card); --pdv-edge: var(--pdv-ctl); --pdv-on: var(--pdv-ink); --pdv-bd: var(--pdv-ctl); }
+/* suave: ação repetida em linha de tabela (Aprovar, Reagendar). O azul-marinho cheio fica para a ação principal da tela. */
+.pdv-btn--soft      { --pdv-face: var(--pdv-primary-soft); --pdv-edge: var(--pdv-primary-soft-edge); --pdv-on: var(--pdv-primary-soft-ink); --pdv-bd: var(--pdv-primary-soft-edge); }
+
+.pdv-btn--sm {       /* menor, mas nunca abaixo do alvo de toque da superfície */
+  --pdv-d: var(--pdv-depth-sm); padding: 0 var(--pdv-s3); gap: 6px; border-radius: calc(var(--pdv-r-sm) + 2px);
+  font-size: 14px;
+}
+.pdv-btn--main {     /* ação principal da tela no app: "CONTINUAR VISITA", "TIRAR FOTO" */
+  --pdv-d: var(--pdv-depth-lg); width: 100%; min-height: var(--pdv-touch-main); border-radius: var(--pdv-r-lg);
+  font-size: var(--pdv-fs-xl); letter-spacing: .02em; text-transform: uppercase;
+}
+.pdv-btn--icon { width: var(--pdv-touch-min); padding: 0; }
+
+.pdv-btn:disabled, .pdv-btn[aria-disabled="true"] {   /* o motivo vai no texto: "ENCERRAR VISITA · faltam 5" */
+  --pdv-face: var(--pdv-disabled-bg); --pdv-edge: var(--pdv-disabled-edge); --pdv-on: var(--pdv-disabled-ink); --pdv-bd: var(--pdv-disabled-bg);
+  cursor: not-allowed;
+}
+
+/* ---------- Cartões 3D ---------- */
+.pdv-card {
+  --pdv-d: var(--pdv-depth-md);
+  background: var(--pdv-card); color: var(--pdv-ink);
+  border: 2px solid var(--pdv-line); border-bottom: var(--pdv-d) solid var(--pdv-card-edge);
+  border-radius: var(--pdv-r-lg); padding: var(--pdv-s3) var(--pdv-s4);
+}
+.pdv-card--hero  { --pdv-d: var(--pdv-depth-lg); border-radius: var(--pdv-r-xl); padding: var(--pdv-s4) var(--pdv-s5); }
+.pdv-card--focus { border-color: var(--pdv-primary); border-bottom-color: var(--pdv-primary-edge); }   /* item atual do checklist */
+.pdv-card--alert { background: var(--pdv-accent-soft); border-color: var(--pdv-accent); border-bottom-color: var(--pdv-accent-edge); } /* "Precisa de você" */
+/* cartão tocável tem borda de controle; o só de leitura mantém a borda suave */
+a.pdv-card, button.pdv-card { display: block; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .08s, border-bottom-width .08s, margin-bottom .08s; }
+a.pdv-card:not(.pdv-card--focus):not(.pdv-card--alert), button.pdv-card:not(.pdv-card--focus):not(.pdv-card--alert) { border-color: var(--pdv-ctl); }
+a.pdv-card:active, button.pdv-card:active { transform: translateY(var(--pdv-press)); border-bottom-width: calc(var(--pdv-d) - var(--pdv-press)); margin-bottom: var(--pdv-press); }
+
+/* ---------- Ícone em "pastilha" 3D ---------- */
+.pdv-tile {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 40px; height: 40px; box-sizing: border-box; border-radius: 12px;
+  background: var(--pdv-primary-soft); border-bottom: 3px solid var(--pdv-primary-soft-edge);
+  font-weight: var(--pdv-fw-black); color: var(--pdv-primary-soft-ink);
+}
+.pdv-tile--lg { width: 52px; height: 52px; border-radius: 16px; border-bottom-width: 4px; }
+.pdv-tile--accent { background: var(--pdv-accent); border-bottom-color: var(--pdv-accent-edge); color: var(--pdv-accent-ink); }
+.pdv-tile--done   { background: var(--pdv-primary); border-bottom: 3px solid var(--pdv-primary-edge); color: #fff; width: 28px; height: 28px; border-radius: 9px; }
+
+/* ---------- Marca: símbolo P na tecla laranja (marca/primor-tecla.svg), seguido da palavra "Primor" em peso 900 ---------- */
+.pdv-mark { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; background: var(--pdv-accent); border-bottom: 3px solid var(--pdv-accent-edge); color: var(--pdv-accent-ink); }
+.pdv-mark svg { width: 72%; height: 72%; fill: none; stroke: currentColor; stroke-width: 10.5; stroke-linecap: round; stroke-linejoin: round; }
+.pdv-mark--lg { width: 52px; height: 52px; border-radius: 16px; border-bottom-width: 4px; }
+.pdv-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: var(--pdv-fw-black); font-size: 18px; }
+
+/* ---------- Chips de situação (sempre com palavra, nunca só cor) ---------- */
+.pdv-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: var(--pdv-r-full); font-size: var(--pdv-fs-xs); font-weight: var(--pdv-fw-black); line-height: 1.2; white-space: nowrap; }
+.pdv-chip--info    { background: var(--pdv-info-bg);      color: var(--pdv-info-ink); }
+.pdv-chip--warn    { background: var(--pdv-accent-soft);  color: var(--pdv-accent-text); }
+.pdv-chip--neutral { background: var(--pdv-line-soft);    color: var(--pdv-ink-soft); }
+.pdv-chip--danger  { background: var(--pdv-danger-bg);    color: var(--pdv-danger-ink); }
+.pdv-chip--success { background: var(--pdv-success-bg);   color: var(--pdv-success-ink); }
+
+/* ---------- Progresso (sempre com o número em texto ao lado: o laranja sobre o trilho mede só 2,3:1) ---------- */
+.pdv-progress { height: 14px; border-radius: var(--pdv-r-full); background: var(--pdv-track); overflow: hidden; }
+.pdv-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--pdv-accent); box-shadow: inset 0 -4px 0 rgba(0,0,0,.14); }
+.pdv-progress--sm { height: 10px; }
+
+.pdv-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }   /* barra de PDVs do dia em blocos */
+.pdv-steps > span { height: 13px; border-radius: 4px; background: var(--pdv-track); box-sizing: border-box; }
+.pdv-steps > .is-done { background: var(--pdv-primary); border-bottom: 3px solid var(--pdv-primary-edge); }
+.pdv-steps > .is-now  { background: var(--pdv-accent);  border-bottom: 3px solid var(--pdv-accent-edge); }
+
+/* ---------- Campos de formulário (portal da Degustação, painel) ---------- */
+.pdv-label { display: block; font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-md); margin-bottom: 6px; }   /* rótulo sempre visível, acima do campo */
+.pdv-help  { font-weight: var(--pdv-fw-regular); font-size: var(--pdv-fs-sm); line-height: 1.3; color: var(--pdv-ink-soft); margin-top: 6px; }
+.pdv-error { display: flex; align-items: flex-start; gap: 6px; font-weight: var(--pdv-fw-bold); font-size: 14px; line-height: 1.3; color: var(--pdv-danger-text); margin-top: 6px; }   /* ícone + texto, junto do campo */
+.pdv-field {
+  display: block; width: 100%; box-sizing: border-box; min-height: 52px; padding: 0 14px;
+  border: 2px solid var(--pdv-ctl); border-radius: var(--pdv-r-md); background: var(--pdv-field); color: var(--pdv-ink);
+  font: var(--pdv-fw-regular) 16px var(--pdv-font); box-shadow: inset 0 3px 0 var(--pdv-inset);
+  appearance: none; -webkit-appearance: none;
+}
+textarea.pdv-field { min-height: 116px; padding: 12px 14px; line-height: 1.4; resize: vertical; }
+.pdv-field:focus-visible { border-color: var(--pdv-primary); }
+.pdv-field[aria-invalid="true"] { border-color: var(--pdv-danger-text); }
+
+/* ---------- Navegação inferior do app ---------- */
+.pdv-tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--pdv-card); border-top: 2px solid var(--pdv-line); }
+.pdv-tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--pdv-touch-main); padding: 3px 0; border: 2px solid transparent; border-bottom: var(--pdv-depth-md) solid transparent; border-radius: var(--pdv-r-md); text-decoration: none; color: var(--pdv-ink-soft); font-size: var(--pdv-fs-sm); font-weight: var(--pdv-fw-bold); line-height: 1.1; }
+.pdv-tabbar a[aria-current="page"] { color: var(--pdv-primary-soft-ink); font-weight: var(--pdv-fw-black); background: var(--pdv-primary-soft); border-color: var(--pdv-primary-soft-edge); }
+
+/* ---------- Painel web ---------- */
+.pdv-sidebar { --pdv-focus: var(--pdv-side-focus); background: var(--pdv-side-bg); color: #fff; }
+.pdv-sidebar a { display: flex; align-items: center; gap: 9px; min-height: var(--pdv-touch-min); padding: 0 10px; border-bottom: 4px solid transparent; border-radius: 12px; text-decoration: none; color: var(--pdv-side-link); font-weight: var(--pdv-fw-bold); }
+.pdv-sidebar a:hover { background: var(--pdv-side-hover); }
+.pdv-sidebar a[aria-current="page"] { background: var(--pdv-accent); color: var(--pdv-accent-ink); border-bottom-color: var(--pdv-accent-edge); font-weight: var(--pdv-fw-black); }
+.pdv-sidebar__group { padding: 10px 12px 2px; font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-xs); letter-spacing: .08em; text-transform: uppercase; color: var(--pdv-side-group); }
+.pdv-sidebar__badge { margin-left: auto; min-width: 26px; padding: 2px 8px; border-radius: var(--pdv-r-full); background: var(--pdv-side-badge-bg); color: var(--pdv-side-badge-ink); font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-sm); line-height: 1.3; text-align: center; }
+.pdv-kpi__value { font-size: 36px; font-weight: var(--pdv-fw-black); line-height: 1.1; }
+.pdv-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pdv-table th { text-align: left; color: var(--pdv-ink-soft); font-size: var(--pdv-fs-sm); font-weight: var(--pdv-fw-bold); padding: 8px 6px; white-space: nowrap; }
+.pdv-table td { padding: 10px 6px; border-top: 2px solid var(--pdv-line-soft); vertical-align: middle; }
+
+@media (prefers-reduced-motion: reduce) { .pdv-btn, .pdv-card { transition: none; } }

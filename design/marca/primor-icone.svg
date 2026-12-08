@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Primor">
+  <!-- Ícone de instalação do app: laranja em tela cheia, sem recorte; o sistema aplica o círculo ou o arredondado.
+       O P fica dentro da zona segura (círculo central de 80%), então o mesmo arquivo serve de ícone "any" e "maskable".
+       Os PNGs (192, 512, maskable 512 e apple-touch 180) são gerados a partir deste SVG na implementação. -->
+  <rect width="96" height="96" fill="#F97316"/>
+  <g transform="translate(48 48) scale(.86) translate(-48 -46)">
+    <path d="M37 68V25h13a14 14 0 0 1 0 28H37" fill="none" stroke="#431407" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
