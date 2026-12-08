@@ -149,7 +149,7 @@ Proporção das entradas de Rota já encerradas de um Promotor que tiveram Visit
 _Avoid_: Aderência à rota
 
 **Ranking**:
-Ordem dos Promotores de uma Empresa em um período, pela combinação da média das notas de Execução Perfeita com a Cobertura. O Promotor vê só a própria posição.
+Ordem dos Promotores de uma Empresa em um período, pela combinação da média das notas de Execução Perfeita com a Cobertura. O Promotor vê só a própria posição. Há também o Ranking de Regiões de uma Empresa, com a mesma conta, que é o que a Diretoria lê.
 _Avoid_: Placar, leaderboard
 
 ## Antifraude
@@ -166,6 +166,10 @@ Veredito do Supervisor ou do Admin, depois de olhar uma Visita a revisar, de que
 
 **Posição de referência**:
 Ponto que o sistema usa como o lugar do PDV para medir a distância de uma Visita. Começa igual à coordenada do cadastro e se ajusta com as Visitas confirmadas; a coordenada que o Admin cadastrou nunca é sobrescrita por ela.
+
+**Dossiê da Visita**:
+Documento em PDF com tudo o que o sistema sabe de uma Visita (fotos, posição, sinais, nota, trilha de revisão), gerado pelo Admin ou pelo Supervisor para conferência. Não é documento assinado nem tem carimbo de tempo.
+_Avoid_: Laudo, relatório da Visita
 
 ## Degustação
 
