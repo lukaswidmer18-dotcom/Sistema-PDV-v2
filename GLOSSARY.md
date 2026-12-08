@@ -123,7 +123,7 @@ Primeiro registro de toda Visita, fixo e fora do Checklist, que comprova a prese
 Registro da data de vencimento e quantidade de um Produto encontrado no PDV.
 
 **Ruptura**:
-Registro das quantidades de um Produto na gôndola, no depósito e separadas para troca.
+Registro de que um Produto do PDV está sem unidades na gôndola, indicado pelo Promotor, com uma observação de texto livre opcional para a etapa toda. Não registra quantidades.
 _Avoid_: Falta, estoque
 
 **Pesquisa de preço**:
@@ -168,8 +168,8 @@ Veredito do Supervisor ou do Admin, depois de olhar uma Visita a revisar, de que
 Ponto que o sistema usa como o lugar do PDV para medir a distância de uma Visita. Começa igual à coordenada do cadastro e se ajusta com as Visitas confirmadas; a coordenada que o Admin cadastrou nunca é sobrescrita por ela.
 
 **Dossiê da Visita**:
-Documento em PDF com tudo o que o sistema sabe de uma Visita (fotos, posição, sinais, nota, trilha de revisão), gerado pelo Admin ou pelo Supervisor para conferência. Não é documento assinado nem tem carimbo de tempo.
-_Avoid_: Laudo, relatório da Visita
+Documento em PDF de uma Visita para quem precisa decidir sobre ela: fotos, Sinais com o valor medido e a referência usada, diagrama da posição e trilha de revisão. Gerado pelo Admin ou pelo Supervisor; não é documento assinado nem tem carimbo de tempo. É o que o sistema entrega; confirmar uma fraude e agir sobre o Promotor é decisão de gestão, fora dele.
+_Avoid_: Prova, laudo, relatório da Visita
 
 ## Degustação
 
