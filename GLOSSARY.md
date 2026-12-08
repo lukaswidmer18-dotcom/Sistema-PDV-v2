@@ -167,6 +167,10 @@ Veredito do Supervisor ou do Admin, depois de olhar uma Visita a revisar, de que
 **Posição de referência**:
 Ponto que o sistema usa como o lugar do PDV para medir a distância de uma Visita. Começa igual à coordenada do cadastro e se ajusta com as Visitas confirmadas; a coordenada que o Admin cadastrou nunca é sobrescrita por ela.
 
+**Dossiê da Visita**:
+Documento de uma Visita para quem precisa decidir sobre ela: fotos, Sinais com o valor medido e a referência usada, mapa e trilha de revisão. É o que o sistema entrega; confirmar uma fraude e agir sobre o Promotor é decisão de gestão, fora dele.
+_Avoid_: Prova, laudo
+
 ## Degustação
 
 **Degustação**:
