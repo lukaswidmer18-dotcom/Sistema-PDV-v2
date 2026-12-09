@@ -60,7 +60,7 @@ Resolvido em conversa com o dono do produto, em 08/12/2026, em duas rodadas, cad
 - O fuso do resumo diário do Admin é o da Empresa (o ticket "Modelo de sincronização offline" só define fuso por Região); a spec define de onde sai.
 - O resumo diário sai às 08:00 no fuso escolhido ("de manhã" foi o que se decidiu; a hora exata é da spec).
 - A assinatura de push fica no mesmo banco do cadastro do usuário; a escolha entre o banco de controle e o da Empresa é da spec.
-- Alerta técnico (erro, custo, "Empresa sem resposta", exportação grande) não é aviso de usuário e continua em "Qualidade e entrega" no mapa; o canal dele (e-mail ou outro) é decisão de lá, para o dono do produto, e não depende deste ticket.
+- Alerta técnico (erro, custo, "Empresa sem resposta", exportação grande) não é aviso de usuário e continua em "Qualidade e entrega" no mapa; o canal dele é decisão de lá, para o dono do produto, e não depende deste ticket. **Decidido em 09/12/2026:** e-mail do dono do produto (Cloudflare, GitHub e um monitor externo mandam o deles; o resumo diário sai do nosso Worker por Email Sending), sem usar o Web Push deste ticket.
 
 ## Consequências que outros tickets herdam
 

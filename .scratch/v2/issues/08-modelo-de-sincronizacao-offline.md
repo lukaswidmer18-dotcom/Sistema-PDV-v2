@@ -94,7 +94,7 @@ Decidido em 06/12/2026 com o dono do produto, em uma rodada de 8 itens, todos ac
 - **Frequência e Rotas** (ticket 13): a Rota tem versão (a Visita grava a versão que o app tinha); o pacote traz as Rotas de 2 dias atrás até amanhã.
 - **Protótipo** (ticket 17): medir os valores iniciais acima; o teste 3 decide se 7 dias de IndexedDB sobrevivem; o teste 4 decide o quanto o Background Sync ajuda no Android.
 - **Relatórios** (mapa): o Admin precisa de uma visão de pendências por Promotor, último contato e registro de recusas.
-- **Qualidade e entrega** (mapa): a atualização do app (item 8) já está decidida; faltam a estratégia de testes, o CI e os alertas.
+- **Qualidade e entrega** (resolvido em 09/12/2026): o teste de que a fila nunca descarta (atualizar o app, sessão vencida, recusa do servidor) é de contrato e bloqueia o PR e a promoção; a migração "contrair" do banco espera os mesmos 30 dias em que o servidor aceita o formato antigo da fila (item 8); o tempo até o PWA instalado no iPhone pegar a versão nova segue sem medida e entra no protótipo (ticket 17, teste 9).
 
 ## Comments
 
