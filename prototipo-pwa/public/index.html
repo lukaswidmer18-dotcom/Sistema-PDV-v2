@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Protótipo descartável (ticket 17)</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Proto">
+<meta name="theme-color" content="#101513">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 12px 12px 80px; font: 15px/1.4 system-ui, sans-serif; background: #101513; color: #e8efe9; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  .aviso { background: #5a1f1f; border-radius: 8px; padding: 8px 10px; font-size: 13px; margin-bottom: 10px; }
+  details { background: #19211e; border-radius: 10px; margin: 8px 0; padding: 0 12px; }
+  summary { padding: 12px 0; font-weight: 600; }
+  button, select, input { font: inherit; padding: 10px 12px; margin: 4px 4px 4px 0; border-radius: 8px; border: 1px solid #3a4a44; background: #22302b; color: inherit; min-height: 44px; }
+  button { background: #1f6f5c; border-color: #1f6f5c; }
+  button.sec { background: #22302b; border-color: #3a4a44; }
+  button:disabled { opacity: .5; }
+  small, .nota { color: #9fb2a9; font-size: 13px; display: block; margin: 4px 0; }
+  pre { background: #0b0f0d; border-radius: 8px; padding: 8px; font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 8px 0 12px; }
+  #t2-central { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #t2-central button { min-height: 64px; }
+  #t2-cam { position: fixed; inset: 0; background: #000; z-index: 10; display: flex; flex-direction: column; }
+  #t2-cam[hidden] { display: none; }
+  #t2-cam header { padding: 10px; display: flex; gap: 8px; align-items: center; }
+  #t2-video { flex: 1; min-height: 0; width: 100%; object-fit: cover; background: #111; }
+  #t2-cam footer { padding: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #t2-mini { height: 48px; border-radius: 4px; }
+  textarea { width: 100%; height: 120px; background: #0b0f0d; color: inherit; }
+</style>
+</head>
+<body>
+<h1>Protótipo descartável · ticket 17</h1>
+<div class="aviso">Não é o produto. Serve só para medir o que o aparelho faz. Dados fictícios. Resultados: botão "Copiar logs" no fim da página.</div>
+
+<label class="nota">Nome deste aparelho (aparece nos envios):</label>
+<input id="nome" size="18" autocomplete="off">
+<pre id="estado"></pre>
+<button class="sec" data-acao="app.persistir">Pedir armazenamento persistente</button>
+<button class="sec" data-acao="app.atualizar">Buscar versão nova</button>
+<pre data-log="sw"></pre>
+<pre data-log="app"></pre>
+
+<details>
+  <summary>1 · Posição com tela bloqueada (Android)</summary>
+  <small>Ligue a economia de bateria. Toque "Ler posição" (linha de base), bloqueie a tela por 5 a 10 min, reabra. Com a caixa marcada, o app tenta ler sozinho ao reabrir; veja se a precisão chega. Teste dentro de uma loja se puder: anote até quando a precisão melhora (≈20 s).</small>
+  <label><input type="checkbox" id="t1-auto" checked style="min-height:0"> ler sozinho ao reabrir</label><br>
+  <button data-acao="t1.ler">Ler posição (20 s)</button>
+  <button class="sec" data-acao="t1.vigiar">Ligar vigia contínuo</button>
+  <pre data-log="t1"></pre>
+</details>
+
+<details>
+  <summary>2 + 5 · Câmera: prompts e rajada de fotos (iPhone)</summary>
+  <small>Instale o app (Compartilhar → Adicionar à Tela de Início) e abra pelo ícone. Modo "central": a câmera abre e fecha a cada etapa (como na decisão do ticket 29). Modo "tela única": a câmera fica aberta. Conte quantas vezes o iPhone PERGUNTA pela câmera e pela localização, e se bloquear a tela com a câmera ativa a derruba.</small>
+  <select id="t2-modo"><option value="central">central de etapas</option><option value="unica">tela única</option></select>
+  <div id="t2-central"></div>
+  <small>Rajada (teste 5): abra uma etapa e toque "Rajada". Confira a marca d'água na miniatura e se a página recarrega.</small>
+  <select id="t2-lado"><option value="1600">lado 1600 px</option><option value="1280">1280 px</option><option value="1024">1024 px</option></select>
+  <label><input type="checkbox" id="t2-marca" checked style="min-height:0"> marca d'água</label>
+  <input id="t2-n" type="number" value="40" style="width:80px">
+  <pre data-log="t2"></pre>
+  <pre data-log="t5"></pre>
+</details>
+
+<details>
+  <summary>3 · Fila parada por 7+ dias (iPhone)</summary>
+  <small>Crie o carimbo, instale o app, NÃO abra por 8 dias, depois abra e toque "Ver estado". Esperado: itens ainda lá.</small>
+  <button data-acao="t3.carimbar">Criar carimbo (5 itens)</button>
+  <button class="sec" data-acao="t3.estado">Ver estado</button>
+  <pre data-log="t3"></pre>
+</details>
+
+<details>
+  <summary>4 · Envio com o app fechado (iPhone e Android)</summary>
+  <small>Enfileire 20 fotos de ~400 KB, registre o sync, feche o app de verdade, espere ~10 min, reabra e toque "Ver no servidor" e "Log do SW". Origem "sw-sync" no servidor = enviou sozinho.</small>
+  <input id="t4-n" type="number" value="20" style="width:80px">
+  <button data-acao="t4.enfileirar">Enfileirar</button>
+  <button data-acao="t4.sync">Registrar sync</button>
+  <button class="sec" data-acao="t4.enviar">Enviar agora (app aberto)</button>
+  <button class="sec" data-acao="t4.servidor">Ver no servidor</button>
+  <button class="sec" data-acao="t4.logsw">Log do SW</button>
+  <pre data-log="t4"></pre>
+  <pre data-log="sync"></pre>
+</details>
+
+<details>
+  <summary>6 · Chave do Aparelho depois do backup</summary>
+  <small>Anote o id e a impressão digital abaixo. Restaure o backup (iCloud ou Google) em aparelho novo, abra o app e compare. "criada agora: true" = a chave NÃO voltou.</small>
+  <button data-acao="t6.ver">Ver chave</button>
+  <pre data-log="t6"></pre>
+</details>
+
+<details>
+  <summary>7 · Latência até Worker, D1 e R2</summary>
+  <small>Rode em wi-fi e em 4G de campo, em pelo menos 2 cidades. Preencha rede e cidade, rode, depois "Guardar no servidor".</small>
+  <select id="t7-rede"><option>wifi</option><option>4g</option><option>3g</option><option>outra</option></select>
+  <input id="t7-cidade" placeholder="cidade" size="12">
+  <input id="t7-n" type="number" value="5" style="width:70px">
+  <button data-acao="t7.rodar">Medir</button>
+  <button class="sec" data-acao="t7.enviar">Guardar no servidor</button>
+  <button class="sec" data-acao="t7.hash">Custo do scrypt (ticket 24)</button>
+  <pre data-log="t7"></pre>
+</details>
+
+<details>
+  <summary>8 · Web Push</summary>
+  <small>No iPhone, só com o app instalado. Toque "Ativar avisos", bloqueie a tela, e do computador abra <code>/api/push/enviar?token=SEU_TOKEN&amp;urgencia=high</code> (também normal). Depois toque "Avisos recebidos": o atraso mostra quanto demorou (relógio do aparelho pode divergir uns segundos). Para o teste 8d use <code>&amp;quebrar=1</code> e veja se o aviso aparece mesmo com resposta 201.</small>
+  <button data-acao="t8.ativar">Ativar avisos</button>
+  <button class="sec" data-acao="t8.estado">Estado</button>
+  <button class="sec" data-acao="t8.recebidos">Avisos recebidos</button>
+  <button class="sec" data-acao="t8.desativar">Remover inscrição</button>
+  <pre data-log="t8"></pre>
+  <pre data-log="push"></pre>
+</details>
+
+<details>
+  <summary>10 · Importação em pedaços no D1</summary>
+  <small>Dados fictícios. "Falhar no pedaço" (número) viola uma regra de propósito para ver o lote ficar parcial; 0 = sem falha.</small>
+  linhas <input id="t10-total" type="number" value="5000" style="width:90px">
+  pedaço <input id="t10-pedaco" type="number" value="500" style="width:80px">
+  falhar no <input id="t10-falhar" type="number" value="0" style="width:60px"><br>
+  lote <input id="t10-lote" size="22" placeholder="(preenche sozinho)"><br>
+  <button data-acao="t10.importar">Importar</button>
+  <button class="sec" data-acao="t10.reenviar">Reenviar 1º pedaço</button>
+  <button class="sec" data-acao="t10.batch">Achar o limite do batch</button>
+  <button class="sec" data-acao="t10.apagar">Apagar o lote</button>
+  <button class="sec" data-acao="t10.gerar-arquivo">Gerar e ler arquivo</button>
+  <input id="t10-arquivo" type="file" accept=".csv,.txt">
+  <pre data-log="t10"></pre>
+</details>
+
+<details>
+  <summary>Todos os logs</summary>
+  <button data-acao="app.copiar">Copiar logs (JSON)</button>
+  <button class="sec" data-acao="app.limpar-logs">Limpar logs</button>
+  <textarea id="copia" hidden></textarea>
+  <pre id="log-geral"></pre>
+</details>
+
+<section id="t2-cam" hidden>
+  <header><button class="sec" data-acao="t2.voltar">← Voltar à central</button><strong id="t2-titulo"></strong></header>
+  <video id="t2-video" playsinline muted autoplay></video>
+  <footer>
+    <button data-acao="t2.tirar">Tirar foto</button>
+    <button data-acao="t2.rajada">Rajada</button>
+    <button class="sec" data-acao="t2.encerrar">Encerrar Visita</button>
+    <img id="t2-mini" hidden alt="última foto">
+  </footer>
+</section>
+
+<script src="/js/versao.js"></script>
+<script src="/js/comum.js"></script>
+<script src="/js/foto.js"></script>
+<script src="/js/t1-posicao.js"></script>
+<script src="/js/t2-camera.js"></script>
+<script src="/js/t3-fila.js"></script>
+<script src="/js/t6-chave.js"></script>
+<script src="/js/t7-latencia.js"></script>
+<script src="/js/t8-push.js"></script>
+<script src="/js/t10-importar.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>

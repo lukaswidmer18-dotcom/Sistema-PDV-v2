@@ -1,0 +1,3 @@
+-- Teste 9(c): renomeie para 0002_falha.sql (tirando ".desligada") para ver a migracao falhar
+-- no banco B depois de o banco A ja ter migrado. SQL invalido de proposito:
+CREATE TABLE tabela_quebrada (id INTEGER PRIMARY KEY, );

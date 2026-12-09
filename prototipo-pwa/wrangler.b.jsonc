@@ -1,0 +1,10 @@
+{
+  // So para migrar o segundo banco no teste 9 (nao faz deploy do Worker).
+  //   npx wrangler d1 create pdv-proto-b -> cole o database_id abaixo
+  "name": "pdv-proto-b-migracao",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    { "binding": "DB_B", "database_name": "pdv-proto-b", "database_id": "TROQUE-PELO-ID-DO-D1-B", "migrations_dir": "migrations_b" }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  // PROTOTIPO DESCARTAVEL (ticket 17). Troque os ids depois de criar os recursos:
+  //   npx wrangler d1 create pdv-proto-a      -> cole o database_id abaixo
+  //   npx wrangler r2 bucket create pdv-proto-fotos
+  "name": "pdv-proto",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "pdv-proto-a", "database_id": "TROQUE-PELO-ID-DO-D1-A", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "FOTOS", "bucket_name": "pdv-proto-fotos" }
+  ],
+  "observability": { "enabled": true }
+  // Segredos (wrangler secret put): TOKEN_TESTE, VAPID_PUBLIC, VAPID_PRIVATE, VAPID_SUBJECT
+}

@@ -1,0 +1,21 @@
+{
+  "name": "primor-prototipo-pwa-DESCARTAVEL",
+  "private": true,
+  "type": "module",
+  "description": "PROTOTIPO DESCARTAVEL do ticket 17. Nao e produto. Nao vai para main.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "icones": "node scripts/make-icons.mjs",
+    "vapid": "node scripts/make-vapid.mjs",
+    "migra:local": "wrangler d1 migrations apply DB --local",
+    "migra:remoto-a": "wrangler d1 migrations apply DB --remote",
+    "migra:remoto-b": "wrangler d1 migrations apply DB_B --remote --config wrangler.b.jsonc",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "^1.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
