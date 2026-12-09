@@ -1,7 +1,7 @@
 # Protótipo do PWA em aparelhos reais
 
 Type: prototype
-Status: open
+Status: claimed
 Map: ../map.md
 
 ## Question
@@ -42,3 +42,12 @@ Insumo do ticket resolvido "Qualidade e entrega" (09/12/2026): o pipeline é Git
 Insumo do ticket resolvido "Integração com o sistema comercial e carga inicial dos cadastros" (09/12/2026): o protótipo ganha um **teste 10, que só informa** (reabre o limite de 10.000 linhas e o tamanho do pedaço do item 6 daquele ticket, nunca a decisão PWA nem a de Backend), no Worker de teste do teste 7 com um D1 real: (a) importar 5.000 e 10.000 linhas fictícias de PDV em pedaços, com upsert, e medir tempo de relógio, CPU do Worker e linhas escritas por pedaço; (b) achar o maior número de instruções que um `batch()` aceita sem erro (a documentação não declara); (c) conferir se `meta.rows_written` do upsert e do `DELETE` por lote bate com o simulador local (3 por linha inserida numa tabela com 2 índices; 5.000 por exclusão de 5.000 linhas); (d) reenviar o mesmo pedaço e ver que o estado final não muda; (e) uma falha no meio, para ver o lote ficar "parcial"; (f) ler um arquivo de 10.000 linhas no navegador do iPhone e do Android do teste, anotando o tempo e se a página trava (o navegador é quem lê o arquivo, item 6 do ticket de importação).
 
 Insumo do ticket "Telas e navegação do app do Promotor" (09/12/2026): a câmera do protótipo segue a central de etapas da Visita (cada etapa de foto abre em tela própria e volta à central), então o **teste 2** passa a confirmar ou derrubar essa decisão: se o iPhone pedir câmera ou posição de novo a cada etapa, a Visita passa a um fluxo de fotos em uma tela só. O protótipo pode usar as telas de referência Rota e Visita de `design/`, já corrigidas.
+
+## Comments
+
+- **09/12/2026: ticket reivindicado e protótipo montado. Nenhum teste foi rodado em aparelho.**
+  - **Onde está:** branch local `prototype/pwa-aparelhos-reais` (não publicada; sobe só quando o dono do produto mandar), pasta `prototipo-pwa/` e o workflow `.github/workflows/prototipo-deploy.yml`. O `README.md` da pasta traz o passo a passo de publicar e de rodar cada teste. Nada disso entra em `main`.
+  - **O que cobre:** os testes 1 a 8 e 10, o custo do scrypt do ticket "Autenticação e sessão" e, para o teste 9, o workflow de deploy com migração em dois bancos (a falha de propósito do 9(c) fica desligada até alguém ligar). O teste 2 tem as duas formas lado a lado: central de etapas (a câmera abre e fecha a cada etapa, como decidiu o ticket "Telas e navegação do app do Promotor") e tela única (a câmera fica aberta).
+  - **O que foi conferido na máquina de desenvolvimento:** o Worker em `wrangler dev` (D1 e R2 locais) e a página em Edge headless com câmera falsa. Funcionaram a fila, o envio, a medição de latência, a importação em pedaços (inclusive a falha no pedaço 2 deixando o lote parcial e o reenvio sem mudar o estado), a rajada de 6 fotos, os dois modos de câmera e a leitura de arquivo. **Isso não é resultado de teste**: não passou por iPhone, por Android nem pela rede da Cloudflare, e o Background Sync e o Web Push não rodaram (o Edge headless negou as permissões).
+  - **Achado do simulador, a confirmar no D1 real (teste 10(c)):** inserir numa tabela com chave de texto e 2 índices escreve 4 linhas por linha inserida, não 3, porque a chave de texto cria um índice a mais; o upsert de linha existente escreve 3; a exclusão por lote escreve 1 por linha. Se o D1 real repetir isso, o cálculo do ticket "Integração com o sistema comercial e carga inicial dos cadastros" sobe de 15.000 para 20.000 linhas escritas em 5.000 linhas importadas (continua em menos de 0,1 % da franquia).
+  - **Para rodar nos aparelhos faltam, do lado do dono do produto:** (1) a conta Cloudflare com Workers Paid (itens 1 a 3 do ticket "Abrir a conta Cloudflare e registrar o domínio"; o domínio próprio não é preciso, o protótipo usa `workers.dev`); (2) os aparelhos da lista de pendências acima, ainda não confirmados; (3) para o teste 9, os segredos do GitHub (`CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID`). Resolver este ticket é registrar o resultado de cada teste (passou, falhou, não testado e por quê) e linkar o protótipo como asset.
