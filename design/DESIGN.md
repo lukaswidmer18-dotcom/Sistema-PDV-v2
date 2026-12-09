@@ -117,9 +117,11 @@ Botão 3D só com utilitários: `bg-pdv-primary text-white font-black rounded-2x
 
 ## Telas de referência
 
-- **Rota de hoje (app):** saudação + aviso "2 a enviar" (chip laranja 3D); contador grande "3/8"; barra em blocos (`.pdv-steps`); cartão "Agora" com o PDV atual, progresso do checklist e CONTINUAR VISITA; lista "Próximos" em cartões 3D; barra inferior Rota/Jornada/Perfil.
-- **Visita em andamento (app):** voltar + nome do PDV + selo "No PDV"; progresso do checklist; itens feitos em mini-cartões 2×2; item atual em `.pdv-card--focus` com área da foto, TIRAR FOTO e o aviso "só pela câmera, com data, hora e GPS"; próximos itens bloqueados; ENCERRAR VISITA desabilitado até concluir.
+- **Rota de hoje (app):** saudação + chip laranja 3D "2 a enviar" (abre a tela Envios); contador grande "3/8"; barra em blocos (`.pdv-steps`); cartão "Seu mês" (Nota média, Cobertura e posição no Ranking); cartão "Agora" com o PDV atual, "Obrigatórias 3 de 8" e CONTINUAR VISITA; lista "Próximos" em cartões 3D, sem distância e sem mapa; barra inferior Rota/Jornada/Histórico/Perfil.
+- **Visita em andamento (app):** voltar + nome do PDV + "Desde 10:42" (sem selo de posição e sem duração); "Obrigatórias 3 de 8" (fachada, Validade, Caixas abertas e Checklist obrigatório); etapas feitas em mini-cartões 2×2; etapa atual em `.pdv-card--focus` com área da foto, TIRAR FOTO e o aviso "só pela câmera, com data e hora"; próximas etapas bloqueadas e Preço como opcional; ENCERRAR VISITA desabilitado, com o que falta escrito embaixo, e "Não consegui concluir" sempre visível.
 - **Painel do Admin (web):** menu lateral azul-marinho com troca de Empresa e badges; 4 indicadores (cobertura, Execução Perfeita, promotores em campo, rupturas); tabela "Promotores agora"; coluna "Precisa de você" (liberação de aparelho com Liberar/Recusar, visita suspeita, degustações).
 - **Também prototipadas** (descartável, no branch `prototype/identidade-visual-tatil`, em `.scratch/v2/prototypes/identidade-visual/`; não fazem parte desta pasta nem da `main`): Pendências de envio (offline), Visitas a revisar, PDVs em atraso e o portal da Degustação, nos dois temas.
+
+As telas do app foram ajustadas em 09/12/2026 pelo ticket "Telas e navegação do app do Promotor" (sem mapa, sem distância, posição só na Foto de fachada, quatro abas). O painel de referência e a galeria de chips ainda trazem "Mapa ao vivo", "Em trânsito", "No PDV", "Visita suspeita" e "GPS simulado detectado", que contradizem decisões dos tickets 06, 10 e 20: a correção fica para o desenho do painel.
 
 Nomes, PDVs e números das telas de referência são fictícios.

@@ -118,6 +118,8 @@ Resolvido em 08/12/2026, em 4 rodadas, com o dono do produto (Rodadas 1 e 2 em 0
 - **Implementação:** gerar os PNGs do ícone a partir do SVG; converter os tokens e os componentes `.pdv-*` para o tema do Tailwind e para variantes do shadcn.
 - O protótipo é descartável e já foi para o branch `prototype/identidade-visual-tatil` (ver Assets); só a decisão e o `design/` ficam na `main`. Os tickets que citam o protótipo (como o dos relatórios e painéis) apontam para esse branch.
 
+**Atualização de 09/12/2026 (ticket "Telas e navegação do app do Promotor"):** a barra inferior do app passa a ter quatro abas (Rota, Jornada, Histórico, Perfil; a Visita em andamento ocupa a tela cheia e o chip "N a enviar" abre a tela Envios) e as telas de referência Rota e Visita de `design/` foram corrigidas (sem "Ver mapa", sem distância, sem o selo "No PDV", sem a duração, posição só na Foto de fachada, contador só de etapas obrigatórias, "Não consegui concluir" e o cartão "Seu mês"). O painel de referência e a galeria de chips ainda têm itens que contradizem os tickets 06, 10 e 20.
+
 ## Resposta anterior (07/12/2026), substituída em 08/12/2026
 
 > **Histórico; não vale mais nas partes de direção visual.** O dono do produto escolheu o Tátil em 08/12/2026 (ver a Rodada 3 e a Resposta acima). Ficam substituídos o item 2 (nome provisório "PDV v2" e símbolo quadrado), o item 3 (direção D), o item 4 (Geist e Inter, agora Nunito) e a navegação superior do painel no item 6 (o Tátil traz menu lateral). Seguem valendo, e foram repetidos na Resposta, os itens 1, 5, 7 e 8.
