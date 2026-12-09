@@ -1,131 +1,148 @@
-/* Primor — componentes da direção "Tátil". Requer tokens.css. Vale para o tema claro e o escuro. */
+/* Primor — componentes da direção "Neobrutalismo". Requer tokens.css. Vale para o tema claro e o escuro.
+   Regra única: contorno em tudo; o que se toca tem sombra dura deslocada e "cai" sobre ela ao toque.
+   Prefixo .pdv-* igual ao da direção anterior (Tátil), para não mexer no mapeamento do Tailwind e do shadcn. */
 
 /* ---------- Base ---------- */
 .pdv-app { background: var(--pdv-bg); color: var(--pdv-ink); font-family: var(--pdv-font); font-weight: var(--pdv-fw-regular); font-variant-numeric: tabular-nums; }
 .pdv-surface-app { --pdv-touch-min: 48px; }   /* app do Promotor: alvo de toque de 48 px (painel e portal ficam em 44 px) */
 .pdv-app :focus-visible { outline: 3px solid var(--pdv-focus); outline-offset: 2px; }
-.pdv-btn, .pdv-card, .pdv-mark, .pdv-field { box-sizing: border-box; }   /* o alvo de toque inclui a borda e width:100% não estoura o cartão */
+.pdv-btn, .pdv-card, .pdv-mark, .pdv-field { box-sizing: border-box; }   /* o alvo de toque inclui o contorno e width:100% não estoura o cartão */
+.pdv-app h1, .pdv-app h2, .pdv-app h3 { margin: 0; font-weight: var(--pdv-fw-black); letter-spacing: -.02em; }
+.pdv-muted { color: var(--pdv-ink-soft); }
+.pdv-eyebrow { font-size: var(--pdv-fs-xs); font-weight: var(--pdv-fw-black); letter-spacing: .08em; text-transform: uppercase; }   /* rótulo pequeno em caixa-alta: "SEU MÊS" */
 
-/* ---------- Botões 3D ---------- */
+/* ---------- Botões: contorno + sombra dura; ao toque a sombra some e o botão cai em cima dela ---------- */
 .pdv-btn {
-  --pdv-d: var(--pdv-depth-md);
-  --pdv-face: var(--pdv-primary); --pdv-edge: var(--pdv-primary-edge); --pdv-on: var(--pdv-primary-ink); --pdv-bd: var(--pdv-face);
+  --pdv-s: var(--pdv-sh-md);   /* deslocamento da sombra = quanto o botão cai ao toque */
+  --pdv-face: var(--pdv-primary); --pdv-on: var(--pdv-primary-ink);
   display: inline-flex; align-items: center; justify-content: center; gap: var(--pdv-s2);
   min-height: var(--pdv-touch-min); margin: 0; padding: 0 var(--pdv-s4);
-  border: 2px solid var(--pdv-bd); border-bottom: var(--pdv-d) solid var(--pdv-edge); border-radius: var(--pdv-r-md);
+  border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md);
   background: var(--pdv-face); color: var(--pdv-on);
+  box-shadow: var(--pdv-s) var(--pdv-s) 0 var(--pdv-shadow);
   font: var(--pdv-fw-black) var(--pdv-fs-md)/1.1 var(--pdv-font);
   text-decoration: none; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
-  transition: transform .08s ease, border-bottom-width .08s ease, margin-bottom .08s ease;
+  transition: transform .08s ease, box-shadow .08s ease;
 }
-/* ao toque afunda 3 px; a margem compensa para o que está abaixo não pular */
-.pdv-btn:active:not(:disabled):not([aria-disabled="true"]) {
-  transform: translateY(var(--pdv-press));
-  border-bottom-width: calc(var(--pdv-d) - var(--pdv-press));
-  margin-bottom: var(--pdv-press);
-}
+.pdv-btn:active:not(:disabled):not([aria-disabled="true"]) { transform: translate(var(--pdv-s), var(--pdv-s)); box-shadow: 0 0 0 var(--pdv-shadow); }
 
 .pdv-btn--primary { }
-.pdv-btn--accent    { --pdv-face: var(--pdv-accent); --pdv-edge: var(--pdv-accent-edge); --pdv-on: var(--pdv-accent-ink); }
-/* secundário: borda de controle (>= 3:1), nunca a borda suave decorativa */
-.pdv-btn--secondary { --pdv-d: var(--pdv-depth-sm); --pdv-face: var(--pdv-card); --pdv-edge: var(--pdv-ctl); --pdv-on: var(--pdv-ink); --pdv-bd: var(--pdv-ctl); }
+.pdv-btn--accent    { --pdv-face: var(--pdv-accent); --pdv-on: var(--pdv-accent-ink); }
+.pdv-btn--secondary { --pdv-face: var(--pdv-card); --pdv-on: var(--pdv-ink); }
 /* suave: ação repetida em linha de tabela (Aprovar, Reagendar). O azul-marinho cheio fica para a ação principal da tela. */
-.pdv-btn--soft      { --pdv-face: var(--pdv-primary-soft); --pdv-edge: var(--pdv-primary-soft-edge); --pdv-on: var(--pdv-primary-soft-ink); --pdv-bd: var(--pdv-primary-soft-edge); }
+.pdv-btn--soft      { --pdv-face: var(--pdv-primary-soft); --pdv-on: var(--pdv-primary-soft-ink); }
 
 .pdv-btn--sm {       /* menor, mas nunca abaixo do alvo de toque da superfície */
-  --pdv-d: var(--pdv-depth-sm); padding: 0 var(--pdv-s3); gap: 6px; border-radius: calc(var(--pdv-r-sm) + 2px);
-  font-size: 14px;
+  --pdv-s: var(--pdv-sh-sm); padding: 0 var(--pdv-s3); gap: 6px; border-radius: var(--pdv-r-sm);
+  font-size: var(--pdv-fs-row);
 }
 .pdv-btn--main {     /* ação principal da tela no app: "CONTINUAR VISITA", "TIRAR FOTO" */
-  --pdv-d: var(--pdv-depth-lg); width: 100%; min-height: var(--pdv-touch-main); border-radius: var(--pdv-r-lg);
-  font-size: var(--pdv-fs-xl); letter-spacing: .02em; text-transform: uppercase;
+  --pdv-s: var(--pdv-sh-main); width: 100%; min-height: var(--pdv-touch-main); border-radius: var(--pdv-r-lg);
+  font-size: var(--pdv-fs-main); letter-spacing: .03em; text-transform: uppercase;
 }
 .pdv-btn--icon { width: var(--pdv-touch-min); padding: 0; }
 
 .pdv-btn:disabled, .pdv-btn[aria-disabled="true"] {   /* o motivo vai no texto: "ENCERRAR VISITA · faltam 5" */
-  --pdv-face: var(--pdv-disabled-bg); --pdv-edge: var(--pdv-disabled-edge); --pdv-on: var(--pdv-disabled-ink); --pdv-bd: var(--pdv-disabled-bg);
-  cursor: not-allowed;
+  --pdv-face: var(--pdv-disabled-bg); --pdv-on: var(--pdv-disabled-ink);
+  box-shadow: none; border-style: dashed; border-color: var(--pdv-disabled-ink); transform: none; cursor: not-allowed;
 }
 
-/* ---------- Cartões 3D ---------- */
+/* ---------- Cartões ---------- */
 .pdv-card {
-  --pdv-d: var(--pdv-depth-md);
+  --pdv-s: var(--pdv-sh-md);
   background: var(--pdv-card); color: var(--pdv-ink);
-  border: 2px solid var(--pdv-line); border-bottom: var(--pdv-d) solid var(--pdv-card-edge);
-  border-radius: var(--pdv-r-lg); padding: var(--pdv-s3) var(--pdv-s4);
+  border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-lg); padding: var(--pdv-s3) var(--pdv-s4);
+  box-shadow: var(--pdv-s) var(--pdv-s) 0 var(--pdv-shadow);
 }
-.pdv-card--hero  { --pdv-d: var(--pdv-depth-lg); border-radius: var(--pdv-r-xl); padding: var(--pdv-s4) var(--pdv-s5); }
-.pdv-card--focus { border-color: var(--pdv-primary); border-bottom-color: var(--pdv-primary-edge); }   /* item atual do checklist */
-.pdv-card--alert { background: var(--pdv-accent-soft); border-color: var(--pdv-accent); border-bottom-color: var(--pdv-accent-edge); } /* "Precisa de você" */
-/* cartão tocável tem borda de controle; o só de leitura mantém a borda suave */
-a.pdv-card, button.pdv-card { display: block; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .08s, border-bottom-width .08s, margin-bottom .08s; }
-a.pdv-card:not(.pdv-card--focus):not(.pdv-card--alert), button.pdv-card:not(.pdv-card--focus):not(.pdv-card--alert) { border-color: var(--pdv-ctl); }
-a.pdv-card:active, button.pdv-card:active { transform: translateY(var(--pdv-press)); border-bottom-width: calc(var(--pdv-d) - var(--pdv-press)); margin-bottom: var(--pdv-press); }
+.pdv-card--hero  { --pdv-s: var(--pdv-sh-lg); border-radius: var(--pdv-r-xl); padding: var(--pdv-s4) var(--pdv-s5); }
+.pdv-card--focus { border-color: var(--pdv-line-strong); box-shadow: var(--pdv-s) var(--pdv-s) 0 var(--pdv-primary); }   /* item atual do checklist */
+.pdv-card--alert { background: var(--pdv-accent-soft); box-shadow: var(--pdv-s) var(--pdv-s) 0 var(--pdv-accent); }      /* "Precisa de você" */
+/* cartão tocável "cai" como o botão */
+a.pdv-card, button.pdv-card { display: block; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .08s ease, box-shadow .08s ease; }
+a.pdv-card:active, button.pdv-card:active { transform: translate(var(--pdv-s), var(--pdv-s)); box-shadow: 0 0 0 var(--pdv-shadow); }
 
-/* ---------- Ícone em "pastilha" 3D ---------- */
+/* ---------- Ícone em "pastilha" ---------- */
 .pdv-tile {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  width: 40px; height: 40px; box-sizing: border-box; border-radius: 12px;
-  background: var(--pdv-primary-soft); border-bottom: 3px solid var(--pdv-primary-soft-edge);
+  width: 40px; height: 40px; box-sizing: border-box; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-md);
+  background: var(--pdv-primary-soft); box-shadow: 2px 2px 0 var(--pdv-shadow);
   font-weight: var(--pdv-fw-black); color: var(--pdv-primary-soft-ink);
 }
-.pdv-tile--lg { width: 52px; height: 52px; border-radius: 16px; border-bottom-width: 4px; }
-.pdv-tile--accent { background: var(--pdv-accent); border-bottom-color: var(--pdv-accent-edge); color: var(--pdv-accent-ink); }
-.pdv-tile--done   { background: var(--pdv-primary); border-bottom: 3px solid var(--pdv-primary-edge); color: #fff; width: 28px; height: 28px; border-radius: 9px; }
+.pdv-tile--lg { width: 52px; height: 52px; border-radius: var(--pdv-r-lg); }
+.pdv-tile--accent { background: var(--pdv-accent); color: var(--pdv-accent-ink); }
+.pdv-tile--done   { background: var(--pdv-primary); color: var(--pdv-primary-ink); width: 28px; height: 28px; border-radius: var(--pdv-r-sm); }
 
-/* ---------- Marca: símbolo P na tecla laranja (marca/primor-tecla.svg), seguido da palavra "Primor" em peso 900 ---------- */
-.pdv-mark { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; background: var(--pdv-accent); border-bottom: 3px solid var(--pdv-accent-edge); color: var(--pdv-accent-ink); }
+/* ---------- Marca: símbolo P na tecla laranja com contorno e sombra dura (marca/primor-tecla.svg), seguido da palavra "Primor" ---------- */
+.pdv-mark { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: calc(var(--pdv-r-md) + 1px); background: var(--pdv-accent); box-shadow: 3px 3px 0 var(--pdv-shadow); color: var(--pdv-accent-ink); }
 .pdv-mark svg { width: 72%; height: 72%; fill: none; stroke: currentColor; stroke-width: 10.5; stroke-linecap: round; stroke-linejoin: round; }
-.pdv-mark--lg { width: 52px; height: 52px; border-radius: 16px; border-bottom-width: 4px; }
-.pdv-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: var(--pdv-fw-black); font-size: 18px; }
+.pdv-mark--lg { width: 52px; height: 52px; border-radius: var(--pdv-r-lg); }
+.pdv-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: var(--pdv-fs-title); letter-spacing: -.02em; }   /* o único 700 do sistema */
 
-/* ---------- Chips de situação (sempre com palavra, nunca só cor) ---------- */
-.pdv-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: var(--pdv-r-full); font-size: var(--pdv-fs-xs); font-weight: var(--pdv-fw-black); line-height: 1.2; white-space: nowrap; }
-.pdv-chip--info    { background: var(--pdv-info-bg);      color: var(--pdv-info-ink); }
-.pdv-chip--warn    { background: var(--pdv-accent-soft);  color: var(--pdv-accent-text); }
-.pdv-chip--neutral { background: var(--pdv-line-soft);    color: var(--pdv-ink-soft); }
-.pdv-chip--danger  { background: var(--pdv-danger-bg);    color: var(--pdv-danger-ink); }
-.pdv-chip--success { background: var(--pdv-success-bg);   color: var(--pdv-success-ink); }
+/* ---------- Chips de situação: bolinha + palavra, nunca só cor ---------- */
+.pdv-chip {
+  --pdv-dot: var(--pdv-dot-neutral);
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px;
+  border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-full); color: var(--pdv-ink);
+  font-size: var(--pdv-fs-xs); font-weight: var(--pdv-fw-black); line-height: 1.2; white-space: nowrap;
+}
+.pdv-chip::before { content: ""; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; border: 1.5px solid var(--pdv-line); background: var(--pdv-dot); }
+.pdv-chip--info    { background: var(--pdv-info-bg);      --pdv-dot: var(--pdv-dot-info); }
+.pdv-chip--warn    { background: var(--pdv-accent-soft);  --pdv-dot: var(--pdv-dot-warn); }
+.pdv-chip--neutral { background: var(--pdv-line-soft);    --pdv-dot: var(--pdv-dot-neutral); }
+.pdv-chip--danger  { background: var(--pdv-danger-bg);    --pdv-dot: var(--pdv-dot-danger); }
+.pdv-chip--success { background: var(--pdv-success-bg);   --pdv-dot: var(--pdv-dot-success); }
 
-/* ---------- Progresso (sempre com o número em texto ao lado: o laranja sobre o trilho mede só 2,3:1) ---------- */
-.pdv-progress { height: 14px; border-radius: var(--pdv-r-full); background: var(--pdv-track); overflow: hidden; }
-.pdv-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--pdv-accent); box-shadow: inset 0 -4px 0 rgba(0,0,0,.14); }
-.pdv-progress--sm { height: 10px; }
+/* Pastilha escura com bolinha laranja para o "Agora": "AGORA · DESDE 10:42" */
+.pdv-pill {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 3px 10px 3px 8px; border-radius: var(--pdv-r-full);
+  background: var(--pdv-pill-bg); color: var(--pdv-pill-ink); font-size: var(--pdv-fs-2xs); font-weight: var(--pdv-fw-black); letter-spacing: .08em; text-transform: uppercase;
+}
+.pdv-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pdv-accent); }
 
-.pdv-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; }   /* barra de PDVs do dia em blocos */
-.pdv-steps > span { height: 13px; border-radius: 4px; background: var(--pdv-track); box-sizing: border-box; }
-.pdv-steps > .is-done { background: var(--pdv-primary); border-bottom: 3px solid var(--pdv-primary-edge); }
-.pdv-steps > .is-now  { background: var(--pdv-accent);  border-bottom: 3px solid var(--pdv-accent-edge); }
+/* Número grande em bloco laranja: "3" de "3/8 PDVs hoje" */
+.pdv-bignum { font-size: var(--pdv-fs-hero); font-weight: var(--pdv-fw-black); line-height: .9; }
+.pdv-bignum__n { display: inline-block; padding: 6px 12px 4px; line-height: 1; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-lg); background: var(--pdv-accent); color: var(--pdv-accent-ink); box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-shadow); }
+.pdv-bignum__d { color: var(--pdv-ink-soft); }
+
+/* ---------- Progresso (sempre com o número em texto ao lado). Não renderize o preenchimento com 0%: o contorno dele apareceria. ---------- */
+.pdv-progress { height: 18px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: 6px; background: var(--pdv-track); overflow: hidden; box-sizing: border-box; }
+.pdv-progress > span { display: block; height: 100%; background: var(--pdv-accent); border-right: var(--pdv-bw) solid var(--pdv-line); box-sizing: border-box; }
+.pdv-progress--sm { height: 14px; }
+
+.pdv-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }   /* barra de PDVs do dia em blocos */
+.pdv-steps > span { height: 17px; border: 2px solid var(--pdv-line); border-radius: 3px; background: var(--pdv-card); box-sizing: border-box; }
+.pdv-steps > .is-done { background: var(--pdv-primary); }
+.pdv-steps > .is-now  { background: var(--pdv-accent); }
 
 /* ---------- Campos de formulário (portal da Degustação, painel) ---------- */
 .pdv-label { display: block; font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-md); margin-bottom: 6px; }   /* rótulo sempre visível, acima do campo */
-.pdv-help  { font-weight: var(--pdv-fw-regular); font-size: var(--pdv-fs-sm); line-height: 1.3; color: var(--pdv-ink-soft); margin-top: 6px; }
-.pdv-error { display: flex; align-items: flex-start; gap: 6px; font-weight: var(--pdv-fw-bold); font-size: 14px; line-height: 1.3; color: var(--pdv-danger-text); margin-top: 6px; }   /* ícone + texto, junto do campo */
+.pdv-help  { font-weight: var(--pdv-fw-regular); font-size: var(--pdv-fs-sm); line-height: 1.3; color: var(--pdv-ink-soft); margin: 6px 0 0; }
+.pdv-error { display: flex; align-items: flex-start; gap: 6px; font-weight: var(--pdv-fw-bold); font-size: var(--pdv-fs-row); line-height: 1.3; color: var(--pdv-danger-text); margin: 6px 0 0; }   /* ícone + texto, junto do campo */
 .pdv-field {
   display: block; width: 100%; box-sizing: border-box; min-height: 52px; padding: 0 14px;
-  border: 2px solid var(--pdv-ctl); border-radius: var(--pdv-r-md); background: var(--pdv-field); color: var(--pdv-ink);
-  font: var(--pdv-fw-regular) 16px var(--pdv-font); box-shadow: inset 0 3px 0 var(--pdv-inset);
+  border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); color: var(--pdv-ink);
+  font: var(--pdv-fw-regular) 16px var(--pdv-font); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-shadow);
   appearance: none; -webkit-appearance: none;
 }
 textarea.pdv-field { min-height: 116px; padding: 12px 14px; line-height: 1.4; resize: vertical; }
-.pdv-field:focus-visible { border-color: var(--pdv-primary); }
+.pdv-field:focus-visible { box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-primary); }
 .pdv-field[aria-invalid="true"] { border-color: var(--pdv-danger-text); }
 
 /* ---------- Navegação inferior do app ---------- */
-.pdv-tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--pdv-card); border-top: 2px solid var(--pdv-line); }
-.pdv-tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--pdv-touch-main); padding: 3px 0; border: 2px solid transparent; border-bottom: var(--pdv-depth-md) solid transparent; border-radius: var(--pdv-r-md); text-decoration: none; color: var(--pdv-ink-soft); font-size: var(--pdv-fs-sm); font-weight: var(--pdv-fw-bold); line-height: 1.1; }
-.pdv-tabbar a[aria-current="page"] { color: var(--pdv-primary-soft-ink); font-weight: var(--pdv-fw-black); background: var(--pdv-primary-soft); border-color: var(--pdv-primary-soft-edge); }
+.pdv-tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--pdv-card); border-top: var(--pdv-bw) solid var(--pdv-line); }
+.pdv-tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--pdv-touch-main); padding: 3px 0; border: var(--pdv-bw) solid transparent; border-radius: var(--pdv-r-md); text-decoration: none; color: var(--pdv-ink); font-size: var(--pdv-fs-sm); font-weight: var(--pdv-fw-bold); line-height: 1.1; }
+.pdv-tabbar a[aria-current="page"] { background: var(--pdv-accent); border-color: var(--pdv-line); color: var(--pdv-accent-ink); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-shadow); font-weight: var(--pdv-fw-black); }
 
 /* ---------- Painel web ---------- */
 .pdv-sidebar { --pdv-focus: var(--pdv-side-focus); background: var(--pdv-side-bg); color: #fff; }
-.pdv-sidebar a { display: flex; align-items: center; gap: 9px; min-height: var(--pdv-touch-min); padding: 0 10px; border-bottom: 4px solid transparent; border-radius: 12px; text-decoration: none; color: var(--pdv-side-link); font-weight: var(--pdv-fw-bold); }
+.pdv-sidebar a { display: flex; align-items: center; gap: 9px; min-height: var(--pdv-touch-min); padding: 0 10px; border: 2px solid transparent; border-radius: var(--pdv-r-md); text-decoration: none; color: var(--pdv-side-link); font-weight: var(--pdv-fw-bold); }
 .pdv-sidebar a:hover { background: var(--pdv-side-hover); }
-.pdv-sidebar a[aria-current="page"] { background: var(--pdv-accent); color: var(--pdv-accent-ink); border-bottom-color: var(--pdv-accent-edge); font-weight: var(--pdv-fw-black); }
+.pdv-sidebar a[aria-current="page"] { background: var(--pdv-accent); color: var(--pdv-accent-ink); border-color: var(--pdv-side-bg); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-side-sh); font-weight: var(--pdv-fw-black); }
 .pdv-sidebar__group { padding: 10px 12px 2px; font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-xs); letter-spacing: .08em; text-transform: uppercase; color: var(--pdv-side-group); }
-.pdv-sidebar__badge { margin-left: auto; min-width: 26px; padding: 2px 8px; border-radius: var(--pdv-r-full); background: var(--pdv-side-badge-bg); color: var(--pdv-side-badge-ink); font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-sm); line-height: 1.3; text-align: center; }
-.pdv-kpi__value { font-size: 36px; font-weight: var(--pdv-fw-black); line-height: 1.1; }
-.pdv-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-.pdv-table th { text-align: left; color: var(--pdv-ink-soft); font-size: var(--pdv-fs-sm); font-weight: var(--pdv-fw-bold); padding: 8px 6px; white-space: nowrap; }
-.pdv-table td { padding: 10px 6px; border-top: 2px solid var(--pdv-line-soft); vertical-align: middle; }
+.pdv-sidebar__badge { margin-left: auto; min-width: 26px; padding: 2px 8px; border: 2px solid var(--pdv-side-bg); border-radius: var(--pdv-r-full); background: var(--pdv-side-badge-bg); color: var(--pdv-side-badge-ink); font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-sm); line-height: 1.3; text-align: center; }
+.pdv-kpi__value { font-size: var(--pdv-fs-3xl); font-weight: var(--pdv-fw-black); line-height: 1.1; letter-spacing: -.03em; }
+.pdv-table { width: 100%; border-collapse: collapse; font-size: var(--pdv-fs-row); }
+.pdv-table th { text-align: left; background: var(--pdv-th-bg); color: var(--pdv-th-ink); font-size: var(--pdv-fs-xs); font-weight: var(--pdv-fw-black); letter-spacing: .06em; text-transform: uppercase; padding: 8px 10px; white-space: nowrap; }   /* cabeçalho escuro */
+.pdv-table td { padding: 10px; border-top: 2px solid var(--pdv-rule); vertical-align: middle; }
 
-@media (prefers-reduced-motion: reduce) { .pdv-btn, .pdv-card { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pdv-btn, a.pdv-card, button.pdv-card { transition: none; } }   /* sem animação, o botão ainda "cai": só aparece sem transição */
