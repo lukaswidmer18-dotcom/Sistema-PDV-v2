@@ -50,7 +50,7 @@ Uma especificação completa da v2, pronta para virar tickets de desenvolvimento
 
 ## Not yet specified
 
-- **Telas e navegação do app do Promotor:** a v1 tinha Início, Jornada (ponto) e Histórico (com o detalhe da Visita). As regras estão nos tickets da Visita, da Jornada e da nota (o Promotor vê a nota e o que não pontuou, e a Ruptura agora é lista mais observação), mas falta o desenho das telas e da navegação do PWA. Vai para a spec ou para um protótipo de telas. Insumo do ticket "Notificações" (08/12/2026): o app do Promotor ganha a tela "Ativar avisos" (depois do vínculo do Aparelho; recusar não bloqueia), o estado "avisos desligados" com a instrução de reativar no Perfil e os três avisos do Promotor (Liberação de Aparelho decidida, Justificativa decidida, Rota de hoje mudou) que abrem a tela correspondente; o Supervisor ganha "Minhas notificações" no app.
+<!-- vazio em 09/12/2026: a névoa "Telas e navegação do app do Promotor" graduou para o ticket 29 -->
 
 ## Out of scope
 
