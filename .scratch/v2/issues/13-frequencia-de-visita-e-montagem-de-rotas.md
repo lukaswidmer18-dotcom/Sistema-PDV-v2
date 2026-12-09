@@ -55,7 +55,7 @@ Resolvido em 07/12/2026, em 3 rodadas, com o dono do produto. Todas as recomenda
 - **Valores 7, 14 e 30 dias:** vêm de material de fornecedor, sem medição na nossa operação. O relatório "PDVs em atraso" mostra na prática se são realistas; a Empresa ajusta a tabela sem mudar código.
 - **14 dias de geração:** também é constante inicial; o pacote do app continua levando só até amanhã (ticket 08).
 - **Fuso na troca de Região:** "hoje" da retirada (item 9) é o dia local da Região nova, e o Promotor passa a seguir o fuso dela (ticket 08). Em troca entre fusos diferentes perto da meia-noite, uma Rota pode cair num dia diferente do esperado; caso raro, a tratar no desenho da implementação.
-- **Planilha de Rotas:** o formato, as mensagens de erro e o "desfazer por lote" (que a v1 tinha para PDV e Produto) ficam para a especificação junto com a importação dos cadastros (névoa "Integração com o sistema comercial").
+- **Planilha de Rotas:** resolvida em 09/12/2026 no ticket "Integração com o sistema comercial e carga inicial dos cadastros": formato, erros, conferência e desfazer estão nos itens 9, 11 e 12 dele.
 - **Classe por volume de vendas ou rede/canal:** só quando houver dado do sistema comercial; entra como Classe sugerida pelo dado, com o Admin confirmando, se o dono do produto quiser (fora desta resposta).
 
 ## Consequências que outros tickets herdam
@@ -65,7 +65,7 @@ Resolvido em 07/12/2026, em 3 rodadas, com o dono do produto. Todas as recomenda
 - **Nota de Execução Perfeita** (ticket 12): a Frequência fica fora do Ranking (50/50 mantido); a Cobertura conta as entradas da revisão entregue ao Aparelho; a Justificativa do Admin em nome do Promotor é neutra; dia sem Rota não tem denominador.
 - **Perfis e permissões** (ticket 05): o Admin muda a Região do Promotor e do PDV na hora, com a lista de confirmação; a Classe do PDV e a tabela de Frequência por Empresa são do Admin; o Supervisor só lê o relatório "PDVs em atraso".
 - **Relatórios e painéis** (ticket 20): relatório "PDVs em atraso"; lista "Promotores sem Rota amanhã"; calendário de Rotas com a Repetição, as exceções e os dias sem Rota; histórico de revisões da Rota; entradas suspensas da Repetição; editor da Rota com sugestões, cópia e planilha; configuração da tabela de Frequência.
-- **Integração com o sistema comercial** (névoa): Classe do PDV na planilha de importação; volume de vendas e rede/canal quando houver dado; Rotas por planilha.
+- **Integração com o sistema comercial** (resolvida em 09/12/2026 no ticket "Integração com o sistema comercial e carga inicial dos cadastros"): Classe do PDV e Rotas por planilha; volume de vendas e rede/canal continuam só quando houver dado do sistema comercial (tarefa 28).
 - **Notificações** (névoa): avisar o Admin de Promotor sem Rota para amanhã e de entrada suspensa na Repetição; nenhum aviso pode citar horas nem atraso de entrada.
 
 ## Comments
@@ -73,3 +73,4 @@ Resolvido em 07/12/2026, em 3 rodadas, com o dono do produto. Todas as recomenda
 - 07/12/2026: glossário atualizado: novos **Classe**, **PDV em atraso**, **Repetição**, **Dia sem Rota** e **Revisão da Rota**; **Frequência de visita** e **Rota** ajustados.
 - Não ofereci ADR: nada aqui é difícil de reverter nem surpreendente (Classe manual, Frequência fora do Ranking, Repetição que gera Rotas reais são decisões que se refazem sem perda de dado).
 - A Repetição entrou por pedido do dono do produto na Rodada 2 ("para não ficar repetindo todos os dias") e gerou a Rodada 3; os itens 9 e 10 foram ajustados pelo item 14.
+- 09/12/2026 (ticket "Integração com o sistema comercial e carga inicial dos cadastros"): a planilha de Rotas está decidida (item 9 daquele ticket): cada par Promotor e data substitui a lista da Rota, gera uma revisão e vira exceção da Repetição; dia fechado é erro de linha; o desfazer volta a Rota à revisão anterior (item 12). Mudar a Região ou desativar PDV por planilha usa as listas de confirmação dos itens 9 e 10 deste ticket.

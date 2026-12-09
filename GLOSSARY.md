@@ -58,6 +58,10 @@ _Avoid_: Loja, cliente, estabelecimento
 Código do PDV no sistema comercial da Empresa.
 _Avoid_: Código do cliente
 
+**Importação**:
+Carga de cadastros (Regiões, Produtos, PDVs, Produtos por PDV, Promotores ou Rotas) por planilha, que o Admin confere antes de gravar. Cada importação é um lote, que o Admin pode desfazer por 7 dias enquanto for o último lote daquele cadastro.
+_Avoid_: Upload, migração, sincronização
+
 **Classe**:
 Letra A, B ou C que o Admin dá a um PDV para dizer a importância dele. Define a Frequência de visita.
 _Avoid_: Curva ABC, prioridade

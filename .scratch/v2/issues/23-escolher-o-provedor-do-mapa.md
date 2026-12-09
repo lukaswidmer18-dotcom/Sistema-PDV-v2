@@ -69,3 +69,4 @@ Resolvido em conversa com o dono do produto, em três rodadas, entre 07 e 08/12/
 - **Integração com o sistema comercial (névoa):** a planilha de PDVs aceita endereço ou lat/lng (item 7).
 - **Glossário:** **Ruptura** passa a ser o Produto que o Promotor listou como em falta, sem quantidades.
 - **Spec e tickets:** a geocodificação em fila de 1 por segundo, a tela de andamento da importação e a troca do serviço por configuração são decisões de implementação.
+- **Integração com o sistema comercial (resolvida em 09/12/2026):** a geocodificação do PDV roda **depois** de gravar a importação; o PDV fica "aguardando coordenada" até a fila (1 pedido por segundo) chegar nele, com andamento "x de y" na tela de Importações e uma lista dos não achados, para o Admin digitar latitude e longitude.
