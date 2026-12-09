@@ -11,6 +11,9 @@
   --nb-shadow: #0B1230;      /* sombra dura */
   --nb-face: #FFFFFF;        /* face de cartão, campo e trilho */
   --nb-bw: 2.5px;            /* espessura do contorno */
+  --nb-rule: #0B1230;        /* linhas internas (divisórias de tabela) */
+  --nb-th-bg: #0B1230;  --nb-th-ink: #FFFFFF;   /* cabeçalho de tabela */
+  --nb-side-sh: #EEF2FF;     /* sombra do item ativo da lateral */
   --nb-pill-bg: #0B1230;  --nb-pill-ink: #FFFFFF;
   --nb-dot-info: #1E3A8A; --nb-dot-warn: #F97316; --nb-dot-danger: #DC2626; --nb-dot-success: #16A34A; --nb-dot-neutral: #8A90A8;
 
@@ -37,21 +40,26 @@
   background: var(--pdv-bg); color: var(--pdv-ink); font-family: var(--pdv-font);
 }
 
-/* O tema escuro não é o claro invertido: contorno e sombra mudam de papel (contorno claro, sombra preta). */
-:root[data-theme="dark"] .neo {
-  --nb-line: #EEF2FF;  --nb-shadow: #000000;  --nb-face: #131C45;
-  --nb-pill-bg: #EEF2FF;  --nb-pill-ink: #0B1230;
+/* O tema escuro não é o claro invertido: contorno e sombra mudam de papel (contorno claro, sombra preta).
+   Rodada 5, "escuro carregado demais": luz sobre fundo escuro parece mais grossa que tinta sobre papel, e o contorno
+   quase branco de 2,5 px em tudo gritava. Agora: contorno lilás médio (7:1, bem acima dos 3:1 de componente) em 2 px,
+   divisórias de tabela apagadas, cabeçalho e pastilha sem bloco branco. O branco fica só para o foco. */
+:root[data-theme="dark"] .neo, .neo[data-theme="dark"] {   /* o 2º seletor deixa a seção "Sombra no escuro" ser escura em qualquer tema da página */
+  --nb-line: #8E9CE0;  --nb-shadow: #000000;  --nb-face: #131C45;
+  --nb-bw: 2px;  --nb-rule: #2B3A80;
+  --nb-th-bg: #1F2E6B;  --nb-th-ink: #EEF2FF;  --nb-side-sh: transparent;
+  --nb-pill-bg: #26357F;  --nb-pill-ink: #EEF2FF;
   --nb-dot-info: #8FA8FF; --nb-dot-warn: #F97316; --nb-dot-danger: #FF7B7B; --nb-dot-success: #4ADE80; --nb-dot-neutral: #A9B6E0;
 
   --pdv-bg: #0B1230;  --pdv-card: #131C45;  --pdv-ink: #EEF2FF;  --pdv-ink-soft: #A9B6E0;
-  --pdv-line: #EEF2FF;  --pdv-line-soft: #1B2756;  --pdv-track: #0B1230;  --pdv-card-edge: #EEF2FF;
-  --pdv-ctl: #EEF2FF;  --pdv-field: #0B1230;  --pdv-focus: #FDBA74;
+  --pdv-line: #8E9CE0;  --pdv-line-soft: #1B2756;  --pdv-track: #0B1230;  --pdv-card-edge: #8E9CE0;
+  --pdv-ctl: #8E9CE0;  --pdv-field: #0B1230;  --pdv-focus: #FFFFFF;
 
-  --pdv-primary: #3F63DD;  --pdv-primary-edge: #EEF2FF;  --pdv-primary-ink: #FFFFFF;
-  --pdv-primary-soft: #1F2E6B;  --pdv-primary-soft-edge: #EEF2FF;  --pdv-primary-soft-ink: #EEF2FF;
+  --pdv-primary: #3F63DD;  --pdv-primary-edge: #8E9CE0;  --pdv-primary-ink: #FFFFFF;
+  --pdv-primary-soft: #1F2E6B;  --pdv-primary-soft-edge: #8E9CE0;  --pdv-primary-soft-ink: #EEF2FF;
   --pdv-info-bg: #1F2E6B;  --pdv-info-ink: #EEF2FF;  --pdv-link: #DCE5FF;
 
-  --pdv-accent: #F97316;  --pdv-accent-edge: #EEF2FF;  --pdv-accent-ink: #0B1230;
+  --pdv-accent: #F97316;  --pdv-accent-edge: #8E9CE0;  --pdv-accent-ink: #0B1230;
   --pdv-accent-text: #FDBA74;  --pdv-accent-soft: #3A2210;
 
   --pdv-success-bg: #11351F;  --pdv-success-ink: #EEF2FF;  --pdv-success-text: #86EFAC;
@@ -60,6 +68,20 @@
 
   --pdv-side-bg: #070D26;  --pdv-side-link: #C9D3F5;  --pdv-side-group: #9FB0E3;
   --pdv-side-badge-bg: #F97316;  --pdv-side-badge-ink: #0B1230;  --pdv-side-focus: #FDBA74;
+}
+
+/* Rodada 5, Q4: a sombra preta quase some no escuro (1,1 a 1,3:1). Três variantes lado a lado; só mudam a cor da sombra.
+   (Os cartões "foco" e "alerta" já têm sombra azul e laranja próprias e não mudam.) */
+:root[data-theme="dark"] .neo.sh-azul, .neo[data-theme="dark"].sh-azul { --nb-shadow: #3F63DD; }
+:root[data-theme="dark"] .neo.sh-laranja, .neo[data-theme="dark"].sh-laranja { --nb-shadow: #F97316; }
+
+/* "Antes" do ajuste do escuro, só para a seção de comparação (?solo=escuro). Apagar quando o dono do produto aprovar. */
+.neo[data-theme="dark"].sh-pesado {
+  --nb-line: #EEF2FF;  --nb-bw: 2.5px;  --nb-rule: #EEF2FF;
+  --nb-th-bg: #EEF2FF;  --nb-th-ink: #0B1230;  --nb-side-sh: #EEF2FF;
+  --nb-pill-bg: #EEF2FF;  --nb-pill-ink: #0B1230;
+  --pdv-line: #EEF2FF;  --pdv-card-edge: #EEF2FF;  --pdv-ctl: #EEF2FF;  --pdv-focus: #FDBA74;
+  --pdv-primary-edge: #EEF2FF;  --pdv-primary-soft-edge: #EEF2FF;  --pdv-accent-edge: #EEF2FF;
 }
 
 /* Opção do teste: fonte mais quadrada, para ver quanto da "cara" vem da letra. */
@@ -71,6 +93,12 @@ body[data-fonte="geist"] .neo {
   --pdv-fw-bold: 500;
   --pdv-fw-black: 600;
 }
+/* Texto claro em fundo escuro também parece mais grosso: meio degrau a menos no escuro (Geist é variável). */
+:root[data-theme="dark"] body[data-fonte="geist"] .neo, body[data-fonte="geist"] .neo[data-theme="dark"] {
+  --pdv-fw-bold: 470;
+  --pdv-fw-black: 560;
+}
+body[data-fonte="geist"] .neo[data-theme="dark"].sh-pesado { --pdv-fw-bold: 500; --pdv-fw-black: 600; }
 
 /* O contorno de 2,5 px já pesa; letra grande + contorno ficou "gritando". Um só botão de escala (títulos do teste
    usam calc(Npx * var(--nb-k))) mais os tamanhos que vêm de classe. O Tátil não usa isto. */
@@ -160,15 +188,15 @@ body[data-fonte="geist"] .neo {
 /* ---------- Painel ---------- */
 .neo .pdv-sidebar a { border: 2px solid transparent; border-radius: 8px; }
 .neo .pdv-sidebar a[aria-current="page"] {
-  background: var(--pdv-accent); color: var(--pdv-accent-ink); border-color: #0B1230; box-shadow: 3px 3px 0 #EEF2FF;
+  background: var(--pdv-accent); color: var(--pdv-accent-ink); border-color: #0B1230; box-shadow: 3px 3px 0 var(--nb-side-sh);
 }
 .neo .pdv-sidebar__badge { border: 2px solid #0B1230; }
 .neo .pdv-kpi__value { letter-spacing: -.03em; }
 .neo .pdv-table th {
-  background: var(--nb-pill-bg); color: var(--nb-pill-ink); font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-xs);
+  background: var(--nb-th-bg); color: var(--nb-th-ink); font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-xs);
   letter-spacing: .06em; text-transform: uppercase; padding: 8px 10px;
 }
-.neo .pdv-table td { padding: 10px; border-top: 2px solid var(--nb-line); }
+.neo .pdv-table td { padding: 10px; border-top: 2px solid var(--nb-rule); }
 
 /* ---------- Ganchos de marcação usados só pelo teste ---------- */
 .neo .eyebrow--pill {

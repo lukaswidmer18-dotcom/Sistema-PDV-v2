@@ -139,10 +139,11 @@
 </div>`,
   };
 
-  const tela = (nome, estilo, idx) => `<div class="${estilo === 'neo' ? 'neo ' : ''}stage ${nome === 'rota' || nome === 'visita' ? 'stage--phone' : 'stage--wide'}">${TELAS[nome](`${estilo}${idx}`)}</div>`;
+  // sombra (preta|azul|laranja) só para a seção "Sombra no escuro": o palco fica escuro mesmo com a página no claro.
+  const tela = (nome, estilo, idx, sombra) => `<div class="${estilo === 'neo' ? 'neo ' : ''}${sombra ? `sh-${sombra} ` : ''}stage ${nome === 'rota' || nome === 'visita' ? 'stage--phone' : 'stage--wide'}"${sombra ? ' data-theme="dark"' : ''}>${TELAS[nome](`${estilo}${idx}`)}</div>`;
 
   document.querySelectorAll('[data-tela]').forEach((el, i) => {
     const estilo = el.dataset.estilo;
-    el.innerHTML = tela(el.dataset.tela, estilo, i);
+    el.innerHTML = tela(el.dataset.tela, estilo, i, el.dataset.sombra);
   });
 })();
