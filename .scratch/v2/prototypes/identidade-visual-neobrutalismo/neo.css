@@ -1,0 +1,187 @@
+/* PROTÓTIPO DESCARTÁVEL: variante "neobrutalismo" do Primor, para comparar com a direção Tátil.
+   Só vale dentro de .neo. Reescreve os tokens --pdv-* e as classes .pdv-* de design/components.css,
+   então o MESMO HTML renderiza nos dois estilos.
+   Mantido do Tátil de propósito: o significado das cores (azul-marinho = ação, laranja = atenção e progresso),
+   alvos de toque (48/58 px), estado sempre com palavra, foco visível, Nunito local.
+   Trocado: contorno escuro em tudo, sombra dura deslocada (sem borda inferior que afunda), raios pequenos,
+   fundo de papel quente, rótulos em caixa-alta, pastilha escura com bolinha, número em bloco laranja. */
+
+.neo {
+  --nb-line: #0B1230;        /* contorno */
+  --nb-shadow: #0B1230;      /* sombra dura */
+  --nb-face: #FFFFFF;        /* face de cartão, campo e trilho */
+  --nb-bw: 2.5px;            /* espessura do contorno */
+  --nb-pill-bg: #0B1230;  --nb-pill-ink: #FFFFFF;
+  --nb-dot-info: #1E3A8A; --nb-dot-warn: #F97316; --nb-dot-danger: #DC2626; --nb-dot-success: #16A34A; --nb-dot-neutral: #8A90A8;
+
+  --pdv-font: "Nunito", system-ui, sans-serif;
+
+  --pdv-bg: #FBF3E3;  --pdv-card: #FFFFFF;  --pdv-ink: #0B1230;  --pdv-ink-soft: #3A4573;
+  --pdv-line: #0B1230;  --pdv-line-soft: #EFE4CC;  --pdv-track: #FFFFFF;  --pdv-card-edge: #0B1230;
+  --pdv-ctl: #0B1230;  --pdv-field: #FFFFFF;  --pdv-inset: transparent;  --pdv-focus: #1E3A8A;
+
+  --pdv-primary: #1E3A8A;  --pdv-primary-edge: #0B1230;  --pdv-primary-ink: #FFFFFF;
+  --pdv-primary-soft: #DCE4FA;  --pdv-primary-soft-edge: #0B1230;  --pdv-primary-soft-ink: #0B1230;
+  --pdv-info-bg: #DCE4FA;  --pdv-info-ink: #0B1230;  --pdv-link: #1E3A8A;
+
+  --pdv-accent: #F97316;  --pdv-accent-edge: #0B1230;  --pdv-accent-ink: #0B1230;
+  --pdv-accent-text: #9A3412;  --pdv-accent-soft: #FFE6CC;
+
+  --pdv-success-bg: #CDF3DB;  --pdv-success-ink: #0B1230;  --pdv-success-text: #15803D;
+  --pdv-danger-bg: #FFD6D2;   --pdv-danger-ink: #0B1230;   --pdv-danger-text: #B91C1C;
+  --pdv-disabled-bg: #E8E0CE; --pdv-disabled-edge: #E8E0CE; --pdv-disabled-ink: #4A4F66;
+
+  --pdv-side-bg: #0B1230;  --pdv-side-link: #EEF2FF;  --pdv-side-group: #C9D3F5;  --pdv-side-hover: rgba(255, 255, 255, .1);
+  --pdv-side-line: #2A4A9E;  --pdv-side-badge-bg: #F97316;  --pdv-side-badge-ink: #0B1230;  --pdv-side-focus: #FFFFFF;
+
+  background: var(--pdv-bg); color: var(--pdv-ink); font-family: var(--pdv-font);
+}
+
+/* O tema escuro não é o claro invertido: contorno e sombra mudam de papel (contorno claro, sombra preta). */
+:root[data-theme="dark"] .neo {
+  --nb-line: #EEF2FF;  --nb-shadow: #000000;  --nb-face: #131C45;
+  --nb-pill-bg: #EEF2FF;  --nb-pill-ink: #0B1230;
+  --nb-dot-info: #8FA8FF; --nb-dot-warn: #F97316; --nb-dot-danger: #FF7B7B; --nb-dot-success: #4ADE80; --nb-dot-neutral: #A9B6E0;
+
+  --pdv-bg: #0B1230;  --pdv-card: #131C45;  --pdv-ink: #EEF2FF;  --pdv-ink-soft: #A9B6E0;
+  --pdv-line: #EEF2FF;  --pdv-line-soft: #1B2756;  --pdv-track: #0B1230;  --pdv-card-edge: #EEF2FF;
+  --pdv-ctl: #EEF2FF;  --pdv-field: #0B1230;  --pdv-focus: #FDBA74;
+
+  --pdv-primary: #3F63DD;  --pdv-primary-edge: #EEF2FF;  --pdv-primary-ink: #FFFFFF;
+  --pdv-primary-soft: #1F2E6B;  --pdv-primary-soft-edge: #EEF2FF;  --pdv-primary-soft-ink: #EEF2FF;
+  --pdv-info-bg: #1F2E6B;  --pdv-info-ink: #EEF2FF;  --pdv-link: #DCE5FF;
+
+  --pdv-accent: #F97316;  --pdv-accent-edge: #EEF2FF;  --pdv-accent-ink: #0B1230;
+  --pdv-accent-text: #FDBA74;  --pdv-accent-soft: #3A2210;
+
+  --pdv-success-bg: #11351F;  --pdv-success-ink: #EEF2FF;  --pdv-success-text: #86EFAC;
+  --pdv-danger-bg: #451818;   --pdv-danger-ink: #EEF2FF;   --pdv-danger-text: #FCA5A5;
+  --pdv-disabled-bg: #1B2550; --pdv-disabled-edge: #1B2550; --pdv-disabled-ink: #8F9CCB;
+
+  --pdv-side-bg: #070D26;  --pdv-side-link: #C9D3F5;  --pdv-side-group: #9FB0E3;
+  --pdv-side-badge-bg: #F97316;  --pdv-side-badge-ink: #0B1230;  --pdv-side-focus: #FDBA74;
+}
+
+/* Opção do teste: fonte mais quadrada, para ver quanto da "cara" vem da letra. */
+/* Geist é bem mais pesada que Nunito no mesmo número: 700/800/900 ficam "extremamente grossos".
+   Os tokens de peso são calibrados para Nunito, então aqui descemos dois degraus. */
+body[data-fonte="geist"] .neo {
+  --pdv-font: "Geist", system-ui, sans-serif;
+  --pdv-fw-regular: 400;
+  --pdv-fw-bold: 500;
+  --pdv-fw-black: 600;
+}
+
+/* O contorno de 2,5 px já pesa; letra grande + contorno ficou "gritando". Um só botão de escala (títulos do teste
+   usam calc(Npx * var(--nb-k))) mais os tamanhos que vêm de classe. O Tátil não usa isto. */
+.neo { --nb-k: .85; }
+.neo .t-hero { font-size: 46px; }
+.neo .pdv-kpi__value { font-size: 30px; }
+.neo .pdv-btn--main { font-size: 17px; letter-spacing: .03em; }
+
+.neo h1, .neo h2, .neo h3 { letter-spacing: -.02em; }
+
+/* ---------- Botões: contorno + sombra dura; ao toque a sombra some e o botão cai em cima dela ---------- */
+.neo .pdv-btn {
+  --nb-s: 4px;
+  border: var(--nb-bw) solid var(--nb-line); border-radius: 8px;
+  box-shadow: var(--nb-s) var(--nb-s) 0 var(--nb-shadow);
+  transition: transform .08s ease, box-shadow .08s ease;
+}
+.neo .pdv-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translate(var(--nb-s), var(--nb-s)); box-shadow: 0 0 0 var(--nb-shadow);
+  border-bottom-width: var(--nb-bw); margin-bottom: 0;
+}
+.neo .pdv-btn--sm { --nb-s: 3px; border-radius: 7px; }
+.neo .pdv-btn--main { --nb-s: 5px; border-radius: 10px; }
+.neo .pdv-btn--secondary { --pdv-face: var(--nb-face); --pdv-on: var(--pdv-ink); }
+.neo .pdv-btn:disabled, .neo .pdv-btn[aria-disabled="true"] {
+  box-shadow: none; border-style: dashed; border-color: var(--pdv-disabled-ink); transform: none;
+}
+
+/* ---------- Cartões ---------- */
+.neo .pdv-card {
+  border: var(--nb-bw) solid var(--nb-line); border-radius: 10px;
+  box-shadow: 4px 4px 0 var(--nb-shadow);
+}
+.neo .pdv-card--hero { border-radius: 12px; box-shadow: 6px 6px 0 var(--nb-shadow); }
+.neo .pdv-card--focus { border-color: var(--nb-line); box-shadow: 6px 6px 0 var(--pdv-primary); }
+.neo .pdv-card--alert { border-color: var(--nb-line); box-shadow: 6px 6px 0 var(--pdv-accent); }
+.neo a.pdv-card:not(.pdv-card--focus):not(.pdv-card--alert), .neo button.pdv-card:not(.pdv-card--focus):not(.pdv-card--alert) { border-color: var(--nb-line); }
+.neo a.pdv-card:active, .neo button.pdv-card:active {
+  transform: translate(4px, 4px); box-shadow: 0 0 0 var(--nb-shadow); border-bottom-width: var(--nb-bw); margin-bottom: 0;
+}
+
+/* ---------- Pastilha de ícone, marca, chips ---------- */
+.neo .pdv-tile { border: 2px solid var(--nb-line); border-bottom-width: 2px; border-radius: 8px; box-shadow: 2px 2px 0 var(--nb-shadow); }
+.neo .pdv-tile--lg { border-radius: 10px; }
+.neo .pdv-tile--accent { background: var(--pdv-accent); color: var(--pdv-accent-ink); border-color: var(--nb-line); }
+.neo .pdv-tile--done { background: var(--pdv-primary); color: #fff; border: 2px solid var(--nb-line); border-radius: 7px; }
+.neo .pdv-mark { border: var(--nb-bw) solid var(--nb-line); border-bottom-width: var(--nb-bw); border-radius: 9px; box-shadow: 3px 3px 0 var(--nb-shadow); }
+
+.neo .pdv-chip {
+  border: 2px solid var(--nb-line); padding: 3px 10px 3px 8px; gap: 6px; color: var(--pdv-ink);
+}
+.neo .pdv-chip::before {
+  content: ""; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+  border: 1.5px solid var(--nb-line); background: var(--nb-dot-neutral);
+}
+.neo .pdv-chip--info    { background: var(--pdv-info-bg);    color: var(--pdv-ink); }
+.neo .pdv-chip--info::before    { background: var(--nb-dot-info); }
+.neo .pdv-chip--warn    { background: var(--pdv-accent-soft); color: var(--pdv-ink); }
+.neo .pdv-chip--warn::before    { background: var(--nb-dot-warn); }
+.neo .pdv-chip--danger  { background: var(--pdv-danger-bg);  color: var(--pdv-ink); }
+.neo .pdv-chip--danger::before  { background: var(--nb-dot-danger); }
+.neo .pdv-chip--success { background: var(--pdv-success-bg); color: var(--pdv-ink); }
+.neo .pdv-chip--success::before { background: var(--nb-dot-success); }
+.neo .pdv-chip--neutral { background: var(--pdv-line-soft);  color: var(--pdv-ink); }
+
+/* ---------- Progresso ---------- */
+.neo .pdv-progress { height: 18px; border: var(--nb-bw) solid var(--nb-line); border-radius: 6px; background: var(--pdv-track); }
+.neo .pdv-progress--sm { height: 14px; }
+.neo .pdv-progress > span { border-radius: 0; box-shadow: none; border-right: var(--nb-bw) solid var(--nb-line); }
+.neo .pdv-steps { gap: 4px; }
+.neo .pdv-steps > span { height: 17px; border: 2px solid var(--nb-line); border-radius: 3px; background: var(--nb-face); }
+.neo .pdv-steps > .is-done { background: var(--pdv-primary); border: 2px solid var(--nb-line); }
+.neo .pdv-steps > .is-now  { background: var(--pdv-accent);  border: 2px solid var(--nb-line); }
+
+/* ---------- Campos ---------- */
+.neo .pdv-field { border: var(--nb-bw) solid var(--nb-line); border-radius: 8px; background: var(--nb-face); box-shadow: 3px 3px 0 var(--nb-shadow); }
+.neo .pdv-field:focus-visible { border-color: var(--nb-line); box-shadow: 4px 4px 0 var(--pdv-primary); }
+
+/* ---------- Barra inferior ---------- */
+.neo .pdv-tabbar { background: var(--nb-face); border-top: var(--nb-bw) solid var(--nb-line); gap: 8px; }
+.neo .pdv-tabbar a { border: var(--nb-bw) solid transparent; border-radius: 8px; color: var(--pdv-ink); font-weight: var(--pdv-fw-bold); }
+.neo .pdv-tabbar a[aria-current="page"] {
+  background: var(--pdv-accent); border-color: var(--nb-line); color: var(--pdv-accent-ink);
+  box-shadow: 3px 3px 0 var(--nb-shadow); font-weight: var(--pdv-fw-black);
+}
+
+/* ---------- Painel ---------- */
+.neo .pdv-sidebar a { border: 2px solid transparent; border-radius: 8px; }
+.neo .pdv-sidebar a[aria-current="page"] {
+  background: var(--pdv-accent); color: var(--pdv-accent-ink); border-color: #0B1230; box-shadow: 3px 3px 0 #EEF2FF;
+}
+.neo .pdv-sidebar__badge { border: 2px solid #0B1230; }
+.neo .pdv-kpi__value { letter-spacing: -.03em; }
+.neo .pdv-table th {
+  background: var(--nb-pill-bg); color: var(--nb-pill-ink); font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-xs);
+  letter-spacing: .06em; text-transform: uppercase; padding: 8px 10px;
+}
+.neo .pdv-table td { padding: 10px; border-top: 2px solid var(--nb-line); }
+
+/* ---------- Ganchos de marcação usados só pelo teste ---------- */
+.neo .eyebrow--pill {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
+  padding: 3px 10px 3px 8px; border-radius: 999px; background: var(--nb-pill-bg); color: var(--nb-pill-ink);
+  font-size: 11px; letter-spacing: .08em;
+}
+.neo .eyebrow--pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pdv-accent); }
+.neo .t-hero .n {
+  display: inline-block; padding: 6px 12px 4px; line-height: 1; border-radius: 10px;
+  background: var(--pdv-accent); color: var(--pdv-accent-ink); border: var(--nb-bw) solid var(--nb-line); box-shadow: 4px 4px 0 var(--nb-shadow);
+}
+.neo .t-hero .d { opacity: 1; color: var(--pdv-ink-soft); }
+.neo .acento { background: var(--pdv-accent); color: var(--pdv-accent-ink); padding: 0 6px; border-radius: 4px; }
+
+@media (prefers-reduced-motion: reduce) { .neo .pdv-btn, .neo a.pdv-card { transition: none; } }

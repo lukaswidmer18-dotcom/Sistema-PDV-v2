@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primor · Teste: Tátil × Neobrutalismo (descartável)</title>
+<link rel="icon" href="../../../../design/marca/primor-tecla.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../../design/tokens.css">
+<link rel="stylesheet" href="../../../../design/components.css">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="neo.css">
+<link rel="stylesheet" href="proto.css">
+<script>
+  // Tema antes da primeira pintura (app.js assume depois e guarda na URL).
+  (function () {
+    var t = new URLSearchParams(location.search).get('tema');
+    document.documentElement.dataset.theme = t ? (t === 'escuro' ? 'dark' : 'light') : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  })();
+</script>
+</head>
+<body class="pdv-app">
+<div class="wrap">
+
+  <header class="intro">
+    <h1>Teste: o Primor em estilo neobrutalista</h1>
+    <p>PROTÓTIPO DESCARTÁVEL. As mesmas telas (ticket "Telas e navegação do app do Promotor"), com o mesmo HTML, desenhadas duas vezes: a direção Tátil que está em <code>design/</code> e uma variante neobrutalista com a paleta do Primor. Só o estilo muda; estrutura, textos e significado das cores são iguais.</p>
+    <ul>
+      <li><b>Sol e cansaço:</b> o contorno escuro e a sombra dura ajudam a ler a tela?</li>
+      <li><b>Escuro:</b> o estilo sobrevive no tema escuro, que o Primor precisa ter?</li>
+      <li><b>Painel denso:</b> a tabela e os indicadores continuam legíveis com contorno em tudo?</li>
+      <li><b>Toque:</b> o botão "cai" sobre a sombra ao tocar; no Tátil ele afunda. Qual parece mais claro?</li>
+    </ul>
+    <p class="muted">Use ← → para trocar entre lado a lado, só Tátil e só Neobrutalismo. Botões da barra: tema e fonte do Neo.</p>
+  </header>
+
+  <section class="secao" data-sec="rota">
+    <h2 class="titulo">App · Rota de hoje</h2>
+    <div class="par">
+      <div class="cell cell--tatil"><span class="rotulo">Tátil (atual)</span><div data-tela="rota" data-estilo="tatil"></div></div>
+      <div class="cell cell--neo"><span class="rotulo">Neobrutalismo</span><div data-tela="rota" data-estilo="neo"></div></div>
+    </div>
+  </section>
+
+  <section class="secao" data-sec="visita">
+    <h2 class="titulo">App · Visita (central de etapas)</h2>
+    <div class="par">
+      <div class="cell cell--tatil"><span class="rotulo">Tátil (atual)</span><div data-tela="visita" data-estilo="tatil"></div></div>
+      <div class="cell cell--neo"><span class="rotulo">Neobrutalismo</span><div data-tela="visita" data-estilo="neo"></div></div>
+    </div>
+  </section>
+
+  <section class="secao" data-sec="painel">
+    <h2 class="titulo">Painel · Visão geral (denso)</h2>
+    <div class="par">
+      <div class="cell cell--wide cell--tatil"><span class="rotulo">Tátil (atual)</span><div data-tela="painel" data-estilo="tatil"></div></div>
+      <div class="cell cell--wide cell--neo"><span class="rotulo">Neobrutalismo</span><div data-tela="painel" data-estilo="neo"></div></div>
+    </div>
+  </section>
+
+  <section class="secao" data-sec="componentes">
+    <h2 class="titulo">Componentes</h2>
+    <div class="par">
+      <div class="cell cell--tatil"><span class="rotulo">Tátil (atual)</span><div data-tela="componentes" data-estilo="tatil"></div></div>
+      <div class="cell cell--neo"><span class="rotulo">Neobrutalismo</span><div data-tela="componentes" data-estilo="neo"></div></div>
+    </div>
+  </section>
+
+</div>
+
+<div class="barra" role="toolbar" aria-label="Controles do teste">
+  <button id="prev" type="button" aria-label="Estilo anterior">←</button>
+  <span id="atual" class="atual" aria-live="polite"></span>
+  <button id="next" type="button" aria-label="Próximo estilo">→</button>
+  <span class="sep" aria-hidden="true"></span>
+  <button id="tema" type="button"></button>
+  <button id="fonte" type="button"></button>
+</div>
+
+<script src="telas.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
