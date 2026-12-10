@@ -60,7 +60,7 @@ h3 { margin-bottom: 8px; font-size: 1.1rem; }
 .metric-card { min-height: 150px; padding: 18px; }
 .metric-card p { margin-bottom: 28px; color: #58627a; font-size: .85rem; font-weight: 700; }
 .metric-card strong { display: block; font-size: 2.8rem; line-height: .9; letter-spacing: -.06em; }
-.metric-card span { display: block; margin-top: 12px; color: #58627a; font-size: .78rem; }
+.metric-card > span:not(.metric-icon) { display: block; margin-top: 12px; color: #58627a; font-size: .78rem; }
 .content-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; margin-top: 28px; }
 .panel { min-height: 320px; padding: 24px; }
 .single-panel { margin-top: 8px; }
@@ -193,7 +193,7 @@ body { color: var(--pdv-ink); background: var(--pdv-bg); }
 .sidebar-footer { border-top-color: var(--pdv-side-line); color: var(--pdv-side-group); }
 .logout-button { color: inherit; }
 .metric-card, .panel { border-color: var(--pdv-line); background: var(--pdv-card); box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-shadow); }
-.metric-card p, .metric-card span { color: var(--pdv-ink-soft); }
+.metric-card p, .metric-card > span:not(.metric-icon) { color: var(--pdv-ink-soft); }
 .lede { color: var(--pdv-ink-soft); }
 .action-list button { color: var(--pdv-ink); border-bottom-color: var(--pdv-line-soft); }
 .action-list button span { border-color: var(--pdv-line); background: var(--pdv-primary-soft); }
@@ -323,7 +323,7 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
 .metric-card-button:hover, .route-card:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgb(11 18 48 / 14%); }
 .primary-button, .ghost-button, .auth-tab, .nav-item, .nav-group-title, .bottom-nav button { border-radius: var(--pdv-r-sm); }
 .metric-card strong { color: var(--pdv-ink); }
-.metric-icon { display: grid; width: 34px; height: 34px; place-items: center; margin-bottom: 16px; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-primary-ink); background: var(--pdv-primary); }
+.metric-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; margin: 0; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-primary-ink); background: var(--pdv-primary); }
 .metric-label { display: block; color: var(--pdv-ink-soft); font-size: .82rem; font-weight: 700; }
 .metric-card small { display: block; margin-top: 10px; color: var(--pdv-ink-soft); font-size: .74rem; }
 .dashboard-lower-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }
