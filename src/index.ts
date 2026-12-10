@@ -30,6 +30,12 @@ function roleIsPromoter(role: Role) { return role === "promotor" || role === "pr
 function validRole(value: unknown): value is Role { return ["admin", "admin_terceiro", "supervisor", "promotor", "promotor_terceiro", "diretoria"].includes(value as Role); }
 function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password) }; }
 function cleanText(value: unknown, max = 160) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
+type RouteImpactRow = { route_stop_id: string; route_date: string; promoter_name: string; pdv_name: string; time_zone: string };
+async function findFutureRouteStops(db: D1Database, sql: string, ...values: unknown[]) {
+  const rows = await db.prepare(sql).bind(...values).all<RouteImpactRow>();
+  const now = new Date();
+  return rows.results.filter((row) => row.route_date >= (localDateInTimeZone(now, row.time_zone) ?? "9999-12-31"));
+}
 function bad(c: AuthContext, message: string, status = 400) { c.status(status as 400); return c.json({ error: message }); }
 async function currentUser(c: AuthContext) { const token = getCookie(c, sessionCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT u.id, u.company_id, c.name AS company_name, u.username, u.email, u.role, u.active, u.password_hash, u.must_change_password, u.temporary_password_expires_at FROM sessions s JOIN users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1`).bind(await hashToken(token)).first<UserRow>(); }
 async function requireUser(c: AuthContext) { const user = await currentUser(c); if (!user) { c.status(401); return null; } return user; }
@@ -176,11 +182,24 @@ app.post("/users", async (c) => {
   }
   return c.json({ user: { id, companyId: actor.company_id, companyName: actor.company_name, username, email: email || null, role, mustChangePassword: true }, temporaryPassword, expiresInDays: 7 }, 201);
 });
+app.get("/users/:id/region-impact", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const user = await c.env.DB.prepare("SELECT id FROM users WHERE id=?1 AND company_id=?2")
+    .bind(c.req.param("id"), actor.company_id).first();
+  if (!user) return c.json({ error: "Usuário não encontrado" }, 404);
+  const routeStops = await findFutureRouteStops(c.env.DB, `SELECT rs.id AS route_stop_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
+    FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN users u ON u.id=r.promoter_id
+    JOIN pdvs p ON p.id=rs.pdv_id JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
+    WHERE r.company_id=?1 AND u.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,p.name`, actor.company_id, c.req.param("id"));
+  return c.json({ routeStops });
+});
 app.patch("/users/:id", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
-  let body: { role?: unknown; active?: unknown; regionId?: unknown };
+  let body: { role?: unknown; active?: unknown; regionId?: unknown; confirmedRouteStopIds?: unknown };
   try {
     body = await c.req.json();
   } catch {
@@ -207,9 +226,7 @@ app.patch("/users/:id", async (c) => {
   if (hasRegionUpdate && body.regionId !== null && !requestedRegionId) return bad(c, "Região inválida");
   if (hasRegionUpdate && requestedRegionId && !canBelongToRegion) return bad(c, "Esse perfil não pode pertencer a uma Região");
   if (canBelongToRegion && !requestedRegionId) return bad(c, "Selecione a Região do usuário");
-  if (target.region_id && requestedRegionId !== target.region_id) {
-    return bad(c, "Transferência de Região exige revisar as Rotas antes de alterar o vínculo", 409);
-  }
+  const leavesRegion = Boolean(target.region_id && (!canBelongToRegion || requestedRegionId !== target.region_id));
 
   if (requestedRegionId && canBelongToRegion) {
     const region = await c.env.DB.prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
@@ -226,8 +243,20 @@ app.patch("/users/:id", async (c) => {
 
   const regionId = canBelongToRegion ? requestedRegionId : null;
   const active = body.active === undefined ? target.active : body.active ? 1 : 0;
-  await c.env.DB.prepare("UPDATE users SET role=?1,active=?2,region_id=?3 WHERE id=?4 AND company_id=?5")
-    .bind(role, active, regionId, target.id, actor.company_id).run();
+  const routeStops = leavesRegion ? await findFutureRouteStops(c.env.DB, `SELECT rs.id AS route_stop_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
+    FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN users u ON u.id=r.promoter_id
+    JOIN pdvs p ON p.id=rs.pdv_id JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
+    WHERE r.company_id=?1 AND u.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,p.name`, actor.company_id, target.id) : [];
+  const confirmedIds = Array.isArray(body.confirmedRouteStopIds)
+    ? body.confirmedRouteStopIds.filter((id): id is string => typeof id === "string") : [];
+  if (routeStops.some((stop) => !confirmedIds.includes(stop.route_stop_id))) {
+    return c.json({ error: "Confirme a remoção das paradas de hoje e futuras", routeStops }, 409);
+  }
+  await c.env.DB.batch([
+    ...routeStops.map((stop) => c.env.DB.prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?3,removed_order_index=order_index,order_index=-order_index WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?4) AND removed_at IS NULL").bind(stop.route_stop_id, actor.id, "region_transfer", actor.company_id)),
+    c.env.DB.prepare("UPDATE users SET role=?1,active=?2,region_id=?3 WHERE id=?4 AND company_id=?5")
+      .bind(role, active, regionId, target.id, actor.company_id),
+  ]);
   return c.json({ ok: true });
 });
 app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); await c.env.DB.prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
@@ -265,6 +294,19 @@ app.post("/pdvs", async (c) => {
     return bad(c, "Código Clifor já cadastrado", 409);
   }
 });
+app.get("/pdvs/:id/region-impact", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const pdv = await c.env.DB.prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2")
+    .bind(c.req.param("id"), actor.company_id).first();
+  if (!pdv) return c.json({ error: "PDV não encontrado" }, 404);
+  const routeStops = await findFutureRouteStops(c.env.DB, `SELECT rs.id AS route_stop_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
+    FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN users u ON u.id=r.promoter_id
+    JOIN pdvs p ON p.id=rs.pdv_id JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
+    WHERE r.company_id=?1 AND p.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,u.username`, actor.company_id, c.req.param("id"));
+  return c.json({ routeStops });
+});
 app.patch("/pdvs/:id", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -281,6 +323,7 @@ app.patch("/pdvs/:id", async (c) => {
   if (!pdv) return c.json({ error: "PDV não encontrado" }, 404);
 
   let regionId: string | null = null;
+  let leavesRegion = false;
   const hasRegionUpdate = Object.prototype.hasOwnProperty.call(body, "regionId");
   if (hasRegionUpdate) {
     if (typeof body.regionId !== "string") return bad(c, "PDV precisa pertencer a uma Região");
@@ -288,16 +331,23 @@ app.patch("/pdvs/:id", async (c) => {
     if (!regionId) return bad(c, "PDV precisa pertencer a uma Região");
     const current = await c.env.DB.prepare("SELECT region_id FROM pdvs WHERE id=?1 AND company_id=?2")
       .bind(pdv.id, actor.company_id).first<{ region_id: string | null }>();
-    if (current?.region_id && current.region_id !== regionId) {
-      return bad(c, "Transferência de Região exige revisar as Rotas antes de alterar o vínculo", 409);
-    }
+    leavesRegion = Boolean(current?.region_id && current.region_id !== regionId);
     if (regionId) {
       const region = await c.env.DB.prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
         .bind(regionId, actor.company_id).first();
       if (!region) return bad(c, "Região não encontrada ou inativa", 404);
     }
   }
-  await c.env.DB.prepare(`UPDATE pdvs SET
+  const routeStops = leavesRegion ? await findFutureRouteStops(c.env.DB, `SELECT rs.id AS route_stop_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
+    FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN users u ON u.id=r.promoter_id
+    JOIN pdvs p ON p.id=rs.pdv_id JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
+    WHERE r.company_id=?1 AND p.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,u.username`, actor.company_id, pdv.id) : [];
+  const confirmedIds = Array.isArray(body.confirmedRouteStopIds)
+    ? body.confirmedRouteStopIds.filter((id): id is string => typeof id === "string") : [];
+  if (routeStops.some((stop) => !confirmedIds.includes(stop.route_stop_id))) {
+    return c.json({ error: "Confirme a remoção das paradas de hoje e futuras", routeStops }, 409);
+  }
+  const updatePdv = c.env.DB.prepare(`UPDATE pdvs SET
     name=COALESCE(?1,name),address=COALESCE(?2,address),city=COALESCE(?3,city),state=COALESCE(?4,state),
     active=COALESCE(?5,active),region_id=CASE WHEN ?6=1 THEN ?7 ELSE region_id END
     WHERE id=?8 AND company_id=?9`)
@@ -306,7 +356,11 @@ app.patch("/pdvs/:id", async (c) => {
       body.city === undefined ? null : cleanText(body.city),
       body.state === undefined ? null : cleanText(body.state, 2),
       body.active === undefined ? null : body.active ? 1 : 0,
-      hasRegionUpdate ? 1 : 0, regionId, pdv.id, actor.company_id).run();
+      hasRegionUpdate ? 1 : 0, regionId, pdv.id, actor.company_id);
+  await c.env.DB.batch([
+    ...routeStops.map((stop) => c.env.DB.prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?3,removed_order_index=order_index,order_index=-order_index WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?4) AND removed_at IS NULL").bind(stop.route_stop_id, actor.id, "region_transfer", actor.company_id)),
+    updatePdv,
+  ]);
   return c.json({ ok: true });
 });
 app.delete("/pdvs/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); await c.env.DB.prepare("UPDATE pdvs SET active=0 WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
@@ -315,7 +369,7 @@ app.get("/products", async (c) => { const actor = await requireUser(c); if (!act
 app.post("/products", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await c.req.json<Record<string, unknown>>(); const name = cleanText(b.name); if (!name) return bad(c, "Nome do produto é obrigatório"); const id = crypto.randomUUID(); try { await c.env.DB.prepare("INSERT INTO products (id,company_id,name,brand,sku,suggested_price) VALUES (?1,?2,?3,?4,?5,?6)").bind(id, actor.company_id, name, cleanText(b.brand), cleanText(b.sku, 60), typeof b.suggestedPrice === "number" ? b.suggestedPrice : null).run(); return c.json({ id }, 201); } catch { return bad(c, "SKU já cadastrado", 409); } });
 app.patch("/products/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await c.req.json<Record<string, unknown>>(); await c.env.DB.prepare("UPDATE products SET name=COALESCE(?1,name),brand=COALESCE(?2,brand),active=COALESCE(?3,active) WHERE id=?4 AND company_id=?5").bind(b.name ? cleanText(b.name) : null, b.brand === undefined ? null : cleanText(b.brand), b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
 
-app.get("/routes", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); const own = roleIsPromoter(actor.role); if (!own && !roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const date = cleanText(c.req.query("date"), 10); const sql = `SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id WHERE r.company_id=?1 ${own ? "AND r.promoter_id=?2 AND (?3='' OR r.route_date=?3)" : "AND (?2='' OR r.route_date=?2)"} ORDER BY r.route_date,u.username,rs.order_index`; const rows = own ? await c.env.DB.prepare(sql).bind(actor.company_id, actor.id, date).all() : await c.env.DB.prepare(sql).bind(actor.company_id, date).all(); return c.json({ routes: rows.results }); });
+app.get("/routes", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); const own = roleIsPromoter(actor.role); if (!own && !roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const date = cleanText(c.req.query("date"), 10); const sql = `SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id WHERE r.company_id=?1 AND rs.removed_at IS NULL ${own ? "AND r.promoter_id=?2 AND (?3='' OR r.route_date=?3)" : "AND (?2='' OR r.route_date=?2)"} ORDER BY r.route_date,u.username,rs.order_index`; const rows = own ? await c.env.DB.prepare(sql).bind(actor.company_id, actor.id, date).all() : await c.env.DB.prepare(sql).bind(actor.company_id, date).all(); return c.json({ routes: rows.results }); });
 app.post("/routes", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -333,22 +387,30 @@ app.post("/routes", async (c) => {
     return bad(c, "Promotor, data e pelo menos um PDV são obrigatórios");
   }
   if (new Set(pdvIds).size !== pdvIds.length) return bad(c, "A Rota não pode repetir PDVs");
-  const promoter = await c.env.DB.prepare(`SELECT id,region_id FROM users
-    WHERE id=?1 AND company_id=?2 AND active=1 AND role IN ('promotor','promotor_terceiro')`)
+  const promoter = await c.env.DB.prepare(`SELECT u.id,u.region_id FROM users u
+    JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id AND r.active=1
+    WHERE u.id=?1 AND u.company_id=?2 AND u.active=1 AND u.role IN ('promotor','promotor_terceiro')`)
     .bind(promoterId, actor.company_id).first<{ id: string; region_id: string | null }>();
   const pdvs = await c.env.DB.prepare(`SELECT id,region_id FROM pdvs
     WHERE company_id=?1 AND active=1 AND id IN (${pdvIds.map(() => "?").join(",")})`)
     .bind(actor.company_id, ...pdvIds).all<{ id: string; region_id: string | null }>();
-  if (!promoter || pdvs.results.length !== new Set(pdvIds).size) return bad(c, "Promotor ou PDV inválido");
+  if (!promoter || !promoter.region_id || pdvs.results.length !== new Set(pdvIds).size || pdvs.results.some((pdv) => !pdv.region_id)) return bad(c, "Promotor ou PDV inválido");
   if (pdvs.results.some((pdv) => pdv.region_id !== promoter.region_id)) {
     return bad(c, "Todos os PDVs da Rota devem pertencer à Região do Promotor");
   }
 
-  const id = crypto.randomUUID();
+  const existingRoute = await c.env.DB.prepare("SELECT id FROM routes WHERE company_id=?1 AND promoter_id=?2 AND route_date=?3")
+    .bind(actor.company_id, promoterId, routeDate).first<{ id: string }>();
+  if (existingRoute) {
+    const activeStop = await c.env.DB.prepare("SELECT id FROM route_stops WHERE route_id=?1 AND removed_at IS NULL LIMIT 1")
+      .bind(existingRoute.id).first();
+    if (activeStop) return bad(c, "Já existe uma rota ativa para esse promotor e data", 409);
+  }
+  const id = existingRoute?.id ?? crypto.randomUUID();
   try {
     await c.env.DB.batch([
-      c.env.DB.prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)")
-        .bind(id, actor.company_id, promoterId, routeDate, actor.id),
+      ...(existingRoute ? [] : [c.env.DB.prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)")
+        .bind(id, actor.company_id, promoterId, routeDate, actor.id)]),
       ...pdvIds.map((pdvId, index) => c.env.DB.prepare("INSERT INTO route_stops (id,route_id,pdv_id,order_index) VALUES (?1,?2,?3,?4)")
         .bind(crypto.randomUUID(), id, pdvId, index + 1)),
     ]);
@@ -384,9 +446,9 @@ app.post("/visits", async (c) => {
     .bind(actor.id, pdvId, today).first();
   if (done) return bad(c, "Esse PDV já foi concluído hoje", 409);
 
-  const route = await c.env.DB.prepare("SELECT r.id,rs.id AS route_stop_id,rs.order_index FROM routes r JOIN route_stops rs ON rs.route_id=r.id WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND rs.pdv_id=?4")
+  const route = await c.env.DB.prepare("SELECT r.id,rs.id AS route_stop_id,rs.order_index FROM routes r JOIN route_stops rs ON rs.route_id=r.id WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND rs.pdv_id=?4 AND rs.removed_at IS NULL")
     .bind(actor.id, today, actor.company_id, pdvId).first<{ id: string; route_stop_id: string; order_index: number }>();
-  const expected = await c.env.DB.prepare("SELECT rs.pdv_id,p.name FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id LEFT JOIN visits v ON v.route_stop_id=rs.id AND v.status='COMPLETED' WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND v.id IS NULL ORDER BY rs.order_index LIMIT 1")
+  const expected = await c.env.DB.prepare("SELECT rs.pdv_id,p.name FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id LEFT JOIN visits v ON v.route_stop_id=rs.id AND v.status='COMPLETED' WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND v.id IS NULL AND rs.removed_at IS NULL ORDER BY rs.order_index LIMIT 1")
     .bind(actor.id, today, actor.company_id).first<{ pdv_id: string; name: string }>();
   const justification = cleanText(body.justification, 500);
   if ((!route || expected?.pdv_id !== pdvId) && (justification.length < 10 || justification.length > 500)) {

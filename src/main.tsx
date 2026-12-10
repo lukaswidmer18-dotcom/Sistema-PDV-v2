@@ -140,7 +140,15 @@ function UsersScreen({ user }: { user: User }) {
   }
   async function update(id: string, changes: { active?: boolean; regionId?: string | null }) {
     setError("");
-    try { await requestJson(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(changes) }); await load(); }
+    try {
+      let confirmedRouteStopIds: string[] = [];
+      if (changes.regionId) {
+        const impact = await requestJson<{ routeStops: Array<{ route_stop_id: string; route_date: string; pdv_name: string }> }>(`/api/users/${id}/region-impact`);
+        if (impact.routeStops.length && !window.confirm(`A transferência vai retirar estas paradas das Rotas de hoje e futuras:\n\n${impact.routeStops.map((stop) => `${stop.route_date} · ${stop.pdv_name}`).join("\n")}\n\nContinuar?`)) return;
+        confirmedRouteStopIds = impact.routeStops.map((stop) => stop.route_stop_id);
+      }
+      await requestJson(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify({ ...changes, confirmedRouteStopIds }) }); await load();
+    }
     catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar usuário"); }
   }
   return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="Usuários" />
@@ -160,11 +168,9 @@ function UsersScreen({ user }: { user: User }) {
     {credential ? <div className="credential-box compact-credential"><strong>Senha provisória — copie agora</strong><code>{credential}</code><button className="ghost-button" type="button" onClick={() => navigator.clipboard?.writeText(credential)}>Copiar</button></div> : null}
     <div className="table-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Região</th><th>Status</th><th>Ação</th></tr></thead>
       <tbody>{rows.map((row) => <tr key={row.id}><td>{row.username}</td><td>{row.email ?? "Não cadastrado"}</td><td><span className="status-chip">{roleLabels[row.role]}</span></td>
-        <td>{row.role === "supervisor" || roleIsPromoter(row.role) ? row.region_id
-          ? <span title="Transferência exige revisão das Rotas">{row.region_name ?? "Região vinculada"}</span>
-          : <select value="" aria-label={`Região de ${row.username}`} onChange={(event) => update(row.id, { regionId: event.target.value || null })}>
-            <option value="">Selecione uma Região</option>{regions.filter((region) => region.active).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
-          </select> : "—"}</td>
+        <td>{row.role === "supervisor" || roleIsPromoter(row.role) ? <select value={row.region_id ?? ""} aria-label={`Região de ${row.username}`} onChange={(event) => update(row.id, { regionId: event.target.value || null })}>
+          {!row.region_id ? <option value="">Selecione uma Região</option> : null}{regions.filter((region) => region.active || region.id === row.region_id).map((region) => <option key={region.id} value={region.id}>{region.name}{region.active ? "" : " (inativa)"}</option>)}
+        </select> : "—"}</td>
         <td>{row.active ? "Ativo" : "Inativo"}</td><td><button className="link-button" type="button" disabled={row.id === user.id} onClick={() => update(row.id, { active: !row.active })}>{row.active ? "Desativar" : "Ativar"}</button></td></tr>)}</tbody>
     </table>{!rows.length ? <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." /> : null}</div>
   </section>;
@@ -195,7 +201,11 @@ function PdvsScreen() {
   }
   async function updateRegion(id: string, regionId: string) {
     setError("");
-    try { await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify({ regionId }) }); await load(); }
+    try {
+      const impact = await requestJson<{ routeStops: Array<{ route_stop_id: string; route_date: string; promoter_name: string }> }>(`/api/pdvs/${id}/region-impact`);
+      if (impact.routeStops.length && !window.confirm(`A transferência vai retirar este PDV das seguintes paradas de hoje e futuras:\n\n${impact.routeStops.map((stop) => `${stop.route_date} · ${stop.promoter_name}`).join("\n")}\n\nContinuar?`)) return;
+      await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify({ regionId, confirmedRouteStopIds: impact.routeStops.map((stop) => stop.route_stop_id) }) }); await load();
+    }
     catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar a Região do PDV"); }
   }
   async function deactivate(id: string) {
@@ -217,11 +227,9 @@ function PdvsScreen() {
     <ErrorNotice error={error} />
     <div className="table-wrap"><table><thead><tr><th>PDV</th><th>Clifor</th><th>Endereço</th><th>Região</th><th>Status</th><th /></tr></thead>
       <tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.clifor}</td><td>{row.address || [row.city, row.state].filter(Boolean).join(" / ") || "—"}</td>
-        <td>{row.region_id
-          ? <span title="Transferência exige revisão das Rotas">{row.region_name ?? "Região vinculada"}</span>
-          : <select value="" aria-label={`Região de ${row.name}`} onChange={(event) => updateRegion(row.id, event.target.value)}>
-            <option value="">Selecione uma Região</option>{regions.filter((region) => region.active).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
-          </select>}</td>
+        <td><select value={row.region_id ?? ""} aria-label={`Região de ${row.name}`} onChange={(event) => updateRegion(row.id, event.target.value)}>
+          {!row.region_id ? <option value="">Selecione uma Região</option> : null}{regions.filter((region) => region.active || region.id === row.region_id).map((region) => <option key={region.id} value={region.id}>{region.name}{region.active ? "" : " (inativa)"}</option>)}
+        </select></td>
         <td>{row.active ? "Ativo" : "Inativo"}</td><td>{row.active ? <button className="link-button" type="button" onClick={() => deactivate(row.id)}>Desativar</button> : null}</td></tr>)}</tbody>
     </table>{!rows.length ? <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." /> : null}</div>
   </section>;
