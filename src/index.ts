@@ -1,6 +1,7 @@
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validateVisitCompletion } from "./visit-domain";
 
 type Bindings = { DB: D1Database };
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -73,8 +74,257 @@ app.get("/routes", async (c) => { const actor = await requireUser(c); if (!actor
 app.post("/routes", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await c.req.json<{ promoterId?: unknown; routeDate?: unknown; pdvIds?: unknown }>(); const promoterId = cleanText(b.promoterId); const routeDate = cleanText(b.routeDate, 10); const pdvIds = Array.isArray(b.pdvIds) ? b.pdvIds.filter((id): id is string => typeof id === "string") : []; if (!promoterId || !/^\d{4}-\d{2}-\d{2}$/.test(routeDate) || !pdvIds.length) return bad(c, "Promotor, data e pelo menos um PDV são obrigatórios"); const promoter = await c.env.DB.prepare("SELECT id FROM users WHERE id=?1 AND company_id=?2 AND active=1 AND role IN ('promotor','promotor_terceiro')").bind(promoterId, actor.company_id).first(); const pdvs = await c.env.DB.prepare(`SELECT id FROM pdvs WHERE company_id=?1 AND active=1 AND id IN (${pdvIds.map(() => "?").join(",")})`).bind(actor.company_id, ...pdvIds).all(); if (!promoter || pdvs.results.length !== new Set(pdvIds).size) return bad(c, "Promotor ou PDV inválido"); const id = crypto.randomUUID(); try { await c.env.DB.batch([c.env.DB.prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)").bind(id, actor.company_id, promoterId, routeDate, actor.id), ...pdvIds.map((pdvId, index) => c.env.DB.prepare("INSERT INTO route_stops (id,route_id,pdv_id,order_index) VALUES (?1,?2,?3,?4)").bind(crypto.randomUUID(), id, pdvId, index + 1))]); } catch { return bad(c, "Já existe uma rota para esse promotor e data", 409); } return c.json({ id }, 201); });
 
 app.get("/visits", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); const own = roleIsPromoter(actor.role); const sql = `SELECT v.*,u.username AS promoter_name,p.name AS pdv_name,p.clifor FROM visits v JOIN users u ON u.id=v.promoter_id JOIN pdvs p ON p.id=v.pdv_id WHERE v.company_id=?1 ${own ? "AND v.promoter_id=?2" : ""} ORDER BY v.started_at DESC LIMIT 200`; const rows = own ? await c.env.DB.prepare(sql).bind(actor.company_id, actor.id).all() : await c.env.DB.prepare(sql).bind(actor.company_id).all(); return c.json({ visits: rows.results }); });
-app.post("/visits", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente promotores iniciam visitas" }, 403); const b = await c.req.json<{ pdvId?: unknown; justification?: unknown; latitude?: unknown; longitude?: unknown }>(); const pdvId = cleanText(b.pdvId); const pdv = await c.env.DB.prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2 AND active=1").bind(pdvId, actor.company_id).first(); if (!pdv) return bad(c, "PDV não encontrado ou inativo", 404); const active = await c.env.DB.prepare("SELECT id FROM visits WHERE promoter_id=?1 AND status='IN_PROGRESS'").bind(actor.id).first(); if (active) return bad(c, "Você já tem uma visita em andamento", 409); const today = new Date().toISOString().slice(0, 10); const done = await c.env.DB.prepare("SELECT id FROM visits WHERE promoter_id=?1 AND pdv_id=?2 AND status='COMPLETED' AND substr(started_at,1,10)=?3").bind(actor.id, pdvId, today).first(); if (done) return bad(c, "Esse PDV já foi concluído hoje", 409); const route = await c.env.DB.prepare("SELECT r.id,rs.id AS route_stop_id,rs.order_index FROM routes r JOIN route_stops rs ON rs.route_id=r.id WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND rs.pdv_id=?4").bind(actor.id, today, actor.company_id, pdvId).first<{ id: string; route_stop_id: string; order_index: number }>(); const expected = await c.env.DB.prepare("SELECT rs.pdv_id,p.name FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id LEFT JOIN visits v ON v.route_stop_id=rs.id AND v.status='COMPLETED' WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND v.id IS NULL ORDER BY rs.order_index LIMIT 1").bind(actor.id, today, actor.company_id).first<{ pdv_id: string; name: string }>(); const justification = cleanText(b.justification, 500); if ((!route || expected?.pdv_id !== pdvId) && (justification.length < 10 || justification.length > 500)) return c.json({ error: expected ? `A sequência esperada começa em ${expected.name}. Informe uma justificativa de 10 a 500 caracteres.` : "Visita fora da rota exige justificativa de 10 a 500 caracteres." }, 422); const id = crypto.randomUUID(); await c.env.DB.prepare("INSERT INTO visits (id,company_id,promoter_id,pdv_id,route_stop_id,status,start_latitude,start_longitude,sequence_justification) VALUES (?1,?2,?3,?4,?5,'IN_PROGRESS',?6,?7,?8)").bind(id, actor.company_id, actor.id, pdvId, route?.route_stop_id ?? null, typeof b.latitude === "number" ? b.latitude : null, typeof b.longitude === "number" ? b.longitude : null, justification || null).run(); return c.json({ id, status: "IN_PROGRESS" }, 201); });
-app.patch("/visits/:id/finish", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente promotores encerram visitas" }, 403); const b = await c.req.json<{ boxesGenerated?: unknown; noProductsFound?: unknown; latitude?: unknown; longitude?: unknown }>(); const visit = await c.env.DB.prepare("SELECT id FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'").bind(c.req.param("id"), actor.company_id, actor.id).first(); if (!visit) return c.json({ error: "Visita não encontrada ou já encerrada" }, 404); const boxes = b.boxesGenerated; if (!Number.isInteger(boxes) || Number(boxes) < 0 || (b.noProductsFound !== true && b.noProductsFound !== false)) return bad(c, "Informe caixas abertas e confirme se encontrou produtos"); await c.env.DB.prepare("UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),boxes_generated=?1,no_products_found=?2,end_latitude=?3,end_longitude=?4 WHERE id=?5").bind(boxes, b.noProductsFound ? 1 : 0, typeof b.latitude === "number" ? b.latitude : null, typeof b.longitude === "number" ? b.longitude : null, c.req.param("id")).run(); return c.json({ ok: true }); });
+app.post("/visits", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente promotores iniciam visitas" }, 403);
+
+  let body: { pdvId?: unknown; justification?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  const pdvId = cleanText(body.pdvId);
+  const pdv = await c.env.DB.prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2 AND active=1")
+    .bind(pdvId, actor.company_id).first();
+  if (!pdv) return bad(c, "PDV não encontrado ou inativo", 404);
+
+  const active = await c.env.DB.prepare("SELECT id FROM visits WHERE promoter_id=?1 AND status='IN_PROGRESS'")
+    .bind(actor.id).first();
+  if (active) return bad(c, "Você já tem uma visita em andamento", 409);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const done = await c.env.DB.prepare("SELECT id FROM visits WHERE promoter_id=?1 AND pdv_id=?2 AND status='COMPLETED' AND substr(started_at,1,10)=?3")
+    .bind(actor.id, pdvId, today).first();
+  if (done) return bad(c, "Esse PDV já foi concluído hoje", 409);
+
+  const route = await c.env.DB.prepare("SELECT r.id,rs.id AS route_stop_id,rs.order_index FROM routes r JOIN route_stops rs ON rs.route_id=r.id WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND rs.pdv_id=?4")
+    .bind(actor.id, today, actor.company_id, pdvId).first<{ id: string; route_stop_id: string; order_index: number }>();
+  const expected = await c.env.DB.prepare("SELECT rs.pdv_id,p.name FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id LEFT JOIN visits v ON v.route_stop_id=rs.id AND v.status='COMPLETED' WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND v.id IS NULL ORDER BY rs.order_index LIMIT 1")
+    .bind(actor.id, today, actor.company_id).first<{ pdv_id: string; name: string }>();
+  const justification = cleanText(body.justification, 500);
+  if ((!route || expected?.pdv_id !== pdvId) && (justification.length < 10 || justification.length > 500)) {
+    return c.json({ error: expected
+      ? `A sequência esperada começa em ${expected.name}. Informe uma justificativa de 10 a 500 caracteres.`
+      : "Visita fora da rota exige justificativa de 10 a 500 caracteres." }, 422);
+  }
+
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO visits (id,company_id,promoter_id,pdv_id,route_stop_id,status,sequence_justification) VALUES (?1,?2,?3,?4,?5,'IN_PROGRESS',?6)")
+    .bind(id, actor.company_id, actor.id, pdvId, route?.route_stop_id ?? null, justification || null).run();
+  return c.json({ id, status: "IN_PROGRESS" }, 201);
+});
+app.patch("/visits/:id/finish", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente promotores encerram visitas" }, 403);
+
+  let body: {
+    boxesGenerated?: unknown;
+    noProductsFound?: unknown;
+    latitude?: unknown;
+    longitude?: unknown;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  const visit = await c.env.DB.prepare(
+    "SELECT id,pdv_id,journey_id,local_date,started_at,checklist_version_id,time_zone FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'",
+  ).bind(c.req.param("id"), actor.company_id, actor.id).first<{
+    id: string;
+    pdv_id: string;
+    journey_id: string | null;
+    local_date: string | null;
+    started_at: string;
+    checklist_version_id: string | null;
+    time_zone: string | null;
+  }>();
+  if (!visit) return c.json({ error: "Visita não encontrada ou já encerrada" }, 404);
+
+  const boxes = body.boxesGenerated;
+  if (!Number.isInteger(boxes) || Number(boxes) < 0
+    || (body.noProductsFound !== true && body.noProductsFound !== false)) {
+    return bad(c, "Informe caixas abertas e confirme se encontrou produtos");
+  }
+  if ((body.latitude !== undefined && body.latitude !== null && typeof body.latitude !== "number")
+    || (body.longitude !== undefined && body.longitude !== null && typeof body.longitude !== "number")) {
+    return c.json({ error: "Coordenadas inválidas" }, 422);
+  }
+  const coordinates = validateCoordinates({
+    latitude: typeof body.latitude === "number" ? body.latitude : null,
+    longitude: typeof body.longitude === "number" ? body.longitude : null,
+  });
+  if (coordinates.length) return c.json({ error: coordinates[0] }, 422);
+
+  if (visit.journey_id || visit.local_date || visit.checklist_version_id) {
+    if (!visit.time_zone) return bad(c, "Fuso da Região não definido para esta Visita", 409);
+    const localDate = localDateInTimeZone(visit.started_at, visit.time_zone);
+    if (!localDate) return bad(c, "Fuso da Região inválido para esta Visita", 409);
+
+    const [facade, validity, stockouts, prices, items] = await Promise.all([
+      c.env.DB.prepare("SELECT COUNT(*) AS count FROM visit_photos WHERE company_id=?1 AND visit_id=?2 AND photo_type='facade' AND upload_state IN ('WAITING','RECEIVED')")
+        .bind(actor.company_id, visit.id).first<{ count: number }>(),
+      c.env.DB.prepare("SELECT COUNT(*) AS count FROM visit_validities WHERE company_id=?1 AND visit_id=?2")
+        .bind(actor.company_id, visit.id).first<{ count: number }>(),
+      c.env.DB.prepare("SELECT COUNT(*) AS count FROM visit_stockouts WHERE company_id=?1 AND visit_id=?2")
+        .bind(actor.company_id, visit.id).first<{ count: number }>(),
+      c.env.DB.prepare("SELECT COUNT(*) AS count FROM visit_price_checks WHERE company_id=?1 AND visit_id=?2")
+        .bind(actor.company_id, visit.id).first<{ count: number }>(),
+      c.env.DB.prepare(`SELECT i.id,i.label,i.answer_type,i.required,i.min_photos,i.max_photos,i.choices_json,i.photo_required,a.answer_json,
+          (SELECT COUNT(*) FROM visit_photos p WHERE p.company_id=i.company_id AND p.visit_id=?3 AND p.checklist_item_id=i.id AND p.upload_state IN ('WAITING','RECEIVED')) AS photo_count
+        FROM checklist_items i
+        LEFT JOIN visit_checklist_answers a ON a.company_id=i.company_id AND a.visit_id=?3 AND a.checklist_item_id=i.id
+        WHERE i.company_id=?1 AND i.checklist_version_id=?2 ORDER BY i.position`)
+        .bind(actor.company_id, visit.checklist_version_id, visit.id).all<{
+          id: string;
+          label: string;
+          answer_type: "photo" | "text" | "yes_no" | "multiple_choice";
+          required: number;
+          min_photos: number | null;
+          max_photos: number | null;
+          choices_json: string | null;
+          photo_required: number;
+          answer_json: string | null;
+          photo_count: number;
+        }>(),
+    ]);
+
+    let completedRequiredChecklistCount = 0;
+    const checklistErrors: string[] = [];
+    for (const item of items.results) {
+      let answer: unknown;
+      try {
+        answer = item.answer_json === null ? undefined : JSON.parse(item.answer_json);
+      } catch {
+        answer = undefined;
+      }
+      let choices: string[] | undefined;
+      try {
+        const parsed = item.choices_json === null ? undefined : JSON.parse(item.choices_json) as unknown;
+        choices = Array.isArray(parsed) && parsed.every((choice) => typeof choice === "string") ? parsed : undefined;
+      } catch {
+        choices = undefined;
+      }
+      const errors = validateChecklistAnswer({
+        definition: {
+          id: item.id,
+          type: item.answer_type,
+          required: Boolean(item.required),
+          minPhotos: item.min_photos ?? undefined,
+          maxPhotos: item.max_photos ?? undefined,
+          choices,
+          photoRequired: Boolean(item.photo_required),
+        },
+        answer,
+        photoCount: Number(item.photo_count),
+      });
+      if (!errors.length && item.required) completedRequiredChecklistCount += 1;
+      if (errors.length && item.required) checklistErrors.push(item.label);
+    }
+
+    const validationErrors = validateVisitCompletion({
+      facadePhotoCount: Number(facade?.count ?? 0),
+      validityCount: Number(validity?.count ?? 0),
+      noProductsFound: body.noProductsFound,
+      boxesGenerated: Number(boxes),
+      requiredChecklistCount: items.results.filter((item) => Boolean(item.required)).length,
+      completedRequiredChecklistCount,
+      stockoutCount: Number(stockouts?.count ?? 0),
+      priceCheckCount: Number(prices?.count ?? 0),
+    });
+    if (checklistErrors.length) validationErrors.push(`Checklist obrigatório incompleto: ${checklistErrors.join(", ")}`);
+    if (validationErrors.length) return c.json({ error: "A Visita ainda não pode ser concluída", details: validationErrors }, 422);
+
+    const duplicate = await c.env.DB.prepare(`SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2
+      AND pdv_id=?3 AND local_date=?4 AND status='COMPLETED' AND annulled_at IS NULL AND id<>?5 LIMIT 1`)
+      .bind(actor.company_id, actor.id, visit.pdv_id, localDate, visit.id).first();
+    if (duplicate) return bad(c, "Já existe uma Visita completa para este PDV neste dia", 409);
+
+    try {
+      const updated = await c.env.DB.prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),local_date=?1,
+        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5
+        WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
+        .bind(localDate, Number(boxes), body.noProductsFound ? 1 : 0,
+          typeof body.latitude === "number" ? body.latitude : null,
+          typeof body.longitude === "number" ? body.longitude : null,
+          visit.id, actor.company_id, actor.id).run();
+      if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+    } catch {
+      return c.json({ error: "Não foi possível concluir a Visita" }, 500);
+    }
+    return c.json({ ok: true, localDate });
+  }
+
+  const updated = await c.env.DB.prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),boxes_generated=?1,
+    no_products_found=?2,end_latitude=?3,end_longitude=?4 WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND status='IN_PROGRESS'`)
+    .bind(Number(boxes), body.noProductsFound ? 1 : 0,
+      typeof body.latitude === "number" ? body.latitude : null,
+      typeof body.longitude === "number" ? body.longitude : null,
+      visit.id, actor.company_id, actor.id).run();
+  if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+  return c.json({ ok: true });
+});
+
+app.patch("/visits/:id/incomplete", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente promotores encerram visitas" }, 403);
+
+  let body: { reason?: unknown; latitude?: unknown; longitude?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  if (typeof body.reason !== "string") return bad(c, "Informe o motivo para encerrar a Visita como incompleta");
+  const reason = body.reason.trim();
+  const reasonErrors = validateIncompleteReason(reason);
+  if (reasonErrors.length) return c.json({ error: reasonErrors[0] }, 422);
+  if ((body.latitude !== undefined && body.latitude !== null && typeof body.latitude !== "number")
+    || (body.longitude !== undefined && body.longitude !== null && typeof body.longitude !== "number")) {
+    return c.json({ error: "Coordenadas inválidas" }, 422);
+  }
+  const coordinateErrors = validateCoordinates({
+    latitude: typeof body.latitude === "number" ? body.latitude : null,
+    longitude: typeof body.longitude === "number" ? body.longitude : null,
+  });
+  if (coordinateErrors.length) return c.json({ error: coordinateErrors[0] }, 422);
+
+  const visit = await c.env.DB.prepare(`SELECT id,journey_id,local_date,started_at,time_zone,checklist_version_id
+    FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'`)
+    .bind(c.req.param("id"), actor.company_id, actor.id)
+    .first<{ id: string; journey_id: string | null; local_date: string | null; started_at: string; time_zone: string | null; checklist_version_id: string | null }>();
+  if (!visit) return c.json({ error: "Visita não encontrada ou já encerrada" }, 404);
+
+  const v2Visit = Boolean(visit.journey_id || visit.local_date || visit.checklist_version_id);
+  const localDate = v2Visit && visit.time_zone ? localDateInTimeZone(visit.started_at, visit.time_zone) : null;
+  if (v2Visit && !localDate) return bad(c, "Fuso da Região inválido para esta Visita", 409);
+  const facade = v2Visit
+    ? await c.env.DB.prepare(`SELECT COUNT(*) AS count FROM visit_photos
+        WHERE company_id=?1 AND visit_id=?2 AND photo_type='facade' AND upload_state IN ('WAITING','RECEIVED')`)
+      .bind(actor.company_id, visit.id).first<{ count: number }>()
+    : null;
+  const needsAdminReview = v2Visit && Number(facade?.count ?? 0) === 0;
+
+  const statements = [c.env.DB.prepare(`UPDATE visits SET status='INCOMPLETE',completed_at=datetime('now'),
+      local_date=COALESCE(?1,local_date),incomplete_reason=?2,end_latitude=?3,end_longitude=?4
+      WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND status='IN_PROGRESS'`)
+    .bind(localDate, reason, typeof body.latitude === "number" ? body.latitude : null,
+      typeof body.longitude === "number" ? body.longitude : null,
+      visit.id, actor.company_id, actor.id)];
+  if (needsAdminReview) {
+    statements.push(c.env.DB.prepare(`INSERT OR IGNORE INTO visit_review_flags
+        (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,'incomplete_without_facade','BOTH'
+        WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND status='INCOMPLETE')`)
+      .bind(crypto.randomUUID(), actor.company_id, visit.id));
+  }
+  const results = await c.env.DB.batch(statements);
+  if (Number(results[0]?.meta?.changes ?? 0) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+  return c.json({ ok: true, status: "INCOMPLETE", ...(localDate ? { localDate } : {}) });
+});
 
 app.get("/summary", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); const company = actor.company_id; const [today, pending, promoters, total, covered] = await Promise.all([c.env.DB.prepare("SELECT COUNT(*) AS n FROM visits WHERE company_id=?1 AND substr(started_at,1,10)=date('now','localtime')").bind(company).first<{ n: number }>(), c.env.DB.prepare("SELECT COUNT(*) AS n FROM visits WHERE company_id=?1 AND status='IN_PROGRESS'").bind(company).first<{ n: number }>(), c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro')").bind(company).first<{ n: number }>(), c.env.DB.prepare("SELECT COUNT(*) AS n FROM visits WHERE company_id=?1").bind(company).first<{ n: number }>(), c.env.DB.prepare("SELECT COUNT(DISTINCT pdv_id) AS n FROM visits WHERE company_id=?1 AND status='COMPLETED' AND substr(started_at,1,10)=date('now','localtime')").bind(company).first<{ n: number }>()]); return c.json({ visitsToday: Number(today?.n ?? 0), pendingReview: Number(pending?.n ?? 0), activePromoters: Number(promoters?.n ?? 0), coverage: Number(total?.n ?? 0) ? Math.round((Number(covered?.n ?? 0) / Number(total?.n ?? 1)) * 100) : 0 }); });
 

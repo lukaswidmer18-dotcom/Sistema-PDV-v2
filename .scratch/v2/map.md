@@ -52,7 +52,7 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 
 ## Próximos passos
 
-- Converter decisões de produto em especificação técnica e tarefas de implementação com `/to-spec` e `/to-tickets`.
+- Primeira especificação técnica: [Visita completa](specs/01-visita-completa.md). Detalhar os demais módulos e converter as especificações em tarefas de implementação com `/to-spec` e `/to-tickets`.
 - Concluir os itens humanos dos tickets 16, 18, 19 e 28 e rodar o protótipo de aparelhos reais do ticket 17. Esses itens já têm perguntas e critérios registrados nos próprios tickets.
 
 ## Out of scope
