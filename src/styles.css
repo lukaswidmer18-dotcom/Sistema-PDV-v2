@@ -410,6 +410,9 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
 .nav-item.active span { border-color: #c8d2ec; background: #fff; }
 .sidebar-footer { color: var(--pdv-ink-soft); }
 .sidebar-legal { color: var(--pdv-ink-soft); }
+.sidebar-system { color: var(--pdv-ink-soft); }
+.sidebar-account { color: var(--pdv-ink); }
+.sidebar-account span, .sidebar-account small { color: var(--pdv-ink-soft); }
 .main-content, .promoter-main { color: var(--pdv-ink); }
 .promoter-header, .mobile-header {
   border-color: var(--soft-line);
