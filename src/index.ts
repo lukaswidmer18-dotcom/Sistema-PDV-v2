@@ -1,7 +1,7 @@
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validateVisitCompletion } from "./visit-domain";
+import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validateVisitCompletion } from "./visit-domain";
 
 type Bindings = { DB: D1Database };
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -55,15 +55,260 @@ app.post("/change-password", async (c) => { const user = await requireUser(c); i
 app.get("/me", async (c) => { const user = await requireUser(c); return user ? c.json({ user: publicUser(user) }) : c.json({ error: "Não autenticado" }, 401); });
 app.post("/logout", async (c) => { const token = getCookie(c, sessionCookieName(c)); if (token) await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash=?1").bind(await hashToken(token)).run(); deleteCookie(c, sessionCookieName(c), { path: "/" }); return c.json({ ok: true }); });
 
-app.get("/users", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await c.env.DB.prepare("SELECT u.id,u.username,u.email,u.role,u.active,u.created_at,c.name AS company_name FROM users u JOIN companies c ON c.id=u.company_id WHERE u.company_id=?1 ORDER BY u.username").bind(actor.company_id).all(); return c.json({ users: rows.results }); });
-app.post("/users", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const body = await c.req.json<{ username?: unknown; email?: unknown; role?: unknown }>(); const username = normalizePersonName(body.username); const email = cleanText(body.email, 160).toLowerCase(); const role = body.role; if (!validPersonName(username) || !validRole(role)) return bad(c, "Informe nome e perfil válidos"); if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(c, "Informe um e-mail válido"); if (actor.role === "admin_terceiro" && (role === "admin" || role === "admin_terceiro" || role === "diretoria")) return bad(c, "Esse perfil não pode criar administradores globais", 403); const id = crypto.randomUUID(); const temporaryPassword = generateTemporaryPassword(); try { await c.env.DB.prepare("INSERT INTO users (id,company_id,username,username_key,email,role,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,?6,?7,1,datetime('now','+7 days'))").bind(id, actor.company_id, username, personNameKey(username), email || null, role, await hashPassword(temporaryPassword)).run(); } catch { return bad(c, "Não foi possível criar: nome já cadastrado", 409); } return c.json({ user: { id, companyId: actor.company_id, companyName: actor.company_name, username, email: email || null, role, mustChangePassword: true }, temporaryPassword, expiresInDays: 7 }, 201); });
-app.patch("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const body = await c.req.json<{ role?: unknown; active?: unknown }>(); const target = await c.env.DB.prepare("SELECT id FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).first<{ id: string }>(); if (!target) return c.json({ error: "Usuário não encontrado" }, 404); if (body.active === false && target.id === actor.id) return bad(c, "Você não pode desativar o próprio usuário"); if (body.role !== undefined && !validRole(body.role)) return bad(c, "Perfil inválido"); await c.env.DB.prepare("UPDATE users SET role=COALESCE(?1,role),active=COALESCE(?2,active) WHERE id=?3 AND company_id=?4").bind(body.role ?? null, body.active === undefined ? null : body.active ? 1 : 0, target.id, actor.company_id).run(); return c.json({ ok: true }); });
-app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); await c.env.DB.prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
-app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await c.env.DB.prepare("SELECT id,username,role FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
+app.get("/regions", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (roleIsAdmin(actor.role)) {
+    const rows = await c.env.DB.prepare("SELECT id,name,time_zone,active FROM regions WHERE company_id=?1 ORDER BY name")
+      .bind(actor.company_id).all();
+    return c.json({ regions: rows.results });
+  }
+  if (actor.role === "supervisor" || roleIsPromoter(actor.role)) {
+    const rows = await c.env.DB.prepare(`SELECT r.id,r.name,r.time_zone,r.active FROM users u
+      JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id
+      WHERE u.id=?1 AND u.company_id=?2 AND r.active=1`)
+      .bind(actor.id, actor.company_id).all();
+    return c.json({ regions: rows.results });
+  }
+  return c.json({ regions: [] });
+});
 
-app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await c.env.DB.prepare("SELECT * FROM pdvs WHERE company_id=?1 ORDER BY name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
-app.post("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await c.req.json<Record<string, unknown>>(); const name = cleanText(b.name); const clifor = cleanText(b.clifor, 60); if (!name || !clifor) return bad(c, "Nome e Código Clifor são obrigatórios"); try { const id = crypto.randomUUID(); await c.env.DB.prepare("INSERT INTO pdvs (id,company_id,name,clifor,address,neighborhood,city,state,channel,network,latitude,longitude) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)").bind(id, actor.company_id, name, clifor, cleanText(b.address), cleanText(b.neighborhood), cleanText(b.city), cleanText(b.state, 2), cleanText(b.channel), cleanText(b.network), typeof b.latitude === "number" ? b.latitude : null, typeof b.longitude === "number" ? b.longitude : null).run(); return c.json({ id }, 201); } catch { return bad(c, "Código Clifor já cadastrado", 409); } });
-app.patch("/pdvs/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await c.req.json<Record<string, unknown>>(); await c.env.DB.prepare("UPDATE pdvs SET name=COALESCE(?1,name),address=COALESCE(?2,address),city=COALESCE(?3,city),state=COALESCE(?4,state),active=COALESCE(?5,active) WHERE id=?6 AND company_id=?7").bind(b.name ? cleanText(b.name) : null, b.address === undefined ? null : cleanText(b.address), b.city === undefined ? null : cleanText(b.city), b.state === undefined ? null : cleanText(b.state, 2), b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
+app.post("/regions", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  let body: { name?: unknown; timeZone?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  const name = cleanText(body.name, 120);
+  const timeZone = cleanText(body.timeZone, 80);
+  if (!name) return bad(c, "Informe o nome da Região");
+  if (!isValidTimeZone(timeZone)) return bad(c, "Informe um fuso horário válido");
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare("INSERT INTO regions (id,company_id,name,time_zone) VALUES (?1,?2,?3,?4)")
+      .bind(id, actor.company_id, name, timeZone).run();
+  } catch {
+    return bad(c, "Já existe uma Região com esse nome", 409);
+  }
+  return c.json({ id }, 201);
+});
+
+app.patch("/regions/:id", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  let body: { name?: unknown; timeZone?: unknown; active?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  const region = await c.env.DB.prepare("SELECT id,name,time_zone,active FROM regions WHERE id=?1 AND company_id=?2")
+    .bind(c.req.param("id"), actor.company_id)
+    .first<{ id: string; name: string; time_zone: string; active: number }>();
+  if (!region) return c.json({ error: "Região não encontrada" }, 404);
+  if (body.active !== undefined && typeof body.active !== "boolean") return bad(c, "Estado ativo inválido");
+
+  const name = body.name === undefined ? region.name : cleanText(body.name, 120);
+  const timeZone = body.timeZone === undefined ? region.time_zone : cleanText(body.timeZone, 80);
+  if (!name) return bad(c, "Informe o nome da Região");
+  if (!isValidTimeZone(timeZone)) return bad(c, "Informe um fuso horário válido");
+  const active = body.active === undefined ? Boolean(region.active) : body.active;
+  if (!active && region.active) {
+    const attached = await c.env.DB.prepare(`SELECT
+      (SELECT COUNT(*) FROM users WHERE company_id=?1 AND region_id=?2 AND active=1) +
+      (SELECT COUNT(*) FROM pdvs WHERE company_id=?1 AND region_id=?2 AND active=1) AS count`)
+      .bind(actor.company_id, region.id).first<{ count: number }>();
+    if (Number(attached?.count ?? 0) > 0) return bad(c, "Transfira ou desative os usuários e PDVs antes de desativar a Região", 409);
+  }
+  try {
+    await c.env.DB.prepare("UPDATE regions SET name=?1,time_zone=?2,active=?3 WHERE id=?4 AND company_id=?5")
+      .bind(name, timeZone, active ? 1 : 0, region.id, actor.company_id).run();
+  } catch {
+    return bad(c, "Já existe uma Região com esse nome", 409);
+  }
+  return c.json({ ok: true });
+});
+
+app.get("/users", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await c.env.DB.prepare("SELECT u.id,u.username,u.email,u.role,u.region_id,r.name AS region_name,u.active,u.created_at,c.name AS company_name FROM users u JOIN companies c ON c.id=u.company_id LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id WHERE u.company_id=?1 ORDER BY u.username").bind(actor.company_id).all(); return c.json({ users: rows.results }); });
+app.post("/users", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  let body: { username?: unknown; email?: unknown; role?: unknown; regionId?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  const username = normalizePersonName(body.username);
+  const email = cleanText(body.email, 160).toLowerCase();
+  const role = body.role;
+  if (!validPersonName(username) || !validRole(role)) return bad(c, "Informe nome e perfil válidos");
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(c, "Informe um e-mail válido");
+  if (actor.role === "admin_terceiro" && (role === "admin" || role === "admin_terceiro" || role === "diretoria")) {
+    return bad(c, "Esse perfil não pode criar administradores globais", 403);
+  }
+  const needsRegion = role === "supervisor" || roleIsPromoter(role);
+  const regionId = typeof body.regionId === "string" ? cleanText(body.regionId, 80) : "";
+  if (needsRegion && !regionId) return bad(c, "Selecione a Região do usuário");
+  if (!needsRegion && body.regionId !== undefined && body.regionId !== null) return bad(c, "Esse perfil não pertence a uma Região");
+  if (regionId) {
+    const region = await c.env.DB.prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
+      .bind(regionId, actor.company_id).first();
+    if (!region) return bad(c, "Região não encontrada ou inativa", 404);
+  }
+
+  const id = crypto.randomUUID();
+  const temporaryPassword = generateTemporaryPassword();
+  try {
+    await c.env.DB.prepare(`INSERT INTO users
+      (id,company_id,username,username_key,email,role,region_id,password_hash,must_change_password,temporary_password_expires_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,1,datetime('now','+7 days'))`)
+      .bind(id, actor.company_id, username, personNameKey(username), email || null, role,
+        regionId || null, await hashPassword(temporaryPassword)).run();
+  } catch {
+    return bad(c, "Não foi possível criar: nome já cadastrado", 409);
+  }
+  return c.json({ user: { id, companyId: actor.company_id, companyName: actor.company_name, username, email: email || null, role, mustChangePassword: true }, temporaryPassword, expiresInDays: 7 }, 201);
+});
+app.patch("/users/:id", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  let body: { role?: unknown; active?: unknown; regionId?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  const target = await c.env.DB.prepare("SELECT id,role,region_id,active FROM users WHERE id=?1 AND company_id=?2")
+    .bind(c.req.param("id"), actor.company_id)
+    .first<{ id: string; role: Role; region_id: string | null; active: number }>();
+  if (!target) return c.json({ error: "Usuário não encontrado" }, 404);
+  if (body.active !== undefined && typeof body.active !== "boolean") return bad(c, "Estado ativo inválido");
+  if (body.active === false && target.id === actor.id) return bad(c, "Você não pode desativar o próprio usuário");
+  if (body.role !== undefined && !validRole(body.role)) return bad(c, "Perfil inválido");
+
+  const role = body.role === undefined ? target.role : body.role;
+  if (actor.role === "admin_terceiro" && (role === "admin" || role === "admin_terceiro" || role === "diretoria")) {
+    return bad(c, "Esse perfil não pode atribuir esse perfil global", 403);
+  }
+  const canBelongToRegion = role === "supervisor" || roleIsPromoter(role);
+  const hasRegionUpdate = Object.prototype.hasOwnProperty.call(body, "regionId");
+  if (hasRegionUpdate && body.regionId !== null && typeof body.regionId !== "string") return bad(c, "Região inválida");
+  const requestedRegionId = hasRegionUpdate
+    ? (typeof body.regionId === "string" ? cleanText(body.regionId, 80) || null : null)
+    : target.region_id;
+  if (hasRegionUpdate && body.regionId !== null && !requestedRegionId) return bad(c, "Região inválida");
+  if (hasRegionUpdate && requestedRegionId && !canBelongToRegion) return bad(c, "Esse perfil não pode pertencer a uma Região");
+  if (canBelongToRegion && !requestedRegionId) return bad(c, "Selecione a Região do usuário");
+  if (target.region_id && requestedRegionId !== target.region_id) {
+    return bad(c, "Transferência de Região exige revisar as Rotas antes de alterar o vínculo", 409);
+  }
+
+  if (requestedRegionId && canBelongToRegion) {
+    const region = await c.env.DB.prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
+      .bind(requestedRegionId, actor.company_id).first();
+    if (!region) return bad(c, "Região não encontrada ou inativa", 404);
+  }
+  const roleChanged = role !== target.role;
+  const deactivating = body.active === false && target.active === 1;
+  if (roleChanged || hasRegionUpdate || deactivating) {
+    const activeJourney = await c.env.DB.prepare("SELECT id FROM journeys WHERE promoter_id=?1 AND company_id=?2 AND ended_at IS NULL LIMIT 1")
+      .bind(target.id, actor.company_id).first();
+    if (activeJourney) return bad(c, "Encerre a Jornada antes de alterar ou desativar o usuário", 409);
+  }
+
+  const regionId = canBelongToRegion ? requestedRegionId : null;
+  const active = body.active === undefined ? target.active : body.active ? 1 : 0;
+  await c.env.DB.prepare("UPDATE users SET role=?1,active=?2,region_id=?3 WHERE id=?4 AND company_id=?5")
+    .bind(role, active, regionId, target.id, actor.company_id).run();
+  return c.json({ ok: true });
+});
+app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); await c.env.DB.prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
+app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await c.env.DB.prepare("SELECT id,username,role,region_id FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
+
+app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await c.env.DB.prepare("SELECT p.*,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
+app.post("/pdvs", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  let body: Record<string, unknown>;
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  const name = cleanText(body.name);
+  const clifor = cleanText(body.clifor, 60);
+  const regionId = typeof body.regionId === "string" ? cleanText(body.regionId, 80) : "";
+  if (!name || !clifor || !regionId) return bad(c, "Nome, Código Clifor e Região são obrigatórios");
+  const region = await c.env.DB.prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
+    .bind(regionId, actor.company_id).first();
+  if (!region) return bad(c, "Região não encontrada ou inativa", 404);
+  try {
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(`INSERT INTO pdvs
+      (id,company_id,name,clifor,address,neighborhood,city,state,channel,network,latitude,longitude,region_id)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`)
+      .bind(id, actor.company_id, name, clifor, cleanText(body.address), cleanText(body.neighborhood),
+        cleanText(body.city), cleanText(body.state, 2), cleanText(body.channel), cleanText(body.network),
+        typeof body.latitude === "number" ? body.latitude : null,
+        typeof body.longitude === "number" ? body.longitude : null, regionId).run();
+    return c.json({ id }, 201);
+  } catch {
+    return bad(c, "Código Clifor já cadastrado", 409);
+  }
+});
+app.patch("/pdvs/:id", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  let body: Record<string, unknown>;
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  if (body.active !== undefined && typeof body.active !== "boolean") return bad(c, "Estado ativo inválido");
+  const pdv = await c.env.DB.prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2")
+    .bind(c.req.param("id"), actor.company_id).first<{ id: string }>();
+  if (!pdv) return c.json({ error: "PDV não encontrado" }, 404);
+
+  let regionId: string | null = null;
+  const hasRegionUpdate = Object.prototype.hasOwnProperty.call(body, "regionId");
+  if (hasRegionUpdate) {
+    if (typeof body.regionId !== "string") return bad(c, "PDV precisa pertencer a uma Região");
+    regionId = cleanText(body.regionId, 80);
+    if (!regionId) return bad(c, "PDV precisa pertencer a uma Região");
+    const current = await c.env.DB.prepare("SELECT region_id FROM pdvs WHERE id=?1 AND company_id=?2")
+      .bind(pdv.id, actor.company_id).first<{ region_id: string | null }>();
+    if (current?.region_id && current.region_id !== regionId) {
+      return bad(c, "Transferência de Região exige revisar as Rotas antes de alterar o vínculo", 409);
+    }
+    if (regionId) {
+      const region = await c.env.DB.prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
+        .bind(regionId, actor.company_id).first();
+      if (!region) return bad(c, "Região não encontrada ou inativa", 404);
+    }
+  }
+  await c.env.DB.prepare(`UPDATE pdvs SET
+    name=COALESCE(?1,name),address=COALESCE(?2,address),city=COALESCE(?3,city),state=COALESCE(?4,state),
+    active=COALESCE(?5,active),region_id=CASE WHEN ?6=1 THEN ?7 ELSE region_id END
+    WHERE id=?8 AND company_id=?9`)
+    .bind(body.name ? cleanText(body.name) : null,
+      body.address === undefined ? null : cleanText(body.address),
+      body.city === undefined ? null : cleanText(body.city),
+      body.state === undefined ? null : cleanText(body.state, 2),
+      body.active === undefined ? null : body.active ? 1 : 0,
+      hasRegionUpdate ? 1 : 0, regionId, pdv.id, actor.company_id).run();
+  return c.json({ ok: true });
+});
 app.delete("/pdvs/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); await c.env.DB.prepare("UPDATE pdvs SET active=0 WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
 
 app.get("/products", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await c.env.DB.prepare("SELECT * FROM products WHERE company_id=?1 ORDER BY name").bind(actor.company_id).all(); return c.json({ products: rows.results }); });
@@ -71,7 +316,47 @@ app.post("/products", async (c) => { const actor = await requireUser(c); if (!ac
 app.patch("/products/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await c.req.json<Record<string, unknown>>(); await c.env.DB.prepare("UPDATE products SET name=COALESCE(?1,name),brand=COALESCE(?2,brand),active=COALESCE(?3,active) WHERE id=?4 AND company_id=?5").bind(b.name ? cleanText(b.name) : null, b.brand === undefined ? null : cleanText(b.brand), b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
 
 app.get("/routes", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); const own = roleIsPromoter(actor.role); if (!own && !roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const date = cleanText(c.req.query("date"), 10); const sql = `SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id WHERE r.company_id=?1 ${own ? "AND r.promoter_id=?2 AND (?3='' OR r.route_date=?3)" : "AND (?2='' OR r.route_date=?2)"} ORDER BY r.route_date,u.username,rs.order_index`; const rows = own ? await c.env.DB.prepare(sql).bind(actor.company_id, actor.id, date).all() : await c.env.DB.prepare(sql).bind(actor.company_id, date).all(); return c.json({ routes: rows.results }); });
-app.post("/routes", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await c.req.json<{ promoterId?: unknown; routeDate?: unknown; pdvIds?: unknown }>(); const promoterId = cleanText(b.promoterId); const routeDate = cleanText(b.routeDate, 10); const pdvIds = Array.isArray(b.pdvIds) ? b.pdvIds.filter((id): id is string => typeof id === "string") : []; if (!promoterId || !/^\d{4}-\d{2}-\d{2}$/.test(routeDate) || !pdvIds.length) return bad(c, "Promotor, data e pelo menos um PDV são obrigatórios"); const promoter = await c.env.DB.prepare("SELECT id FROM users WHERE id=?1 AND company_id=?2 AND active=1 AND role IN ('promotor','promotor_terceiro')").bind(promoterId, actor.company_id).first(); const pdvs = await c.env.DB.prepare(`SELECT id FROM pdvs WHERE company_id=?1 AND active=1 AND id IN (${pdvIds.map(() => "?").join(",")})`).bind(actor.company_id, ...pdvIds).all(); if (!promoter || pdvs.results.length !== new Set(pdvIds).size) return bad(c, "Promotor ou PDV inválido"); const id = crypto.randomUUID(); try { await c.env.DB.batch([c.env.DB.prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)").bind(id, actor.company_id, promoterId, routeDate, actor.id), ...pdvIds.map((pdvId, index) => c.env.DB.prepare("INSERT INTO route_stops (id,route_id,pdv_id,order_index) VALUES (?1,?2,?3,?4)").bind(crypto.randomUUID(), id, pdvId, index + 1))]); } catch { return bad(c, "Já existe uma rota para esse promotor e data", 409); } return c.json({ id }, 201); });
+app.post("/routes", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  let body: { promoterId?: unknown; routeDate?: unknown; pdvIds?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return bad(c, "Corpo da requisição inválido");
+  }
+  const promoterId = cleanText(body.promoterId);
+  const routeDate = cleanText(body.routeDate, 10);
+  const pdvIds = Array.isArray(body.pdvIds) ? body.pdvIds.filter((id): id is string => typeof id === "string") : [];
+  if (!promoterId || !isRealCalendarDate(routeDate) || !pdvIds.length) {
+    return bad(c, "Promotor, data e pelo menos um PDV são obrigatórios");
+  }
+  if (new Set(pdvIds).size !== pdvIds.length) return bad(c, "A Rota não pode repetir PDVs");
+  const promoter = await c.env.DB.prepare(`SELECT id,region_id FROM users
+    WHERE id=?1 AND company_id=?2 AND active=1 AND role IN ('promotor','promotor_terceiro')`)
+    .bind(promoterId, actor.company_id).first<{ id: string; region_id: string | null }>();
+  const pdvs = await c.env.DB.prepare(`SELECT id,region_id FROM pdvs
+    WHERE company_id=?1 AND active=1 AND id IN (${pdvIds.map(() => "?").join(",")})`)
+    .bind(actor.company_id, ...pdvIds).all<{ id: string; region_id: string | null }>();
+  if (!promoter || pdvs.results.length !== new Set(pdvIds).size) return bad(c, "Promotor ou PDV inválido");
+  if (pdvs.results.some((pdv) => pdv.region_id !== promoter.region_id)) {
+    return bad(c, "Todos os PDVs da Rota devem pertencer à Região do Promotor");
+  }
+
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)")
+        .bind(id, actor.company_id, promoterId, routeDate, actor.id),
+      ...pdvIds.map((pdvId, index) => c.env.DB.prepare("INSERT INTO route_stops (id,route_id,pdv_id,order_index) VALUES (?1,?2,?3,?4)")
+        .bind(crypto.randomUUID(), id, pdvId, index + 1)),
+    ]);
+  } catch {
+    return bad(c, "Já existe uma rota para esse promotor e data", 409);
+  }
+  return c.json({ id }, 201);
+});
 
 app.get("/visits", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); const own = roleIsPromoter(actor.role); const sql = `SELECT v.*,u.username AS promoter_name,p.name AS pdv_name,p.clifor FROM visits v JOIN users u ON u.id=v.promoter_id JOIN pdvs p ON p.id=v.pdv_id WHERE v.company_id=?1 ${own ? "AND v.promoter_id=?2" : ""} ORDER BY v.started_at DESC LIMIT 200`; const rows = own ? await c.env.DB.prepare(sql).bind(actor.company_id, actor.id).all() : await c.env.DB.prepare(sql).bind(actor.company_id).all(); return c.json({ visits: rows.results }); });
 app.post("/visits", async (c) => {

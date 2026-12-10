@@ -9,8 +9,9 @@ import { RoutesScreenDetailed } from "./routes-screen";
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type User = { id: string; companyId: string; companyName: string; username: string; email?: string | null; role: Role; mustChangePassword: boolean };
 type Summary = { visitsToday: number; pendingReview: number; activePromoters: number; coverage: number };
-type Screen = "Resumo" | "Visitas" | "Rotas" | "Usuários" | "PDVs" | "Produtos" | "Revisão" | "Desempenho" | "Conteúdo" | "Degustação" | "Auditoria";
-type Pdv = { id: string; name: string; clifor: string; address: string; city: string; state: string; active: number };
+type Screen = "Resumo" | "Visitas" | "Rotas" | "Usuários" | "PDVs" | "Produtos" | "Regiões" | "Revisão" | "Desempenho" | "Conteúdo" | "Degustação" | "Auditoria";
+type Region = { id: string; name: string; time_zone: string; active: number };
+type Pdv = { id: string; name: string; clifor: string; address: string; city: string; state: string; active: number; region_id?: string | null; region_name?: string | null };
 type Product = { id: string; name: string; brand: string; sku: string; suggested_price: number | null; active: number };
 type RouteRow = { id: string; route_date: string; promoter_id: string; promoter_name: string; pdv_id: string; pdv_name: string; clifor: string; order_index: number };
 type Visit = { id: string; status: string; started_at: string; completed_at: string | null; promoter_name: string; pdv_name: string; clifor: string; boxes_generated: number | null; sequence_justification: string | null };
@@ -24,6 +25,7 @@ const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; group: stri
   { label: "Revisão", icon: AlertTriangle, group: "Operação de campo" },
   { label: "PDVs", icon: Store, group: "Cadastros" },
   { label: "Produtos", icon: Package, group: "Cadastros" },
+  { label: "Regiões", icon: MapPin, group: "Cadastros" },
   { label: "Usuários", icon: Users, group: "Cadastros" },
   { label: "Desempenho", icon: BarChart3, group: "Indicadores" },
   { label: "Conteúdo", icon: FileText, group: "Configuração" },
@@ -66,16 +68,164 @@ function SummaryScreen({ user, open }: { user: User; open: (screen: Screen) => v
   return <><section className="page-heading"><div className="page-heading-copy"><span className="page-heading-icon"><LayoutDashboard size={22} /></span><div><p className="eyebrow">Painel de operação</p><h1>Bom dia, {user.username}.</h1><p className="lede">Acompanhe a execução nas lojas e resolva o que pede atenção.</p></div></div><button className="primary-button" type="button" onClick={() => open("Rotas")}><Plus size={18} /> Nova rota</button></section><ErrorNotice error={error} /><section className="metrics" aria-label="Resumo do dia">{metrics.map(([label, value, note, target, Icon]) => <button className="metric-card metric-card-button" key={label} type="button" onClick={() => open(target)}><span className="metric-icon"><Icon size={20} /></span><span className="metric-label">{label}</span><strong>{value}</strong><small>{note}</small></button>)}</section><section className="content-grid"><article className="panel panel-wide"><PanelHeading eyebrow="Acompanhe" title="Operação hoje" action={<button className="ghost-button" type="button" onClick={() => open("Visitas")}>Ver visitas</button>} /><EmptyState title={summary?.visitsToday ? "Visitas registradas" : "Primeiro dia pela frente"} description={summary?.visitsToday ? "Abra Visitas para acompanhar cada execução." : "Cadastre PDVs, crie usuários e monte uma rota para começar."} /></article><aside className="panel"><p className="eyebrow">Ações rápidas</p><h2>Próximos passos</h2><div className="action-list"><button type="button" onClick={() => open("PDVs")}><span>01</span>Cadastrar PDV</button><button type="button" onClick={() => open("Usuários")}><span>02</span>Criar usuário</button><button type="button" onClick={() => open("Rotas")}><span>03</span>Montar uma rota</button></div></aside></section><section className="dashboard-lower-grid"><article className="panel institutional-card"><PanelHeading eyebrow="Empresa" title="Resumo institucional" icon={ShieldCheck} /><div className="institutional-content"><strong>{user.companyName}</strong><span>Conta protegida por sessão segura</span><span>Perfil ativo: {roleLabels[user.role]}</span><span>Operação pronta para receber dados reais</span></div></article><article className="panel degustation-card"><PanelHeading eyebrow="Semana" title="Degustações" action={<button className="ghost-button" type="button" onClick={() => open("Degustação")}>Abrir tela</button>} icon={Sparkles} /><EmptyState title="Nenhuma solicitação nesta semana" description="Pedidos públicos de degustação aparecerão aqui após o primeiro envio." /></article></section></>;
 }
 
-function UsersScreen({ user }: { user: User }) {
-  const [rows, setRows] = useState<Array<Record<string, unknown>>>([]); const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [role, setRole] = useState<Role>("promotor"); const [credential, setCredential] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  async function load() { const data = await requestJson<{ users: Array<Record<string, unknown>> }>("/api/users"); setRows(data.users); }
-  useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar usuários")); }, []);
-  async function create(event: FormEvent) { event.preventDefault(); setBusy(true); setError(""); try { const data = await requestJson<{ temporaryPassword: string }>("/api/users", { method: "POST", body: JSON.stringify({ username: name, email, role }) }); setCredential(data.temporaryPassword); setName(""); setEmail(""); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar usuário"); } finally { setBusy(false); } }
-  async function toggle(id: string, active: boolean) { try { await requestJson(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify({ active: !active }) }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar usuário"); } }
-  return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="Usuários" /><p className="lede compact">Admin cria o acesso. A senha provisória aparece uma vez e exige troca no primeiro login.</p><form className="inline-form" onSubmit={create}><label>Nome da pessoa<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome completo" required /></label><label>E-mail<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="opcional" /></label><label>Perfil<select value={role} onChange={(e) => setRole(e.target.value as Role)}>{Object.entries(roleLabels).filter(([key]) => key !== "diretoria" || user.role === "admin").map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><button className="primary-button" disabled={busy}><Plus size={17} /> Criar</button></form><ErrorNotice error={error} />{credential ? <div className="credential-box compact-credential"><strong>Senha provisória — copie agora</strong><code>{credential}</code><button className="ghost-button" type="button" onClick={() => navigator.clipboard?.writeText(credential)}>Copiar</button></div> : null}<div className="table-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th>Ação</th></tr></thead><tbody>{rows.map((row) => <tr key={String(row.id)}><td>{String(row.username)}</td><td>{String(row.email ?? "Não cadastrado")}</td><td><span className="status-chip">{roleLabels[row.role as Role] ?? String(row.role)}</span></td><td>{Number(row.active) ? "Ativo" : "Inativo"}</td><td><button className="link-button" type="button" disabled={row.id === user.id} onClick={() => toggle(String(row.id), Boolean(Number(row.active)))}>{Number(row.active) ? "Desativar" : "Ativar"}</button></td></tr>)}</tbody></table>{!rows.length ? <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." /> : null}</div></section>;
+function RegionsScreen() {
+  const [rows, setRows] = useState<Region[]>([]);
+  const [name, setName] = useState("");
+  const [timeZone, setTimeZone] = useState("America/Sao_Paulo");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function load() { setRows((await requestJson<{ regions: Region[] }>("/api/regions")).regions); }
+  useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar Regiões")); }, []);
+  async function create(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      await requestJson("/api/regions", { method: "POST", body: JSON.stringify({ name, timeZone }) });
+      setName(""); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar Região"); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="Regiões" />
+    <p className="lede compact">Cada Promotor, Supervisor e PDV pertence a uma Região. O fuso define o dia local da operação.</p>
+    <form className="inline-form" onSubmit={create}>
+      <label>Nome da Região<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex.: São Paulo capital" required /></label>
+      <label>Fuso horário<select value={timeZone} onChange={(event) => setTimeZone(event.target.value)} required>
+        <option value="America/Sao_Paulo">Brasília — America/Sao_Paulo</option>
+        <option value="America/Manaus">Manaus — America/Manaus</option>
+        <option value="America/Belem">Belém — America/Belem</option>
+        <option value="America/Fortaleza">Fortaleza — America/Fortaleza</option>
+        <option value="America/Recife">Recife — America/Recife</option>
+        <option value="America/Rio_Branco">Rio Branco — America/Rio_Branco</option>
+        <option value="America/Noronha">Fernando de Noronha — America/Noronha</option>
+      </select></label>
+      <button className="primary-button" disabled={busy || !name.trim()}><Plus size={17} />{busy ? "Salvando..." : "Adicionar Região"}</button>
+    </form>
+    <ErrorNotice error={error} />
+    <div className="table-wrap"><table><thead><tr><th>Região</th><th>Fuso horário</th><th>Status</th></tr></thead>
+      <tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.time_zone}</td><td>{row.active ? "Ativa" : "Inativa"}</td></tr>)}</tbody>
+    </table>{!rows.length ? <EmptyState title="Nenhuma Região" description="Cadastre uma Região antes de vincular Promotores, Supervisores e PDVs." /> : null}</div>
+  </section>;
 }
 
-function PdvsScreen() { const [rows, setRows] = useState<Pdv[]>([]); const [form, setForm] = useState({ name: "", clifor: "", address: "", city: "", state: "" }); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); async function load() { setRows((await requestJson<{ pdvs: Pdv[] }>("/api/pdvs")).pdvs); } useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar PDVs")); }, []); async function create(event: FormEvent) { event.preventDefault(); setBusy(true); try { await requestJson("/api/pdvs", { method: "POST", body: JSON.stringify(form) }); setForm({ name: "", clifor: "", address: "", city: "", state: "" }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar PDV"); } finally { setBusy(false); } } async function deactivate(id: string) { try { await requestJson(`/api/pdvs/${id}`, { method: "DELETE" }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao desativar PDV"); } } return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="PDVs" /><form className="record-form" onSubmit={create}><label>Nome<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label><label>Código Clifor<input value={form.clifor} onChange={(e) => setForm({ ...form, clifor: e.target.value })} required /></label><label>Endereço<input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></label><label>Cidade<input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></label><label>UF<input maxLength={2} value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value.toUpperCase() })} /></label><button className="primary-button" disabled={busy}><Plus size={17} /> Adicionar PDV</button></form><ErrorNotice error={error} /><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Clifor</th><th>Endereço</th><th>Status</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.clifor}</td><td>{row.address || [row.city, row.state].filter(Boolean).join(" / ") || "—"}</td><td>{row.active ? "Ativo" : "Inativo"}</td><td>{row.active ? <button className="link-button" type="button" onClick={() => deactivate(row.id)}>Desativar</button> : null}</td></tr>)}</tbody></table>{!rows.length ? <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." /> : null}</div></section>; }
+function UsersScreen({ user }: { user: User }) {
+  type UserRow = { id: string; username: string; email: string | null; role: Role; region_id: string | null; region_name: string | null; active: number };
+  const [rows, setRows] = useState<UserRow[]>([]);
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>("promotor");
+  const [regionId, setRegionId] = useState("");
+  const [credential, setCredential] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    const [userData, regionData] = await Promise.all([
+      requestJson<{ users: UserRow[] }>("/api/users"),
+      requestJson<{ regions: Region[] }>("/api/regions"),
+    ]);
+    setRows(userData.users); setRegions(regionData.regions);
+    const activeRegion = regionData.regions.find((region) => region.active);
+    if (!regionId && activeRegion) setRegionId(activeRegion.id);
+  }
+  useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar usuários")); }, []);
+  const needsRegion = role === "supervisor" || roleIsPromoter(role);
+  async function create(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      const data = await requestJson<{ temporaryPassword: string }>("/api/users", {
+        method: "POST", body: JSON.stringify({ username: name, email, role, regionId: needsRegion ? regionId : undefined }),
+      });
+      setCredential(data.temporaryPassword); setName(""); setEmail(""); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar usuário"); }
+    finally { setBusy(false); }
+  }
+  async function update(id: string, changes: { active?: boolean; regionId?: string | null }) {
+    setError("");
+    try { await requestJson(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(changes) }); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar usuário"); }
+  }
+  return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="Usuários" />
+    <p className="lede compact">Admin cria o acesso. A senha provisória aparece uma vez e exige troca no primeiro login.</p>
+    <form className="inline-form" onSubmit={create}>
+      <label>Nome da pessoa<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nome completo" required /></label>
+      <label>E-mail<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" placeholder="opcional" /></label>
+      <label>Perfil<select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+        {Object.entries(roleLabels).filter(([key]) => key !== "diretoria" || user.role === "admin").map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
+      {needsRegion ? <label>Região<select value={regionId} onChange={(event) => setRegionId(event.target.value)} required>
+        <option value="">Selecione</option>{regions.filter((region) => region.active).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+      </select></label> : null}
+      <button className="primary-button" disabled={busy || (needsRegion && !regionId)}><Plus size={17} />Criar</button>
+    </form>
+    <ErrorNotice error={error} />
+    {credential ? <div className="credential-box compact-credential"><strong>Senha provisória — copie agora</strong><code>{credential}</code><button className="ghost-button" type="button" onClick={() => navigator.clipboard?.writeText(credential)}>Copiar</button></div> : null}
+    <div className="table-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Região</th><th>Status</th><th>Ação</th></tr></thead>
+      <tbody>{rows.map((row) => <tr key={row.id}><td>{row.username}</td><td>{row.email ?? "Não cadastrado"}</td><td><span className="status-chip">{roleLabels[row.role]}</span></td>
+        <td>{row.role === "supervisor" || roleIsPromoter(row.role) ? row.region_id
+          ? <span title="Transferência exige revisão das Rotas">{row.region_name ?? "Região vinculada"}</span>
+          : <select value="" aria-label={`Região de ${row.username}`} onChange={(event) => update(row.id, { regionId: event.target.value || null })}>
+            <option value="">Selecione uma Região</option>{regions.filter((region) => region.active).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+          </select> : "—"}</td>
+        <td>{row.active ? "Ativo" : "Inativo"}</td><td><button className="link-button" type="button" disabled={row.id === user.id} onClick={() => update(row.id, { active: !row.active })}>{row.active ? "Desativar" : "Ativar"}</button></td></tr>)}</tbody>
+    </table>{!rows.length ? <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." /> : null}</div>
+  </section>;
+}
+
+function PdvsScreen() {
+  const [rows, setRows] = useState<Pdv[]>([]);
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [form, setForm] = useState({ name: "", clifor: "", address: "", city: "", state: "", regionId: "" });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    const [pdvData, regionData] = await Promise.all([
+      requestJson<{ pdvs: Pdv[] }>("/api/pdvs"), requestJson<{ regions: Region[] }>("/api/regions"),
+    ]);
+    setRows(pdvData.pdvs); setRegions(regionData.regions);
+    const activeRegion = regionData.regions.find((region) => region.active);
+    if (!form.regionId && activeRegion) setForm((current) => ({ ...current, regionId: activeRegion.id }));
+  }
+  useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar PDVs")); }, []);
+  async function create(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      await requestJson("/api/pdvs", { method: "POST", body: JSON.stringify(form) });
+      setForm((current) => ({ ...current, name: "", clifor: "", address: "", city: "", state: "" })); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar PDV"); }
+    finally { setBusy(false); }
+  }
+  async function updateRegion(id: string, regionId: string) {
+    setError("");
+    try { await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify({ regionId }) }); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar a Região do PDV"); }
+  }
+  async function deactivate(id: string) {
+    try { await requestJson(`/api/pdvs/${id}`, { method: "DELETE" }); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Erro ao desativar PDV"); }
+  }
+  return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="PDVs" />
+    <form className="record-form" onSubmit={create}>
+      <label>Nome<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label>
+      <label>Código Clifor<input value={form.clifor} onChange={(event) => setForm({ ...form, clifor: event.target.value })} required /></label>
+      <label>Região<select value={form.regionId} onChange={(event) => setForm({ ...form, regionId: event.target.value })} required>
+        <option value="">Selecione</option>{regions.filter((region) => region.active).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+      </select></label>
+      <label>Endereço<input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} /></label>
+      <label>Cidade<input value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} /></label>
+      <label>UF<input maxLength={2} value={form.state} onChange={(event) => setForm({ ...form, state: event.target.value.toUpperCase() })} /></label>
+      <button className="primary-button" disabled={busy || !form.regionId}><Plus size={17} />Adicionar PDV</button>
+    </form>
+    <ErrorNotice error={error} />
+    <div className="table-wrap"><table><thead><tr><th>PDV</th><th>Clifor</th><th>Endereço</th><th>Região</th><th>Status</th><th /></tr></thead>
+      <tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.clifor}</td><td>{row.address || [row.city, row.state].filter(Boolean).join(" / ") || "—"}</td>
+        <td>{row.region_id
+          ? <span title="Transferência exige revisão das Rotas">{row.region_name ?? "Região vinculada"}</span>
+          : <select value="" aria-label={`Região de ${row.name}`} onChange={(event) => updateRegion(row.id, event.target.value)}>
+            <option value="">Selecione uma Região</option>{regions.filter((region) => region.active).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
+          </select>}</td>
+        <td>{row.active ? "Ativo" : "Inativo"}</td><td>{row.active ? <button className="link-button" type="button" onClick={() => deactivate(row.id)}>Desativar</button> : null}</td></tr>)}</tbody>
+    </table>{!rows.length ? <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." /> : null}</div>
+  </section>;
+}
 
 function ProductsScreen() { const [rows, setRows] = useState<Product[]>([]); const [form, setForm] = useState({ name: "", brand: "", sku: "" }); const [error, setError] = useState(""); async function load() { setRows((await requestJson<{ products: Product[] }>("/api/products")).products); } useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar produtos")); }, []); async function create(event: FormEvent) { event.preventDefault(); try { await requestJson("/api/products", { method: "POST", body: JSON.stringify(form) }); setForm({ name: "", brand: "", sku: "" }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar produto"); } } return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="Produtos" /><form className="inline-form" onSubmit={create}><label>Nome<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label><label>Marca<input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></label><label>SKU<input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></label><button className="primary-button"><Plus size={17} /> Adicionar</button></form><ErrorNotice error={error} /><div className="table-wrap"><table><thead><tr><th>Produto</th><th>Marca</th><th>SKU</th><th>Status</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.brand || "—"}</td><td>{row.sku || "—"}</td><td>{row.active ? "Ativo" : "Inativo"}</td></tr>)}</tbody></table>{!rows.length ? <EmptyState title="Nenhum produto" description="Cadastre produtos para usar nas visitas." /> : null}</div></section>; }
 
@@ -85,7 +235,7 @@ function VisitsScreen() { const [rows, setRows] = useState<Visit[]>([]); const [
 
 function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) { const [tab, setTab] = useState<"Rota" | "Jornada" | "Histórico" | "Perfil">("Rota"); const [routes, setRoutes] = useState<RouteRow[]>([]); const [visits, setVisits] = useState<Visit[]>([]); const [error, setError] = useState(""); const [active, setActive] = useState<Visit | null>(null); const [pendingPdv, setPendingPdv] = useState<string | null>(null); const [justification, setJustification] = useState(""); const [boxes, setBoxes] = useState("0"); const [noProducts, setNoProducts] = useState(false); const [online, setOnline] = useState(navigator.onLine); const date = today(); async function load() { const [routeData, visitData] = await Promise.all([requestJson<{ routes: RouteRow[] }>(`/api/routes?date=${date}`), requestJson<{ visits: Visit[] }>("/api/visits")]); setRoutes(routeData.routes); setVisits(visitData.visits); setActive(visitData.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null); } useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar sua rota")); const onlineHandler = () => setOnline(true); const offlineHandler = () => setOnline(false); window.addEventListener("online", onlineHandler); window.addEventListener("offline", offlineHandler); return () => { window.removeEventListener("online", onlineHandler); window.removeEventListener("offline", offlineHandler); }; }, []); async function start(pdvId: string, reason = "") { setError(""); try { await requestJson("/api/visits", { method: "POST", body: JSON.stringify({ pdvId, justification: reason }) }); setPendingPdv(null); setJustification(""); await load(); setTab("Jornada"); } catch (e) { const message = e instanceof Error ? e.message : "Não foi possível iniciar"; if (message.includes("justificativa")) { setPendingPdv(pdvId); } else setError(message); } } async function finish(event: FormEvent) { event.preventDefault(); if (!active) return; try { await requestJson(`/api/visits/${active.id}/finish`, { method: "PATCH", body: JSON.stringify({ boxesGenerated: Number(boxes), noProductsFound: noProducts }) }); await load(); setTab("Rota"); } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível finalizar"); } } const doneIds = new Set(visits.filter((v) => v.status === "COMPLETED").map((v) => v.pdv_name)); return <div className="promoter-shell"><header className="promoter-header"><a className="brand" href="#rota"><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><div className="user-menu"><span className={`status-dot ${online ? "online" : "offline"}`} />{online ? "Online" : "Offline"}<button className="logout-button" onClick={onLogout}><LogOut size={16} /> Sair</button></div></header><main className="promoter-main"><p className="eyebrow">{user.companyName}</p><h1>{tab === "Rota" ? `Olá, ${user.username}.` : tab}</h1><p className="lede">{tab === "Rota" ? "Veja seus PDVs e inicie a próxima visita." : tab === "Jornada" ? "A visita em andamento fica concentrada aqui." : tab === "Histórico" ? "Suas visitas concluídas aparecem nesta lista." : "Seu acesso e estado da conexão."}</p><ErrorNotice error={error} />{tab === "Rota" ? <section className="promoter-list">{routes.length ? routes.map((row) => { const done = doneIds.has(row.pdv_name); return <article className="route-card" key={row.pdv_id}><span className="order-badge">{row.order_index}</span><div className="route-card-body"><p className="eyebrow">PDV {row.clifor}</p><h3>{row.pdv_name}</h3><p>{row.pdv_name}</p>{done ? <span className="status-chip status-completed">Concluída</span> : <button className="primary-button" type="button" disabled={Boolean(active)} onClick={() => start(row.pdv_id)}>Iniciar visita</button>}</div></article>; }) : <EmptyState title="Sem rota hoje" description="Seu administrador ainda não montou uma rota para hoje." />}</section> : null}{tab === "Jornada" ? <section className="panel visit-panel">{active ? <><PanelHeading eyebrow="Visita em andamento" title={active.pdv_name} /><p>Início: {formatDate(active.started_at)}</p><form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" value={boxes} onChange={(e) => setBoxes(e.target.value)} required /></label><label className="check-row"><input type="checkbox" checked={noProducts} onChange={(e) => setNoProducts(e.target.checked)} /> Não encontrei produtos</label><button className="primary-button" type="submit"><CheckCircle2 size={17} /> Finalizar visita</button></form></> : <EmptyState title="Nenhuma visita em andamento" description="Abra sua Rota e inicie um PDV." />}</section> : null}{tab === "Histórico" ? <section className="panel data-panel"><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Data</th><th>Status</th><th>Caixas</th></tr></thead><tbody>{visits.filter((v) => v.status !== "IN_PROGRESS").map((visit) => <tr key={visit.id}><td>{visit.pdv_name}</td><td>{formatDate(visit.started_at)}</td><td>{visit.status === "COMPLETED" ? "Concluída" : visit.status}</td><td>{visit.boxes_generated ?? "—"}</td></tr>)}</tbody></table></div></section> : null}{tab === "Perfil" ? <section className="panel profile-panel"><h2>{user.username}</h2><p>{roleLabels[user.role]} · {user.companyName}</p><p className="form-note">A fila offline completa e o vínculo de dispositivo serão adicionados na próxima fatia operacional.</p></section> : null}</main><nav className="bottom-nav" aria-label="Área do promotor">{(["Rota", "Jornada", "Histórico", "Perfil"] as const).map((item) => <button className={tab === item ? "active" : ""} key={item} type="button" onClick={() => setTab(item)}>{item === "Rota" ? <Route size={18} /> : item === "Jornada" ? <CalendarDays size={18} /> : item === "Histórico" ? <FileText size={18} /> : <Users size={18} />}{item}</button>)}</nav>{pendingPdv ? <div className="modal-backdrop"><section className="modal-card"><button className="modal-close" onClick={() => setPendingPdv(null)}><X size={18} /></button><p className="eyebrow">Quebra de sequência</p><h2>Explique antes de iniciar</h2><p>O sistema identificou que este não é o próximo PDV esperado. Informe o motivo para continuar.</p><textarea value={justification} onChange={(e) => setJustification(e.target.value)} minLength={10} maxLength={500} placeholder="Mínimo de 10 caracteres" /><button className="primary-button full-width" disabled={justification.trim().length < 10} onClick={() => start(pendingPdv, justification)}>Continuar visita</button></section></div> : null}</div>; }
 
-function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) { const allowed = user.role === "diretoria" ? navItems.filter((item) => ["Resumo", "Visitas", "Desempenho", "Auditoria"].includes(item.label)) : user.role === "supervisor" ? navItems.filter((item) => ["Resumo", "Visitas", "Revisão", "Desempenho"].includes(item.label)) : navItems; const [screen, setScreen] = useState<Screen>(user.role === "supervisor" ? "Revisão" : "Resumo"); const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ "Visão geral": true, "Operação de campo": true, Cadastros: true, Indicadores: true, Configuração: false, Segurança: false }); const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]); function render() { if (screen === "Resumo") return <SummaryScreen user={user} open={setScreen} />; if (screen === "Usuários") return <UsersScreen user={user} />; if (screen === "PDVs") return <PdvsScreen />; if (screen === "Produtos") return <ProductsScreen />; if (screen === "Rotas") return <RoutesScreenDetailed />; if (screen === "Visitas") return <VisitsScreen />; return <section className="panel single-panel"><EmptyState title={`${screen} em preparação`} description="Esta área já está protegida por perfil e aparecerá na navegação quando a regra de negócio for implementada." /></section>; } return <div className="app-layout"><aside className="sidebar"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><p className="sidebar-system">Sistema de execução no PDV</p><div className="company-switch"><span>Empresa</span><strong>{user.companyName}</strong><small>{roleLabels[user.role]}</small></div><nav aria-label="Navegação principal">{groups.map((group) => <div className="nav-group" key={group}><button className="nav-group-title" type="button" onClick={() => setOpenGroups({ ...openGroups, [group]: !openGroups[group] })}>{group}<span>{openGroups[group] ? "−" : "+"}</span></button>{openGroups[group] ? allowed.filter((item) => item.group === group).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "nav-item active" : "nav-item"} key={item.label} onClick={() => setScreen(item.label)} type="button"><span><Icon size={16} /></span>{item.label}</button>; }) : null}</div>)}</nav><div className="sidebar-account"><span className="user-avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span><div><strong>{user.username}</strong><span>{user.email || "E-mail não cadastrado"}</span><small>{roleLabels[user.role]}</small></div></div><div className="sidebar-footer"><span className="status-dot online" />Sessão ativa<button className="logout-button" onClick={onLogout}>Sair do sistema</button></div><p className="sidebar-legal">© Primor · Uso interno</p></aside><main className="main-content"><header className="mobile-header"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><span className="mobile-user">{user.username}</span><button className="logout-button" onClick={onLogout}>Sair</button></header>{render()}</main><nav className="bottom-nav admin-bottom-nav" aria-label="Navegação rápida">{allowed.filter((item) => ["Resumo", "Rotas", "Visitas", "Usuários"].includes(item.label)).slice(0, 4).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "active" : ""} key={item.label} type="button" onClick={() => setScreen(item.label)}><Icon size={18} />{item.label}</button>; })}</nav></div>; }
+function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) { const allowed = user.role === "diretoria" ? navItems.filter((item) => ["Resumo", "Visitas", "Desempenho", "Auditoria"].includes(item.label)) : user.role === "supervisor" ? navItems.filter((item) => ["Resumo", "Visitas", "Revisão", "Desempenho"].includes(item.label)) : navItems; const [screen, setScreen] = useState<Screen>(user.role === "supervisor" ? "Revisão" : "Resumo"); const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ "Visão geral": true, "Operação de campo": true, Cadastros: true, Indicadores: true, Configuração: false, Segurança: false }); const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]); function render() { if (screen === "Resumo") return <SummaryScreen user={user} open={setScreen} />; if (screen === "Usuários") return <UsersScreen user={user} />; if (screen === "PDVs") return <PdvsScreen />; if (screen === "Regiões") return <RegionsScreen />; if (screen === "Produtos") return <ProductsScreen />; if (screen === "Rotas") return <RoutesScreenDetailed />; if (screen === "Visitas") return <VisitsScreen />; return <section className="panel single-panel"><EmptyState title={`${screen} em preparação`} description="Esta área já está protegida por perfil e aparecerá na navegação quando a regra de negócio for implementada." /></section>; } return <div className="app-layout"><aside className="sidebar"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><p className="sidebar-system">Sistema de execução no PDV</p><div className="company-switch"><span>Empresa</span><strong>{user.companyName}</strong><small>{roleLabels[user.role]}</small></div><nav aria-label="Navegação principal">{groups.map((group) => <div className="nav-group" key={group}><button className="nav-group-title" type="button" onClick={() => setOpenGroups({ ...openGroups, [group]: !openGroups[group] })}>{group}<span>{openGroups[group] ? "−" : "+"}</span></button>{openGroups[group] ? allowed.filter((item) => item.group === group).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "nav-item active" : "nav-item"} key={item.label} onClick={() => setScreen(item.label)} type="button"><span><Icon size={16} /></span>{item.label}</button>; }) : null}</div>)}</nav><div className="sidebar-account"><span className="user-avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span><div><strong>{user.username}</strong><span>{user.email || "E-mail não cadastrado"}</span><small>{roleLabels[user.role]}</small></div></div><div className="sidebar-footer"><span className="status-dot online" />Sessão ativa<button className="logout-button" onClick={onLogout}>Sair do sistema</button></div><p className="sidebar-legal">© Primor · Uso interno</p></aside><main className="main-content"><header className="mobile-header"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><span className="mobile-user">{user.username}</span><button className="logout-button" onClick={onLogout}>Sair</button></header>{render()}</main><nav className="bottom-nav admin-bottom-nav" aria-label="Navegação rápida">{allowed.filter((item) => ["Resumo", "Rotas", "Visitas", "Usuários"].includes(item.label)).slice(0, 4).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "active" : ""} key={item.label} type="button" onClick={() => setScreen(item.label)}><Icon size={18} />{item.label}</button>; })}</nav></div>; }
 
 function App() { const [auth, setAuth] = useState<{ status: "loading" | "login" | "password" | "app"; user?: User }>({ status: "loading" }); useEffect(() => { requestJson<{ user: User }>("/api/me").then(({ user }) => setAuth({ status: user.mustChangePassword ? "password" : "app", user })).catch(() => setAuth({ status: "login" })); }, []); if (auth.status === "loading") return <LoadingScreen />; if (auth.status === "login") return <LoginScreen onAuthenticated={(user) => setAuth({ status: user.mustChangePassword ? "password" : "app", user })} />; if (auth.status === "password") return <ChangePasswordScreen user={auth.user!} onChanged={(user) => setAuth({ status: "app", user })} />; return roleIsPromoter(auth.user!.role) ? <PromoterApp user={auth.user!} onLogout={() => setAuth({ status: "login" })} /> : <AdminApp user={auth.user!} onLogout={() => setAuth({ status: "login" })} />; }
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
