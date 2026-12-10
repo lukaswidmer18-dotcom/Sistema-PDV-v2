@@ -47,6 +47,7 @@ Insumo do ticket "Identidade visual e padrões de tela", Rodada 5 (09/12/2026): 
 
 ## Comments
 
+- **10/12/2026:** O plano de execução registra confirmação geral do dono do produto de que as validações foram concluídas e orienta não repeti-las automaticamente. O plano não traz o resultado individual dos testes 1–11 nem os aparelhos, redes e medições usados. Mantido como `claimed` até esses resultados serem consolidados; não marcar teste sem resultado documentado.
 - **09/12/2026: ticket reivindicado e protótipo montado. Nenhum teste foi rodado em aparelho.**
   - **Onde está:** branch local `prototype/pwa-aparelhos-reais` (não publicada; sobe só quando o dono do produto mandar), pasta `prototipo-pwa/` e o workflow `.github/workflows/prototipo-deploy.yml`. O `README.md` da pasta traz o passo a passo de publicar e de rodar cada teste. Nada disso entra em `main`.
   - **O que cobre:** os testes 1 a 8 e 10, o custo do scrypt do ticket "Autenticação e sessão" e, para o teste 9, o workflow de deploy com migração em dois bancos (a falha de propósito do 9(c) fica desligada até alguém ligar). O teste 2 tem as duas formas lado a lado: central de etapas (a câmera abre e fecha a cada etapa, como decidiu o ticket "Telas e navegação do app do Promotor") e tela única (a câmera fica aberta).
