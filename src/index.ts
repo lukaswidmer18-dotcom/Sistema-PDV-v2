@@ -36,6 +36,10 @@ async function findFutureRouteStops(db: D1Database, sql: string, ...values: unkn
   const now = new Date();
   return rows.results.filter((row) => row.route_date >= (localDateInTimeZone(now, row.time_zone) ?? "9999-12-31"));
 }
+function shiftCalendarDate(value: string, days: number) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
 function bad(c: AuthContext, message: string, status = 400) { c.status(status as 400); return c.json({ error: message }); }
 async function currentUser(c: AuthContext) { const token = getCookie(c, sessionCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT u.id, u.company_id, c.name AS company_name, u.username, u.email, u.role, u.active, u.password_hash, u.must_change_password, u.temporary_password_expires_at FROM sessions s JOIN users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1`).bind(await hashToken(token)).first<UserRow>(); }
 async function requireUser(c: AuthContext) { const user = await currentUser(c); if (!user) { c.status(401); return null; } return user; }
@@ -77,6 +81,70 @@ app.get("/regions", async (c) => {
     return c.json({ regions: rows.results });
   }
   return c.json({ regions: [] });
+});
+
+app.get("/field/package", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente Promotores recebem o pacote de campo" }, 403);
+  const region = await c.env.DB.prepare(`SELECT r.id,r.name,r.time_zone FROM users u
+    JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id
+    WHERE u.id=?1 AND u.company_id=?2 AND u.active=1 AND r.active=1`)
+    .bind(actor.id, actor.company_id).first<{ id: string; name: string; time_zone: string }>();
+  if (!region) return c.json({ error: "Seu usuário precisa de uma Região ativa para baixar o pacote" }, 409);
+  const localDate = localDateInTimeZone(new Date(), region.time_zone);
+  if (!localDate) return c.json({ error: "Fuso horário da Região inválido" }, 409);
+  const fromDate = shiftCalendarDate(localDate, -2);
+  const throughDate = shiftCalendarDate(localDate, 1);
+  const visitFromDate = shiftCalendarDate(localDate, -6);
+
+  const [routeRows, pdvRows, productRows, checklistVersion, visits] = await Promise.all([
+    c.env.DB.prepare(`SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index
+      FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id
+      JOIN pdvs p ON p.id=rs.pdv_id
+      WHERE r.company_id=?1 AND r.promoter_id=?2 AND r.route_date BETWEEN ?3 AND ?4
+        AND rs.removed_at IS NULL AND p.active=1 AND p.region_id=?5
+      ORDER BY r.route_date,rs.order_index`)
+      .bind(actor.company_id, actor.id, fromDate, throughDate, region.id).all(),
+    c.env.DB.prepare(`SELECT id,name,clifor,address,city,state FROM pdvs
+      WHERE company_id=?1 AND region_id=?2 AND active=1 ORDER BY name`)
+      .bind(actor.company_id, region.id).all(),
+    c.env.DB.prepare(`SELECT pp.pdv_id,pr.id,pr.name,pr.brand,pr.sku FROM product_pdvs pp
+      JOIN pdvs p ON p.id=pp.pdv_id JOIN products pr ON pr.id=pp.product_id
+      WHERE p.company_id=?1 AND p.region_id=?2 AND p.active=1 AND pr.company_id=?1 AND pr.active=1
+      ORDER BY pp.pdv_id,pr.name`)
+      .bind(actor.company_id, region.id).all(),
+    c.env.DB.prepare(`SELECT id,version_number FROM checklist_versions
+      WHERE company_id=?1 AND state='PUBLISHED' AND is_current=1 LIMIT 1`)
+      .bind(actor.company_id).first<{ id: string; version_number: number }>(),
+    c.env.DB.prepare(`SELECT v.id,v.status,v.started_at,v.completed_at,v.local_date,v.boxes_generated,v.no_products_found,
+        v.sequence_justification,?3 AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor
+      FROM visits v JOIN pdvs p ON p.id=v.pdv_id
+      WHERE v.company_id=?1 AND v.promoter_id=?2 AND v.started_at>=datetime('now','-10 days')
+      ORDER BY v.started_at DESC LIMIT 500`)
+      .bind(actor.company_id, actor.id, actor.username).all(),
+  ]);
+  const checklistItems = checklistVersion
+    ? await c.env.DB.prepare(`SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required
+        FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 ORDER BY position`)
+      .bind(actor.company_id, checklistVersion.id).all()
+    : { results: [] };
+  const recentVisits = visits.results.filter((visit) => {
+    const date = (visit as { local_date?: string | null; started_at: string }).local_date
+      ?? localDateInTimeZone((visit as { started_at: string }).started_at, region.time_zone);
+    return Boolean(date && date >= visitFromDate && date <= localDate);
+  });
+  return c.json({
+    generatedAt: new Date().toISOString(),
+    validUntil: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+    promoter: { id: actor.id, regionId: region.id, regionName: region.name, timeZone: region.time_zone, localDate },
+    routeWindow: { from: fromDate, through: throughDate },
+    routes: routeRows.results,
+    pdvs: pdvRows.results,
+    products: productRows.results,
+    checklist: checklistVersion ? { id: checklistVersion.id, version: checklistVersion.version_number, items: checklistItems.results } : null,
+    visits: recentVisits,
+  });
 });
 
 app.post("/regions", async (c) => {
