@@ -93,7 +93,7 @@ async function syncAuthUser(c:AuthContext,db:D1Database,userId:string){
 }
 async function requireUser(c: AuthContext) { const user = await currentUser(c); if (!user) { c.status(401); return null; } return user; }
 async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active,m.mfa_enabled,s.mfa_verified,m.mfa_secret_ciphertext FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
-async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } if (!master.mfa_enabled || !master.mfa_verified) { c.status(403); return null; } return master; }
+async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } return master; }
 async function writeMasterAudit(c: AuthContext, masterId: string, action: string, options: { customerId?: string; companyId?: string; supportSessionId?: string; detail?: string } = {}) {
   await c.env.DB.prepare(`INSERT INTO master_audit_log (id,master_user_id,customer_id,company_id,support_session_id,action,detail) VALUES (?1,?2,?3,?4,?5,?6,?7)`)
     .bind(crypto.randomUUID(), masterId, options.customerId ?? null, options.companyId ?? null, options.supportSessionId ?? null, action, options.detail ?? null).run();
@@ -134,27 +134,16 @@ app.post("/master/bootstrap", async (c) => {
   return c.json({ ok: true }, 201);
 });
 app.post("/master/login", async (c) => {
-  const body = await c.req.json<{ username?: unknown; password?: unknown; otp?: unknown }>(); const username = normalizePersonName(body.username);
-  const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash,mfa_enabled,mfa_secret_ciphertext FROM master_users WHERE username_key=?1")
+  const body = await c.req.json<{ username?: unknown; password?: unknown }>(); const username = normalizePersonName(body.username);
+  const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash FROM master_users WHERE username_key=?1")
     .bind(personNameKey(username)).first<MasterRow & { password_hash: string | null }>();
-  if (!validPersonName(username) || typeof body.password !== "string" || !master?.active || !master.password_hash || !(await verifyPassword(body.password, master.password_hash))) return c.json({ error: "Usuário ou senha inválidos" }, 401);
-  let mfaVerified=false;
-  if(master.mfa_enabled){
-    if(typeof body.otp==="string"&&/^\d{6}$/.test(body.otp)&&master.mfa_secret_ciphertext){
-      try{const otpStep=await totpStepForCode(await decryptMfaSecret(c,master.mfa_secret_ciphertext),body.otp);if(otpStep!==null){const accepted=await c.env.DB.prepare("UPDATE master_users SET last_totp_step=?1 WHERE id=?2 AND (last_totp_step IS NULL OR last_totp_step<?1)").bind(otpStep,master.id).run();mfaVerified=Boolean(accepted.meta.changes);}}catch{return c.json({error:"Não foi possível validar o autenticador"},503);}
-    }else if(typeof body.otp==="string"){
-      const recoveryHash=await hashToken(body.otp.replace(/[-\s]/g,"").toUpperCase());
-      const code=await c.env.DB.prepare("SELECT id FROM master_recovery_codes WHERE master_user_id=?1 AND code_hash=?2 AND used_at IS NULL").bind(master.id,recoveryHash).first<{id:string}>();
-      if(code){const used=await c.env.DB.prepare("UPDATE master_recovery_codes SET used_at=datetime('now') WHERE id=?1 AND used_at IS NULL").bind(code.id).run();mfaVerified=Boolean(used.meta.changes);}
-    }
-    if(!mfaVerified)return c.json({error:"Informe um código autenticador válido ou código de recuperação"},401);
-  }else if(!await mfaKey(c))return c.json({error:"Configuração de criptografia MFA indisponível"},503);
+  if (!validPersonName(username) || typeof body.password !== "string" || !master?.active || !master.password_hash || !(await verifyPassword(body.password, master.password_hash))) return c.json({ error: "Nome ou senha invalidos" }, 401);
   const token = crypto.randomUUID() + crypto.randomUUID();
-  await c.env.DB.prepare("INSERT INTO master_sessions (id,master_user_id,token_hash,expires_at,mfa_verified) VALUES (?1,?2,?3,datetime('now',?4),?5)").bind(crypto.randomUUID(), master.id, await hashToken(token),mfaVerified?"+8 hours":"+10 minutes",mfaVerified?1:0).run();
+  await c.env.DB.prepare("INSERT INTO master_sessions (id,master_user_id,token_hash,expires_at,mfa_verified) VALUES (?1,?2,?3,datetime('now','+8 hours'),1)").bind(crypto.randomUUID(), master.id, await hashToken(token)).run();
   await c.env.DB.prepare("UPDATE master_users SET last_login_at=datetime('now') WHERE id=?1").bind(master.id).run();
   setPrivateCookie(c, masterCookieName(c), token, SESSION_TTL_SECONDS);
   await writeMasterAudit(c, master.id, "master.login");
-  return c.json({ user: { id: master.id, username: master.username, email: master.email },mfaSetupRequired:!mfaVerified });
+  return c.json({ user: { id: master.id, username: master.username, email: master.email } });
 });
 app.post("/master/mfa/setup", async (c) => {
   const master=await currentMaster(c);if(!master)return c.json({error:"Não autenticado"},401);
@@ -217,7 +206,7 @@ app.post("/master/team/:id/reset-password", async (c) => {
   await writeMasterAudit(c,master.id,"master.password.reset",{detail:`Senha redefinida para conta ${id}`});
   return c.json({temporaryPassword});
 });
-app.get("/master/me", async (c) => { const master = await currentMaster(c); return master ? c.json({ user: { id: master.id, username: master.username, email: master.email },mfaSetupRequired:!master.mfa_enabled }) : c.json({ error: "Não autenticado" }, 401); });
+app.get("/master/me", async (c) => { const master = await currentMaster(c); return master ? c.json({ user: { id: master.id, username: master.username, email: master.email }, }) : c.json({ error: "Não autenticado" }, 401); });
 app.post("/master/logout", async (c) => {
   const master = await currentMaster(c); const token = getCookie(c, masterCookieName(c));
   if (token) await c.env.DB.prepare("DELETE FROM master_sessions WHERE token_hash=?1").bind(await hashToken(token)).run();
