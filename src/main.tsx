@@ -7,6 +7,7 @@ import "./styles.css";
 import { RoutesScreenDetailed } from "./routes-screen";
 import { MasterCenter } from "./master-center";
 import { readFieldPackage, saveFieldPackage, type FieldPackage } from "./field-package";
+import { useSystemConfirm } from "./system-dialog";
 
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type User = { id: string; companyId: string; companyName: string; username: string; email?: string | null; role: Role; mustChangePassword: boolean; support?: boolean };
@@ -140,6 +141,7 @@ function RegionsScreen() {
 }
 
 function UsersScreen({ user }: { user: User }) {
+  const { confirm, dialog } = useSystemConfirm();
   type UserRow = { id: string; username: string; email: string | null; role: Role; region_id: string | null; region_name: string | null; active: number };
   const [rows, setRows] = useState<UserRow[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
@@ -177,7 +179,10 @@ function UsersScreen({ user }: { user: User }) {
       let confirmedRouteStopIds: string[] = [];
       if (changes.regionId) {
         const impact = await requestJson<{ routeStops: Array<{ route_stop_id: string; route_date: string; pdv_name: string }> }>(`/api/users/${id}/region-impact`);
-        if (impact.routeStops.length && !window.confirm(`A transferência vai retirar estas paradas das Rotas de hoje e futuras:\n\n${impact.routeStops.map((stop) => `${stop.route_date} · ${stop.pdv_name}`).join("\n")}\n\nContinuar?`)) return;
+        if (impact.routeStops.length) {
+          const accepted = await confirm({ title: "Confirmar mudança de Região", description: <><p>A transferência vai retirar estas paradas das Rotas de hoje e futuras:</p><ul className="system-dialog-list">{impact.routeStops.map((stop) => <li key={stop.route_stop_id}>{stop.route_date} · {stop.pdv_name}</li>)}</ul></>, confirmLabel: "Continuar" });
+          if (!accepted) return;
+        }
         confirmedRouteStopIds = impact.routeStops.map((stop) => stop.route_stop_id);
       }
       await requestJson(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify({ ...changes, confirmedRouteStopIds }) }); await load();
@@ -206,10 +211,12 @@ function UsersScreen({ user }: { user: User }) {
         </select> : "—"}</td>
         <td>{row.active ? "Ativo" : "Inativo"}</td><td><button className="link-button" type="button" disabled={row.id === user.id} onClick={() => update(row.id, { active: !row.active })}>{row.active ? "Desativar" : "Ativar"}</button></td></tr>)}</tbody>
     </table>{!rows.length ? <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." /> : null}</div>
+    {dialog}
   </section>;
 }
 
 function PdvsScreen() {
+  const { confirm, dialog } = useSystemConfirm();
   const [rows, setRows] = useState<Pdv[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
   const [form, setForm] = useState({ name: "", clifor: "", address: "", city: "", state: "", regionId: "" });
@@ -236,7 +243,10 @@ function PdvsScreen() {
     setError("");
     try {
       const impact = await requestJson<{ routeStops: Array<{ route_stop_id: string; route_date: string; promoter_name: string }> }>(`/api/pdvs/${id}/region-impact`);
-      if (impact.routeStops.length && !window.confirm(`A transferência vai retirar este PDV das seguintes paradas de hoje e futuras:\n\n${impact.routeStops.map((stop) => `${stop.route_date} · ${stop.promoter_name}`).join("\n")}\n\nContinuar?`)) return;
+      if (impact.routeStops.length) {
+        const accepted = await confirm({ title: "Confirmar mudança de Região", description: <><p>A transferência vai retirar este PDV das seguintes paradas de hoje e futuras:</p><ul className="system-dialog-list">{impact.routeStops.map((stop) => <li key={stop.route_stop_id}>{stop.route_date} · {stop.promoter_name}</li>)}</ul></>, confirmLabel: "Continuar" });
+        if (!accepted) return;
+      }
       await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify({ regionId, confirmedRouteStopIds: impact.routeStops.map((stop) => stop.route_stop_id) }) }); await load();
     }
     catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar a Região do PDV"); }
@@ -265,6 +275,7 @@ function PdvsScreen() {
         </select></td>
         <td>{row.active ? "Ativo" : "Inativo"}</td><td>{row.active ? <button className="link-button" type="button" onClick={() => deactivate(row.id)}>Desativar</button> : null}</td></tr>)}</tbody>
     </table>{!rows.length ? <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." /> : null}</div>
+    {dialog}
   </section>;
 }
 
