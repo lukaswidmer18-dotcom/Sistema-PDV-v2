@@ -23,8 +23,25 @@ Nova versão do sistema de controle de promotores nos pontos de venda do Grupo P
 
 A v1, usada como referência de regras de negócio e origem dos dados, está em https://github.com/lukaswidmer18-dotcom/SISTEMA-CONTROLE-DE-PDV.
 
+## Homologação isolada
+
+Atualização de 11/12/2026: existe um Worker e um D1 de homologação separados da produção. Esta secao atualiza a afirmação abaixo de que o projeto nao tem suíte de testes propria: agora `npm test` executa testes das regras de domínio da Visita.
+
+- URL: https://sistema-pdv-v2-staging.lukaswidmer18.workers.dev
+- A base usa dados fictícios e não recebe cópia dos dados de produção.
+- O cenário tem Admin, Promotor, Região, PDV, Produto e Rotas para 11 e 12/12/2026.
+- Desenvolvimento no modo de homologação: `npm run dev -- --mode staging`.
+- Publicar apenas homologação: `npm exec cf -- deploy --mode staging`.
+- Publicar produção: `npm exec cf -- deploy --mode production`.
+- Aplicar migrations no D1 de homologação: `npm exec cf -- d1 migrations apply ab281915-7e45-4328-a5e8-1b7d7eaf3c3f --dir db/migrations`.
+- Redefinir senha do Admin, sempre selecionando ambiente: `npm run reset:admin -- --mode staging` ou `npm run reset:admin -- --mode production`.
+- Verificações locais: `npm test`, `npm run typecheck` e `npm run build`.
+- CI: `.github/workflows/quality.yml` executa os mesmos testes, typecheck e build em pushes e pull requests; não publica automaticamente.
+
+Não use dados reais de Promotores nessa homologação. Os tickets jurídicos 16 e 19 seguem pendentes; nao inicie coleta de localização com pessoas reais ate registrar as aprovações.
+
 ## Desenvolvimento
 
 O mapa e os 29 tickets em `.scratch/v2/` guardam as decisões e pendências de produto. `resolved` significa decisão tomada; não confirma implementação. Leia o ticket e as ADRs relacionadas antes de alterar uma regra.
 
-Comandos disponíveis: `npm run dev`, `npm run build`, `npm run typecheck` e `npm test`. O projeto ainda não tem suíte de testes própria nem pipeline de CI. A conta Cloudflare e o banco configurados pertencem ao ambiente de protótipo; não use dados reais de Promotores.
+Comandos disponíveis: `npm run dev`, `npm run build`, `npm run typecheck` e `npm test`. O projeto agora tem uma suíte Vitest de domínio; ainda não tem pipeline de CI. A conta Cloudflare e os dados de produção são separados da homologação. Use somente dados fictícios na homologação.

@@ -6,7 +6,7 @@
 
 ## 1. Estado atual
 
-O Worker de produção está em `https://sistema-pdv-v2.lukaswidmer18.workers.dev`, versão `384a0113-7bd2-49f4-bf67-75ed5bdb61e4`, com o health check respondendo e o D1 conectado. Isso confirma que o protótipo está publicado; não significa que esteja pronto para dados reais.
+O Worker de produção esta em `https://sistema-pdv-v2.lukaswidmer18.workers.dev`, versao `d34c1c22-abb9-4728-9290-bc8291e80cd1`; `/api/health` responde com D1 conectado. A homologação separada esta em `https://sistema-pdv-v2-staging.lukaswidmer18.workers.dev`.
 
 Já existem:
 
@@ -21,9 +21,9 @@ Limites importantes:
 
 - O app ainda exige rede para autenticar e para iniciar ou finalizar Visitas. Não existe fila de eventos offline nem login offline.
 - A tela do Promotor ainda executa uma visita simples; Jornada, Checklist, Validade, Ruptura, Pesquisa de preço, câmera e sincronização não estão integrados ao fluxo completo.
-- O `cloudflare.config.ts` tem um único binding D1 (`sistema-pdv-v2-control`); não há binding R2, ambiente de homologação nem domínio definitivo configurados.
+- O `cloudflare.config.ts` tem um D1 de produção e um D1/Worker separados para homologação; ainda não há binding R2, domínio definitivo, conta do Grupo ou isolamento físico D1 por Empresa.
 - As telas de Revisão, Desempenho, Degustação, Auditoria e outras áreas decididas ainda não têm seus fluxos de produto implementados.
-- O repositório não tem suíte automatizada nem pipeline de CI. `npm run build` e `npm run typecheck` passam; isso não substitui testes de contrato ou em aparelhos reais.
+- Ha 11 testes unitarios Vitest das regras de domínio da Visita e um workflow CI para testes, typecheck e build; ainda faltam testes de contrato, E2E em navegadores/aparelhos e pipeline de deploy.
 - A publicação usa `workers.dev` e uma conta pessoal. Não usar dados reais de Promotores nesta configuração.
 
 ### Atualização de implementação — 11/12/2026
@@ -35,6 +35,10 @@ O acesso à lista de Visitas agora respeita o perfil: Promotor consulta as próp
 Também foram integrados captura opcional de GPS no início/fim da Jornada e da Visita, aviso com aceite explícito, envio da última posição durante a Jornada, tela Admin ao vivo/histórico e auditoria de consultas. A migration correspondente é `0009_gps_tracking.sql`. O aceite não substitui a aprovação jurídica; tickets 16 e 19 continuam abertos, portanto localização de Promotores reais segue bloqueada.
 
 `npm run typecheck`, `npm run build` e `git diff --check` passaram nesta revisão. Isso valida compilação e formato do diff; não substitui testes automatizados, testes em aparelhos ou verificação de migrações na infraestrutura.
+
+### Homologação separada - 11/12/2026
+
+Foi criado o Worker `sistema-pdv-v2-staging` e o D1 `sistema-pdv-v2-staging`, com as nove migrações aplicadas. A base contém somente dados fictícios: uma Empresa, Admin e Promotor de teste, uma Região, um PDV, um Produto e Rotas para 11 e 12/12/2026. A leitura do pacote de campo retornou Rota, PDV e Produto; iniciar Visita sem Jornada foi corretamente recusado com HTTP 409. Nenhuma Jornada, Visita ou amostra GPS foi criada. `npm test` passou com 11 testes; `npm run typecheck` passou.
 
 ## 2. Registro das validações
 

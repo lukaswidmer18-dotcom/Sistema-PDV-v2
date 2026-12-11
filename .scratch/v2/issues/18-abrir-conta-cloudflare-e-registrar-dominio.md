@@ -28,3 +28,5 @@ Insumo do ticket resolvido "Qualidade e entrega" (09/12/2026): (1) o item 6 vira
 ## Comments
 
 - **10/12/2026:** O Worker está publicado em `workers.dev`, mas `cloudflare.config.ts` aponta para uma conta pessoal e define um único Worker e um único D1, sem domínio próprio nem homologação separada. O repositório não comprova conta do Grupo, Workers Paid, pagamento, domínio/DNS nem tokens de deploy por ambiente. O Worker atual segue como demonstração; este ticket permanece aberto.
+
+- **11/12/2026:** Criados Worker e D1 de homologacao separados (sistema-pdv-v2-staging) na conta pessoal atual; nao ha copia de dados de producao. O ticket permanece aberto: a conta ainda nao e do Grupo, e dominio definitivo, DNS, faturamento/token corporativo e outros itens seguem sem comprovacao.
