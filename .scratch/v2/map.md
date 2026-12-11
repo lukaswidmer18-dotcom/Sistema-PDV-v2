@@ -26,6 +26,8 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 
 <!-- uma linha por ticket resolvido: [título](issues/NN-slug.md): resumo da resposta -->
 
+- [Acesso Master e Central de Clientes](issues/31-master-e-central-de-clientes.md): Cliente agrupa uma ou mais Empresas; Central interna; cobrança manual; Master pode operar como Admin numa sessão de suporte de 30 minutos com motivo e auditoria. Implementação inicial na migration 0010 e Central da plataforma; MFA e isolamento por D1 de cada Empresa ainda pendentes antes de dados comerciais reais.
+
 - [Perfis e permissões](issues/05-perfis-e-permissoes.md): quatro perfis (Admin por Empresa e só ele monta Rotas; Supervisor só consulta, sinaliza e aprova Justificativas nas Regiões dele; Promotor só executa; Diretoria só leitura, sem Empresa); Região é lista plana por Empresa com no máximo um Supervisor, e Promotor e PDV pertencem a uma só; Rota só com PDVs da Região do Promotor; Visita encerrada nunca se apaga, o Admin anula com motivo.
 - [Modelo de separação por Empresa](issues/04-modelo-de-separacao-por-empresa.md): nada é compartilhado entre Empresas; mesma loja física em duas Empresas são dois PDVs; usuário pertence a uma só Empresa (login único no sistema); Promotor transferido ganha cadastro novo; visão do grupo só de leitura; Empresa nova criada fora do app. A decisão inicial de banco compartilhado foi substituída pelo D1 por Empresa mais banco de controle no ticket [Backend, banco e hospedagem](issues/07-backend-banco-e-hospedagem.md) e na ADR 0004.
 - [Capacidades nativas do app (Android e iPhone)](issues/01-capacidades-nativas-do-app.md): Capacitor 9 e RN/Expo 58 cobrem GPS falso, câmera, SQLite, segundo plano e ID do Aparelho, mas nenhum entrega foto ao vivo com marca d'água pronta; plugins de segundo plano do Capacitor são de comunidade/pagos e sem verificação na v9; Keychain do iPhone não documentado; lacunas pedem aparelho real. Não escolhe a stack. Feita para app nativo; o dono do produto escolheu PWA depois (06/12/2026), então vale só como contraste.
@@ -53,7 +55,8 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 
 ## Open questions
 
-- [Acesso Master e Central de Clientes](issues/31-master-e-central-de-clientes.md): recurso solicitado para comercializar o Primor. Modelo confirmado: Cliente pode reunir várias Empresas, Central interna e cobrança manual. Falta confirmar o alcance operacional do Master.
+- Concluir a separação por um D1 operacional por Empresa prevista na ADR 0004 antes de cadastrar Clientes independentes em produção.
+- Exigir MFA no login Master antes de usar a Central com dados reais.
 
 ## Próximos passos
 

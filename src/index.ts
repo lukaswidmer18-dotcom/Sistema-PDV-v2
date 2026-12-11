@@ -3,9 +3,10 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validateVisitCompletion } from "./visit-domain";
 
-type Bindings = { DB: D1Database };
+type Bindings = { DB: D1Database; MASTER_BOOTSTRAP_SECRET?: string };
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
-type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null };
+type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
+type MasterRow = { id: string; username: string; email: string; active: number };
 type AuthContext = Context<{ Bindings: Bindings }>;
 
 const SESSION_TTL_SECONDS = 60 * 60 * 8;
@@ -14,6 +15,9 @@ const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
 
 function sessionCookieName(c: AuthContext) { return c.req.url.startsWith("https://") ? "__Host-session" : "session"; }
 function setSessionCookie(c: AuthContext, token: string) { setCookie(c, sessionCookieName(c), token, { httpOnly: true, secure: c.req.url.startsWith("https://"), sameSite: "Strict", path: "/", maxAge: SESSION_TTL_SECONDS }); }
+function masterCookieName(c: AuthContext) { return c.req.url.startsWith("https://") ? "__Host-master-session" : "master-session"; }
+function supportCookieName(c: AuthContext) { return c.req.url.startsWith("https://") ? "__Host-support-session" : "support-session"; }
+function setPrivateCookie(c: AuthContext, name: string, token: string, maxAge: number) { setCookie(c, name, token, { httpOnly: true, secure: c.req.url.startsWith("https://"), sameSite: "Strict", path: "/", maxAge }); }
 function bytesToBase64(bytes: Uint8Array) { let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); }
 function base64ToBytes(value: string) { return Uint8Array.from(atob(value), (character) => character.charCodeAt(0)); }
 function bytesEqual(left: Uint8Array, right: Uint8Array) { if (left.length !== right.length) return false; let difference = 0; for (let i = 0; i < left.length; i += 1) difference |= left[i] ^ right[i]; return difference === 0; }
@@ -28,7 +32,7 @@ function generateTemporaryPassword() { const alphabet = "ABCDEFGHJKLMNPQRSTUVWXY
 function roleIsAdmin(role: Role) { return role === "admin" || role === "admin_terceiro"; }
 function roleIsPromoter(role: Role) { return role === "promotor" || role === "promotor_terceiro"; }
 function validRole(value: unknown): value is Role { return ["admin", "admin_terceiro", "supervisor", "promotor", "promotor_terceiro", "diretoria"].includes(value as Role); }
-function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password) }; }
+function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password), support: Boolean(user.support_master_id) }; }
 function cleanText(value: unknown, max = 160) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
 function validAccuracy(value: unknown) { return value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100_000); }
 type RouteImpactRow = { route_stop_id: string; route_date: string; promoter_name: string; pdv_name: string; time_zone: string };
@@ -42,18 +46,243 @@ function shiftCalendarDate(value: string, days: number) {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 function bad(c: AuthContext, message: string, status = 400) { c.status(status as 400); return c.json({ error: message }); }
-async function currentUser(c: AuthContext) { const token = getCookie(c, sessionCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT u.id, u.company_id, c.name AS company_name, u.username, u.email, u.role, u.active, u.password_hash, u.must_change_password, u.temporary_password_expires_at FROM sessions s JOIN users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1`).bind(await hashToken(token)).first<UserRow>(); }
+async function currentUser(c: AuthContext) {
+  const supportToken = getCookie(c, supportCookieName(c));
+  if (supportToken) return c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,'Suporte Primor' AS username,NULL AS email,'admin' AS role,u.active,NULL AS password_hash,0 AS must_change_password,NULL AS temporary_password_expires_at,ss.master_user_id AS support_master_id,ss.id AS support_session_id,ss.reason AS support_reason
+    FROM support_sessions ss JOIN master_users m ON m.id=ss.master_user_id AND m.active=1 JOIN users u ON u.company_id=ss.company_id AND u.role='admin' AND u.active=1 JOIN companies c ON c.id=u.company_id
+    WHERE ss.token_hash=?1 AND ss.expires_at>datetime('now') AND ss.ended_at IS NULL ORDER BY u.created_at LIMIT 1`).bind(await hashToken(supportToken)).first<UserRow>();
+  const token = getCookie(c, sessionCookieName(c)); if (!token) return null;
+  return c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM sessions s JOIN users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
+}
 async function requireUser(c: AuthContext) { const user = await currentUser(c); if (!user) { c.status(401); return null; } return user; }
+async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
+async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } return master; }
+async function writeMasterAudit(c: AuthContext, masterId: string, action: string, options: { customerId?: string; companyId?: string; supportSessionId?: string; detail?: string } = {}) {
+  await c.env.DB.prepare(`INSERT INTO master_audit_log (id,master_user_id,customer_id,company_id,support_session_id,action,detail) VALUES (?1,?2,?3,?4,?5,?6,?7)`)
+    .bind(crypto.randomUUID(), masterId, options.customerId ?? null, options.companyId ?? null, options.supportSessionId ?? null, action, options.detail ?? null).run();
+}
+app.use("*", async (c, next) => {
+  const token = getCookie(c, supportCookieName(c));
+  if (!token || c.req.path.startsWith("/api/master/")) { await next(); return; }
+  const support = await c.env.DB.prepare(`SELECT ss.id,ss.master_user_id,ss.company_id FROM support_sessions ss JOIN master_users m ON m.id=ss.master_user_id AND m.active=1 WHERE ss.token_hash=?1 AND ss.expires_at>datetime('now') AND ss.ended_at IS NULL`)
+    .bind(await hashToken(token)).first<{ id: string; master_user_id: string; company_id: string }>();
+  if (!support) { await next(); return; }
+  const auditId=crypto.randomUUID(); const detail=`${c.req.method} ${c.req.path} (iniciada)`;
+  await c.env.DB.prepare(`INSERT INTO master_audit_log (id,master_user_id,company_id,support_session_id,action,detail) VALUES (?1,?2,?3,?4,'support.request',?5)`)
+    .bind(auditId,support.master_user_id,support.company_id,support.id,detail).run();
+  await next();
+  await c.env.DB.prepare("UPDATE master_audit_log SET detail=?1 WHERE id=?2").bind(`${c.req.method} ${c.req.path} → ${c.res.status}`,auditId).run();
+});
+
+app.get("/master/status", async (c) => {
+  const count = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM master_users").first<{ count: number }>();
+  return c.json({ initialized: Number(count?.count ?? 0) > 0, bootstrapAvailable: Boolean(c.env.MASTER_BOOTSTRAP_SECRET) });
+});
+app.post("/master/bootstrap", async (c) => {
+  if (!c.env.MASTER_BOOTSTRAP_SECRET) return c.json({ error: "Configuração inicial do Master indisponível" }, 503);
+  const body = await c.req.json<{ setupSecret?: unknown; username?: unknown; email?: unknown; password?: unknown }>();
+  const count = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM master_users").first<{ count: number }>();
+  if (Number(count?.count ?? 0) !== 0) return c.json({ error: "O acesso Master inicial já foi criado" }, 409);
+  if (typeof body.setupSecret !== "string" || !bytesEqual(new TextEncoder().encode(body.setupSecret), new TextEncoder().encode(c.env.MASTER_BOOTSTRAP_SECRET))) return c.json({ error: "Credencial inicial inválida" }, 401);
+  const username = normalizePersonName(body.username); const email = cleanText(body.email, 160).toLowerCase();
+  if (!validPersonName(username) || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !validNewPassword(body.password, username)) return bad(c, "Informe nome, e-mail e senha forte válidos");
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT INTO master_users (id,username,username_key,email,password_hash) VALUES (?1,?2,?3,?4,?5)").bind(id, username, personNameKey(username), email, await hashPassword(body.password as string)),
+      c.env.DB.prepare("INSERT INTO master_bootstrap_claim (singleton,master_user_id) VALUES (1,?1)").bind(id),
+    ]);
+  } catch { return bad(c, "A configuração inicial do Master já foi usada ou o nome já existe", 409); }
+  await writeMasterAudit(c, id, "master.bootstrap");
+  return c.json({ ok: true }, 201);
+});
+app.post("/master/login", async (c) => {
+  const body = await c.req.json<{ username?: unknown; password?: unknown }>(); const username = normalizePersonName(body.username);
+  const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash FROM master_users WHERE username_key=?1")
+    .bind(personNameKey(username)).first<MasterRow & { password_hash: string | null }>();
+  if (!validPersonName(username) || typeof body.password !== "string" || !master?.active || !master.password_hash || !(await verifyPassword(body.password, master.password_hash))) return c.json({ error: "Usuário ou senha inválidos" }, 401);
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO master_sessions (id,master_user_id,token_hash,expires_at) VALUES (?1,?2,?3,datetime('now','+8 hours'))").bind(crypto.randomUUID(), master.id, await hashToken(token)).run();
+  await c.env.DB.prepare("UPDATE master_users SET last_login_at=datetime('now') WHERE id=?1").bind(master.id).run();
+  setPrivateCookie(c, masterCookieName(c), token, SESSION_TTL_SECONDS);
+  await writeMasterAudit(c, master.id, "master.login");
+  return c.json({ user: { id: master.id, username: master.username, email: master.email } });
+});
+app.get("/master/team", async (c) => {
+  if (!await requireMaster(c)) return c.json({ error: "Não autenticado" }, 401);
+  const rows = await c.env.DB.prepare("SELECT id,username,email,active,created_at,last_login_at FROM master_users ORDER BY username").all();
+  return c.json({ users: rows.results });
+});
+app.post("/master/team", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const body = await c.req.json<{ username?: unknown; email?: unknown; password?: unknown }>(); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
+  if (!validPersonName(username) || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !validNewPassword(body.password,username)) return bad(c,"Informe nome, e-mail e uma senha forte com pelo menos 8 caracteres");
+  const id = crypto.randomUUID();
+  try { await c.env.DB.prepare("INSERT INTO master_users (id,username,username_key,email,password_hash) VALUES (?1,?2,?3,?4,?5)").bind(id,username,personNameKey(username),email,await hashPassword(body.password as string)).run(); }
+  catch { return bad(c,"Já existe uma conta Master com esse nome",409); }
+  await writeMasterAudit(c,master.id,"master.user.create",{detail:`Conta criada para ${username}`});
+  return c.json({ id },201);
+});
+app.patch("/master/team/:id", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const id = c.req.param("id"); const body = await c.req.json<{active?:unknown}>();
+  if (typeof body.active !== "boolean") return bad(c,"Informe o novo estado da conta");
+  if (id===master.id&&!body.active) return bad(c,"Não é possível desativar a própria conta",409);
+  const result = await c.env.DB.prepare("UPDATE master_users SET active=?1 WHERE id=?2").bind(body.active?1:0,id).run();
+  if (!result.meta.changes) return c.json({error:"Conta Master não encontrada"},404);
+  if (!body.active) { await c.env.DB.prepare("DELETE FROM master_sessions WHERE master_user_id=?1").bind(id).run(); await c.env.DB.prepare("UPDATE support_sessions SET ended_at=datetime('now') WHERE master_user_id=?1 AND ended_at IS NULL").bind(id).run(); }
+  await writeMasterAudit(c,master.id,"master.user.update",{detail:`Conta ${id} ${body.active?"ativada":"desativada"}`});
+  return c.json({ok:true});
+});
+app.post("/master/team/:id/reset-password", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const id=c.req.param("id"); if(id===master.id)return bad(c,"Use a recuperação assistida para redefinir a própria senha",409); const temporaryPassword=generateTemporaryPassword();
+  const result=await c.env.DB.prepare("UPDATE master_users SET password_hash=?1 WHERE id=?2 AND active=1").bind(await hashPassword(temporaryPassword),id).run();
+  if(!result.meta.changes)return c.json({error:"Conta ativa não encontrada"},404);
+  await c.env.DB.prepare("DELETE FROM master_sessions WHERE master_user_id=?1").bind(id).run();
+  await writeMasterAudit(c,master.id,"master.password.reset",{detail:`Senha redefinida para conta ${id}`});
+  return c.json({temporaryPassword});
+});
+app.get("/master/me", async (c) => { const master = await requireMaster(c); return master ? c.json({ user: { id: master.id, username: master.username, email: master.email } }) : c.json({ error: "Não autenticado" }, 401); });
+app.post("/master/logout", async (c) => {
+  const master = await currentMaster(c); const token = getCookie(c, masterCookieName(c));
+  if (token) await c.env.DB.prepare("DELETE FROM master_sessions WHERE token_hash=?1").bind(await hashToken(token)).run();
+  if (master) await c.env.DB.prepare("UPDATE support_sessions SET ended_at=datetime('now') WHERE master_user_id=?1 AND ended_at IS NULL").bind(master.id).run();
+  if (master) await writeMasterAudit(c, master.id, "master.logout");
+  deleteCookie(c, masterCookieName(c), { path: "/" }); deleteCookie(c, supportCookieName(c), { path: "/" });
+  return c.json({ ok: true });
+});
+app.get("/master/customers", async (c) => {
+  if (!await requireMaster(c)) return c.json({ error: "Não autenticado" }, 401);
+  const rows = await c.env.DB.prepare(`SELECT cu.id,cu.name,cu.contact_name,cu.contact_email,cu.phone,cu.plan_name,cu.billing_status,cu.billing_notes,cu.next_billing_at,cu.status,cu.created_at,
+    COUNT(co.id) AS company_count,GROUP_CONCAT(co.name,' · ') AS company_names
+    FROM customers cu LEFT JOIN companies co ON co.customer_id=cu.id GROUP BY cu.id ORDER BY cu.name`).all();
+  return c.json({ customers: rows.results });
+});
+app.get("/master/companies", async (c) => {
+  if (!await requireMaster(c)) return c.json({ error: "Não autenticado" }, 401);
+  const rows = await c.env.DB.prepare(`SELECT co.id,co.customer_id,co.name,co.status,co.plan_name,cu.name AS customer_name,cu.status AS customer_status,
+    (SELECT COUNT(*) FROM users u WHERE u.company_id=co.id AND u.role='admin' AND u.active=1) AS has_admin
+    FROM companies co JOIN customers cu ON cu.id=co.customer_id ORDER BY cu.name,co.name`).all();
+  return c.json({ companies: rows.results });
+});
+app.post("/master/customers", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const body = await c.req.json<{ name?: unknown; companyName?: unknown; contactName?: unknown; contactEmail?: unknown; phone?: unknown; planName?: unknown; billingNotes?: unknown; nextBillingAt?: unknown }>();
+  const name = cleanText(body.name, 140); const companyName = cleanText(body.companyName, 140); const contactEmail = cleanText(body.contactEmail, 160).toLowerCase();
+  if (!name || !companyName) return bad(c, "Informe o nome do Cliente e da primeira Empresa");
+  if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return bad(c, "E-mail de contato inválido");
+  const customerId = crypto.randomUUID(); const companyId = crypto.randomUUID();
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO customers (id,name,contact_name,contact_email,phone,plan_name,billing_notes,next_billing_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)").bind(customerId,name,cleanText(body.contactName,120)||null,contactEmail||null,cleanText(body.phone,50)||null,cleanText(body.planName,100)||null,cleanText(body.billingNotes,500)||null,cleanText(body.nextBillingAt,30)||null),
+    c.env.DB.prepare("INSERT INTO companies (id,name,customer_id,plan_name) VALUES (?1,?2,?3,?4)").bind(companyId,companyName,customerId,cleanText(body.planName,100)||null),
+  ]);
+  await writeMasterAudit(c, master.id, "customer.create", { customerId, companyId });
+  return c.json({ customerId, companyId }, 201);
+});
+app.patch("/master/customers/:id", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const id = c.req.param("id"); const current = await c.env.DB.prepare("SELECT id,status FROM customers WHERE id=?1").bind(id).first<{ id: string; status: string }>();
+  if (!current) return c.json({ error: "Cliente não encontrado" }, 404);
+  const body = await c.req.json<{ name?: unknown; contactName?: unknown; contactEmail?: unknown; phone?: unknown; planName?: unknown; billingStatus?: unknown; billingNotes?: unknown; nextBillingAt?: unknown; status?: unknown }>();
+  if (body.billingStatus !== undefined && !["manual","paid","pending","overdue"].includes(String(body.billingStatus))) return bad(c, "Status de cobrança inválido");
+  if (body.status !== undefined && !["active","suspended"].includes(String(body.status))) return bad(c, "Status do Cliente inválido");
+  if (body.nextBillingAt !== undefined && body.nextBillingAt !== "" && !isRealCalendarDate(String(body.nextBillingAt))) return bad(c,"Informe a próxima cobrança como uma data válida (AAAA-MM-DD)");
+  const contactEmail = body.contactEmail === undefined ? undefined : cleanText(body.contactEmail,160).toLowerCase();
+  if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return bad(c, "E-mail de contato inválido");
+  await c.env.DB.prepare(`UPDATE customers SET name=COALESCE(?1,name),contact_name=COALESCE(?2,contact_name),contact_email=COALESCE(?3,contact_email),phone=COALESCE(?4,phone),plan_name=COALESCE(?5,plan_name),billing_status=COALESCE(?6,billing_status),billing_notes=COALESCE(?7,billing_notes),next_billing_at=COALESCE(?8,next_billing_at),status=COALESCE(?9,status),updated_at=datetime('now') WHERE id=?10`)
+    .bind(body.name === undefined ? null : cleanText(body.name,140),body.contactName === undefined ? null : cleanText(body.contactName,120),contactEmail === undefined ? null : contactEmail,body.phone === undefined ? null : cleanText(body.phone,50),body.planName === undefined ? null : cleanText(body.planName,100),body.billingStatus ?? null,body.billingNotes === undefined ? null : cleanText(body.billingNotes,500),body.nextBillingAt === undefined ? null : cleanText(body.nextBillingAt,30),body.status ?? null,id).run();
+  await writeMasterAudit(c, master.id, "customer.update", { customerId: id, detail: "Dados comerciais atualizados" });
+  return c.json({ ok: true });
+});
+app.post("/master/customers/:id/companies", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const customerId = c.req.param("id"); const customer = await c.env.DB.prepare("SELECT id,plan_name,status FROM customers WHERE id=?1").bind(customerId).first<{ id: string; plan_name: string | null; status: string }>();
+  if (!customer) return c.json({ error: "Cliente não encontrado" }, 404);
+  const body = await c.req.json<{ name?: unknown; planName?: unknown }>(); const name = cleanText(body.name,140); if (!name) return bad(c, "Informe o nome da Empresa");
+  const companyId = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO companies (id,name,customer_id,plan_name,status) VALUES (?1,?2,?3,?4,?5)").bind(companyId,name,customerId,cleanText(body.planName,100)||customer.plan_name,customer.status).run();
+  await writeMasterAudit(c, master.id, "company.create", { customerId, companyId });
+  return c.json({ companyId }, 201);
+});
+app.patch("/master/companies/:id", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const companyId = c.req.param("id"); const company = await c.env.DB.prepare("SELECT id,customer_id FROM companies WHERE id=?1").bind(companyId).first<{ id: string; customer_id: string | null }>();
+  if (!company) return c.json({ error: "Empresa não encontrada" }, 404);
+  const body = await c.req.json<{ name?: unknown; status?: unknown; planName?: unknown }>();
+  if (body.status !== undefined && !["active","suspended"].includes(String(body.status))) return bad(c, "Status da Empresa inválido");
+  if (body.name !== undefined && !cleanText(body.name,140)) return bad(c,"Informe o nome da Empresa");
+  await c.env.DB.prepare("UPDATE companies SET name=COALESCE(?1,name),status=COALESCE(?2,status),plan_name=COALESCE(?3,plan_name) WHERE id=?4")
+    .bind(body.name === undefined ? null : cleanText(body.name,140),body.status ?? null,body.planName === undefined ? null : cleanText(body.planName,100),companyId).run();
+  await writeMasterAudit(c,master.id,"company.update",{customerId:company.customer_id ?? undefined,companyId,detail:"Empresa atualizada"});
+  return c.json({ ok: true });
+});
+app.post("/master/companies/:id/admin", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const companyId = c.req.param("id"); const company = await c.env.DB.prepare("SELECT id,customer_id FROM companies WHERE id=?1").bind(companyId).first<{ id: string; customer_id: string | null }>();
+  if (!company) return c.json({ error: "Empresa não encontrada" }, 404);
+  const existing = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE company_id=?1 AND role='admin'").bind(companyId).first<{ count: number }>();
+  if (Number(existing?.count ?? 0)) return c.json({ error: "Esta Empresa já tem um Admin" }, 409);
+  const body = await c.req.json<{ username?: unknown; email?: unknown }>(); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
+  if (!validPersonName(username) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return bad(c, "Informe nome e e-mail válidos");
+  const id = crypto.randomUUID(); const temporaryPassword = generateTemporaryPassword();
+  try { await c.env.DB.prepare(`INSERT INTO users (id,company_id,username,username_key,email,role,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,'admin',?6,1,datetime('now','+7 days'))`).bind(id,companyId,username,personNameKey(username),email||null,await hashPassword(temporaryPassword)).run(); }
+  catch { return bad(c, "Não foi possível criar: nome já cadastrado", 409); }
+  await writeMasterAudit(c, master.id, "company.first_admin.create", { customerId: company.customer_id ?? undefined, companyId });
+  return c.json({ user: { id, username, email: email||null }, temporaryPassword, expiresInDays: 7 }, 201);
+});
+app.get("/master/audit", async (c) => {
+  if (!await requireMaster(c)) return c.json({ error: "Não autenticado" }, 401);
+  const rows = await c.env.DB.prepare(`SELECT a.id,a.action,a.detail,a.created_at,m.username AS master_name,cu.name AS customer_name,co.name AS company_name
+    FROM master_audit_log a JOIN master_users m ON m.id=a.master_user_id LEFT JOIN customers cu ON cu.id=a.customer_id LEFT JOIN companies co ON co.id=a.company_id ORDER BY a.created_at DESC LIMIT 200`).all();
+  return c.json({ entries: rows.results });
+});
+app.post("/master/support/start", async (c) => {
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
+  const body = await c.req.json<{ companyId?: unknown; reason?: unknown }>(); const companyId = cleanText(body.companyId,80); const reason = cleanText(body.reason,500);
+  if (!companyId || reason.length < 10) return bad(c, "Selecione uma Empresa e descreva o motivo do suporte (mínimo de 10 caracteres)");
+  const company = await c.env.DB.prepare("SELECT id,name,customer_id FROM companies WHERE id=?1").bind(companyId).first<{ id: string; name: string; customer_id: string | null }>();
+  if (!company) return c.json({ error: "Empresa não encontrada" }, 404);
+  const admin = await c.env.DB.prepare("SELECT id FROM users WHERE company_id=?1 AND role='admin' AND active=1 LIMIT 1").bind(companyId).first<{ id: string }>();
+  if (!admin) return c.json({ error: "Crie o Admin da Empresa antes de iniciar o suporte" }, 409);
+  const token = crypto.randomUUID() + crypto.randomUUID(); const sessionId = crypto.randomUUID();
+  await c.env.DB.prepare("UPDATE support_sessions SET ended_at=datetime('now') WHERE master_user_id=?1 AND ended_at IS NULL").bind(master.id).run();
+  await c.env.DB.prepare("INSERT INTO support_sessions (id,master_user_id,company_id,reason,token_hash,expires_at) VALUES (?1,?2,?3,?4,?5,datetime('now','+30 minutes'))")
+    .bind(sessionId,master.id,companyId,reason,await hashToken(token)).run();
+  await writeMasterAudit(c, master.id, "support.start", { customerId: company.customer_id ?? undefined, companyId, supportSessionId: sessionId, detail: reason });
+  setPrivateCookie(c, supportCookieName(c), token, 30 * 60);
+  return c.json({ company: company.name, expiresInMinutes: 30 });
+});
+app.get("/master/support/current", async (c) => {
+  const token = getCookie(c, supportCookieName(c)); if (!token) return c.json({ active: false });
+  const session = await c.env.DB.prepare(`SELECT ss.id,ss.reason,ss.expires_at,co.id AS company_id,co.name AS company_name,m.username AS master_name FROM support_sessions ss JOIN companies co ON co.id=ss.company_id JOIN master_users m ON m.id=ss.master_user_id WHERE ss.token_hash=?1 AND ss.expires_at>datetime('now') AND ss.ended_at IS NULL`)
+    .bind(await hashToken(token)).first();
+  return c.json({ active: Boolean(session), session: session ?? null });
+});
+app.post("/master/support/end", async (c) => {
+  const token = getCookie(c, supportCookieName(c));
+  if (token) {
+    const support = await c.env.DB.prepare("SELECT id,master_user_id,company_id FROM support_sessions WHERE token_hash=?1 AND ended_at IS NULL").bind(await hashToken(token)).first<{ id: string; master_user_id: string; company_id: string }>();
+    if (support) { await c.env.DB.prepare("UPDATE support_sessions SET ended_at=datetime('now') WHERE id=?1").bind(support.id).run(); await writeMasterAudit(c,support.master_user_id,"support.end",{companyId:support.company_id,supportSessionId:support.id}); }
+  }
+  deleteCookie(c, supportCookieName(c), { path: "/" }); return c.json({ ok: true });
+});
 
 app.get("/health", async (c) => { let database = "unavailable"; try { await c.env.DB.prepare("SELECT 1").first(); database = "connected"; } catch { /* report worker health even if D1 is unavailable */ } return c.json({ ok: true, service: "sistema-pdv-v2", database, timestamp: new Date().toISOString() }); });
-app.get("/setup-status", async (c) => { const result = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM users").first<{ count: number }>(); return c.json({ initialized: Number(result?.count ?? 0) > 0 }); });
+app.get("/setup-status", async (c) => { const [users,masters] = await Promise.all([c.env.DB.prepare("SELECT COUNT(*) AS count FROM users").first<{ count: number }>(),c.env.DB.prepare("SELECT COUNT(*) AS count FROM master_users").first<{ count: number }>()]); return c.json({ initialized: Boolean(c.env.MASTER_BOOTSTRAP_SECRET) || Number(users?.count ?? 0) > 0 || Number(masters?.count ?? 0) > 0 }); });
 
 app.post("/setup", async (c) => {
+  const masters = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM master_users").first<{ count: number }>();
+  if (c.env.MASTER_BOOTSTRAP_SECRET || Number(masters?.count ?? 0) > 0) return c.json({ error: "Criação pública desativada; cadastre o Cliente pela Central Master" }, 403);
   const existing = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM users").first<{ count: number }>(); if (Number(existing?.count ?? 0) > 0) return c.json({ error: "A conta inicial já foi criada" }, 409);
   const body = await c.req.json<{ username?: unknown; email?: unknown; companyName?: unknown }>(); const username = normalizePersonName(body.username); const email = cleanText(body.email, 160).toLowerCase(); const companyName = cleanText(body.companyName, 120);
   if (!validPersonName(username)) return bad(c, "Informe o nome da pessoa, com 2-80 caracteres"); if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(c, "Informe um e-mail válido"); if (!companyName) return bad(c, "Informe o nome da Empresa");
-  const companyId = crypto.randomUUID(); const userId = crypto.randomUUID(); const temporaryPassword = generateTemporaryPassword();
-  await c.env.DB.batch([c.env.DB.prepare("INSERT INTO companies (id,name) VALUES (?1,?2)").bind(companyId, companyName), c.env.DB.prepare("INSERT INTO users (id,company_id,username,username_key,email,role,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,'admin',?6,1,datetime('now','+7 days'))").bind(userId, companyId, username, personNameKey(username), email || null, await hashPassword(temporaryPassword))]);
+  const customerId = crypto.randomUUID(); const companyId = crypto.randomUUID(); const userId = crypto.randomUUID(); const temporaryPassword = generateTemporaryPassword();
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO customers (id,name) VALUES (?1,?2)").bind(customerId,companyName),
+    c.env.DB.prepare("INSERT INTO companies (id,name,customer_id) VALUES (?1,?2,?3)").bind(companyId,companyName,customerId),
+    c.env.DB.prepare("INSERT INTO users (id,company_id,username,username_key,email,role,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,'admin',?6,1,datetime('now','+7 days'))").bind(userId, companyId, username, personNameKey(username), email || null, await hashPassword(temporaryPassword)),
+  ]);
   return c.json({ user: { id: userId, companyId, companyName, username, email: email || null, role: "admin", mustChangePassword: true }, temporaryPassword, expiresInDays: 7 }, 201);
 });
 app.post("/login", async (c) => {

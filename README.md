@@ -35,6 +35,7 @@ Atualização de 11/12/2026: existe um Worker e um D1 de homologação separados
 - Publicar produção: `npm exec cf -- deploy --mode production`.
 - Aplicar migrations no D1 de homologação: `npm exec cf -- d1 migrations apply ab281915-7e45-4328-a5e8-1b7d7eaf3c3f --dir db/migrations`.
 - Redefinir senha do Admin, sempre selecionando ambiente: `npm run reset:admin -- --mode staging` ou `npm run reset:admin -- --mode production`.
+- Ativar e preparar a Central Master: `docs/runbooks/acesso-master-central.md`.
 - Verificações locais: `npm test`, `npm run typecheck` e `npm run build`.
 - CI: `.github/workflows/quality.yml` executa os mesmos testes, typecheck e build em pushes e pull requests; não publica automaticamente.
 

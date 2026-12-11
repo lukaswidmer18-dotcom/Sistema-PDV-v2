@@ -13,7 +13,7 @@ Organização que contrata o Primor e pode reunir uma ou mais Empresas. Cada Emp
 _Avoid_: Cliente sem contexto, tenant
 
 **Master da plataforma**:
-Pessoa da equipe Primor que administra Clientes e Empresas contratantes. O alcance de acesso a operações de uma Empresa fica definido no ticket de Acesso Master e Central de Clientes.
+Pessoa da equipe Primor que administra Clientes, Empresas, cobranças manuais e contas da equipe. Pode acessar a operação de uma Empresa por uma sessão de suporte temporária e auditada; não é um perfil operacional da Empresa.
 _Avoid_: Diretoria, super admin
 
 **Admin**:
