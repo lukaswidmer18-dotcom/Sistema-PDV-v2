@@ -85,6 +85,7 @@ Resolvido em conversa com o dono do produto, em 08/12/2026, em três rodadas. Ca
 
 ## Comments
 
+- 10/12/2026: O Worker publicado em `src/index.ts` valida hashes `PBKDF2-SHA256` com 100.000 iterações, embora esta decisão especifique `scrypt`. O runbook de redefinição acompanha o algoritmo efetivamente publicado para não gerar uma senha que o login rejeite; alinhar Worker, migração e operação antes de trocar o algoritmo.
 - 08/12/2026: ticket criado a partir da névoa "Autenticação e sessão" do mapa (a névoa saiu de lá) e reivindicado na mesma sessão. A pesquisa de fatos sobre hash de senha, sessão e passkey nos Workers foi disparada em paralelo; só as perguntas que dependem dela esperam.
 - 08/12/2026: a pesquisa chegou e a Rodada 3 (itens 13 a 18) foi aceita com "sim". Ticket resolvido; o hash, a sessão e a biblioteca saíram da lista de pendências do ticket "Backend, banco e hospedagem".
 - 08/12/2026 (ticket "Notificações"): o canal dos avisos é Web Push mais a página Pendências, sem e-mail nem telefone no cadastro (item 1 segue valendo). A ordem do primeiro acesso (item 7) ganha, depois do vínculo do Aparelho no app e depois do termo no painel, a tela "Ativar avisos", que pode ser recusada sem bloquear. O Admin é avisado de conta bloqueada (aviso "na hora"), com o registro de segurança do item 12 como fonte.
