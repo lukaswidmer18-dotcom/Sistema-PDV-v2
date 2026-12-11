@@ -236,6 +236,7 @@ app.get("/master/customers", async (c) => {
 app.get("/master/companies", async (c) => {
   if (!await requireMaster(c)) return c.json({ error: "Não autenticado" }, 401);
   const rows = await c.env.DB.prepare(`SELECT co.id,co.customer_id,co.name,co.status,co.plan_name,cu.name AS customer_name,cu.status AS customer_status,co.d1_provisioned,
+    cu.contact_name,cu.contact_email,
     (SELECT COUNT(*) FROM auth_users u WHERE u.company_id=co.id AND u.role='admin' AND u.active=1) AS has_admin
     FROM companies co JOIN customers cu ON cu.id=co.customer_id ORDER BY cu.name,co.name`).all();
   return c.json({ companies: rows.results });
@@ -243,12 +244,13 @@ app.get("/master/companies", async (c) => {
 app.post("/master/customers", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
   const body = await c.req.json<{ name?: unknown; companyName?: unknown; contactName?: unknown; contactEmail?: unknown; phone?: unknown; planName?: unknown; billingNotes?: unknown; nextBillingAt?: unknown }>();
-  const name = cleanText(body.name, 140); const companyName = cleanText(body.companyName, 140); const contactEmail = cleanText(body.contactEmail, 160).toLowerCase();
+  const name = cleanText(body.name, 140); const companyName = cleanText(body.companyName, 140); const contactName=normalizePersonName(body.contactName); const contactEmail=cleanText(body.contactEmail,160).toLowerCase();
   if (!name || !companyName) return bad(c, "Informe o nome do Cliente e da primeira Empresa");
-  if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return bad(c, "E-mail de contato inválido");
+  if (!validPersonName(contactName)) return bad(c, "Informe o nome valido do primeiro administrador");
+  if (!contactEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return bad(c, "Informe o e-mail valido do primeiro administrador");
   const customerId = crypto.randomUUID(); const companyId = crypto.randomUUID();
   await c.env.DB.batch([
-    c.env.DB.prepare("INSERT INTO customers (id,name,contact_name,contact_email,phone,plan_name,billing_notes,next_billing_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)").bind(customerId,name,cleanText(body.contactName,120)||null,contactEmail||null,cleanText(body.phone,50)||null,cleanText(body.planName,100)||null,cleanText(body.billingNotes,500)||null,cleanText(body.nextBillingAt,30)||null),
+    c.env.DB.prepare("INSERT INTO customers (id,name,contact_name,contact_email,phone,plan_name,billing_notes,next_billing_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)").bind(customerId,name,contactName||null,contactEmail||null,cleanText(body.phone,50)||null,cleanText(body.planName,100)||null,cleanText(body.billingNotes,500)||null,cleanText(body.nextBillingAt,30)||null),
     c.env.DB.prepare("INSERT INTO companies (id,name,customer_id,plan_name) VALUES (?1,?2,?3,?4)").bind(companyId,companyName,customerId,cleanText(body.planName,100)||null),
   ]);
   await writeMasterAudit(c, master.id, "customer.create", { customerId, companyId });
@@ -263,7 +265,7 @@ app.patch("/master/customers/:id", async (c) => {
   if (body.status !== undefined && !["active","suspended"].includes(String(body.status))) return bad(c, "Status do Cliente inválido");
   if (body.nextBillingAt !== undefined && body.nextBillingAt !== "" && !isRealCalendarDate(String(body.nextBillingAt))) return bad(c,"Informe a próxima cobrança como uma data válida (AAAA-MM-DD)");
   const contactEmail = body.contactEmail === undefined ? undefined : cleanText(body.contactEmail,160).toLowerCase();
-  if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return bad(c, "E-mail de contato inválido");
+  if (!contactEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return bad(c, "Informe o e-mail valido do primeiro administrador");
   await c.env.DB.prepare(`UPDATE customers SET name=COALESCE(?1,name),contact_name=COALESCE(?2,contact_name),contact_email=COALESCE(?3,contact_email),phone=COALESCE(?4,phone),plan_name=COALESCE(?5,plan_name),billing_status=COALESCE(?6,billing_status),billing_notes=COALESCE(?7,billing_notes),next_billing_at=COALESCE(?8,next_billing_at),status=COALESCE(?9,status),updated_at=datetime('now') WHERE id=?10`)
     .bind(body.name === undefined ? null : cleanText(body.name,140),body.contactName === undefined ? null : cleanText(body.contactName,120),contactEmail === undefined ? null : contactEmail,body.phone === undefined ? null : cleanText(body.phone,50),body.planName === undefined ? null : cleanText(body.planName,100),body.billingStatus ?? null,body.billingNotes === undefined ? null : cleanText(body.billingNotes,500),body.nextBillingAt === undefined ? null : cleanText(body.nextBillingAt,30),body.status ?? null,id).run();
   await writeMasterAudit(c, master.id, "customer.update", { customerId: id, detail: "Dados comerciais atualizados" });
