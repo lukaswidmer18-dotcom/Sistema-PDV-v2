@@ -126,7 +126,7 @@ app.post("/master/bootstrap", async (c) => {
   const id = crypto.randomUUID();
   try {
     await c.env.DB.batch([
-      c.env.DB.prepare("INSERT INTO master_users (id,username,username_key,email,password_hash) VALUES (?1,?2,?3,?4,?5)").bind(id, username, personNameKey(username), email, await hashPassword(body.password as string)),
+      c.env.DB.prepare("INSERT INTO master_users (id,username,username_key,email,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,1,datetime('now','+7 days'))").bind(id, username, personNameKey(username), email, await hashPassword(body.password as string)),
       c.env.DB.prepare("INSERT INTO master_bootstrap_claim (singleton,master_user_id) VALUES (1,?1)").bind(id),
     ]);
   } catch { return bad(c, "A configuração inicial do Master já foi usada ou o nome já existe", 409); }
