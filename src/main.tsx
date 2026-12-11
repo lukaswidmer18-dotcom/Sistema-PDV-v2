@@ -335,19 +335,10 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     let timerId: number | undefined;
     let capturing = false;
     const capturePosition = () => {
-      if (document.visibilityState !== "visible") {
-        setGpsStatus("Pausado: PWA em segundo plano");
-        return;
-      }
       if (capturing) return;
       capturing = true;
       setGpsStatus("Lendo posição");
       navigator.geolocation.getCurrentPosition((position) => {
-        if (document.visibilityState !== "visible") {
-          capturing = false;
-          setGpsStatus("Pausado: PWA em segundo plano");
-          return;
-        }
         setGpsStatus("Enviando posição");
         requestJson("/api/journeys/location", {
           method: "POST",
@@ -366,27 +357,13 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
       }, { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
     };
     const startPolling = () => {
-      if (document.visibilityState !== "visible") {
-        setGpsStatus("Pausado: PWA em segundo plano");
-        return;
-      }
-      setGpsStatus("Aguardando posição");
+      setGpsStatus("Aguardando posição; o navegador pode limitar o GPS em segundo plano");
       capturePosition();
       timerId = window.setInterval(capturePosition, 30000);
     };
-    const onVisibilityChange = () => {
-      if (timerId !== undefined) {
-        window.clearInterval(timerId);
-        timerId = undefined;
-      }
-      if (document.visibilityState === "visible") startPolling();
-      else setGpsStatus("Pausado: PWA em segundo plano");
-    };
     startPolling();
-    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       if (timerId !== undefined) window.clearInterval(timerId);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [journey?.id, online]);
 
