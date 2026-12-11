@@ -4,13 +4,14 @@ import { Plus, ShieldCheck } from "lucide-react";
 import "./master-center.css";
 import { SystemDialog } from "./system-dialog";
 import type { SystemDialogRequest } from "./system-dialog";
+import { requestJson as sharedRequestJson } from "./api-client";
 import brandMark from "../design/marca/primor-tecla.svg";
 
 type Customer = { id:string; name:string; contact_name:string|null; contact_email:string|null; plan_name:string|null; billing_status:string; billing_notes:string|null; next_billing_at:string|null; status:string; company_count:number };
 type Company = { id:string; customer_id:string; name:string; status:string; customer_name:string; has_admin:number; d1_provisioned:number };
 type Audit = { id:string; action:string; detail:string|null; created_at:string; master_name:string; customer_name:string|null; company_name:string|null };
 type TeamUser = {id:string;username:string;email:string;active:number;created_at:string;last_login_at:string|null};
-async function api<T>(url:string, init?:RequestInit):Promise<T>{const response=await fetch(url,{...init,headers:{"Content-Type":"application/json",...init?.headers}});const data=await response.json() as T&{error?:string};if(!response.ok)throw new Error(data.error||"Falha na operação");return data;}
+async function api<T>(url:string, init?:RequestInit):Promise<T>{return sharedRequestJson<T>(url,init);}
 
 export function MasterCenter({id,username,onLogout}:{id:string;username:string;onLogout:()=>void}) {
   const [customers,setCustomers]=useState<Customer[]>([]); const [companies,setCompanies]=useState<Company[]>([]); const [audit,setAudit]=useState<Audit[]>([]); const [team,setTeam]=useState<TeamUser[]>([]);

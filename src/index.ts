@@ -649,7 +649,7 @@ app.patch("/users/:id", async (c) => {
 app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
 app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,username,role,region_id FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
 
-app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.*,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
+app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
 app.post("/pdvs", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -752,7 +752,7 @@ app.patch("/pdvs/:id", async (c) => {
 });
 app.delete("/pdvs/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); await operationDatabase(c).prepare("UPDATE pdvs SET active=0 WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
 
-app.get("/products", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT * FROM products WHERE company_id=?1 ORDER BY name").bind(actor.company_id).all(); return c.json({ products: rows.results }); });
+app.get("/products", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,name,brand,sku,suggested_price,active FROM products WHERE company_id=?1 ORDER BY name").bind(actor.company_id).all(); return c.json({ products: rows.results }); });
 app.post("/products", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -821,7 +821,27 @@ app.put("/pdvs/:id/products", async (c) => {
   return c.json({ ok: true, linkedProducts: productIds.length });
 });
 
-app.get("/routes", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); const own = roleIsPromoter(actor.role); if (!own && !roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const date = cleanText(c.req.query("date"), 10); const sql = `SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id WHERE r.company_id=?1 AND rs.removed_at IS NULL ${own ? "AND r.promoter_id=?2 AND (?3='' OR r.route_date=?3)" : "AND (?2='' OR r.route_date=?2)"} ORDER BY r.route_date,u.username,rs.order_index`; const rows = own ? await operationDatabase(c).prepare(sql).bind(actor.company_id, actor.id, date).all() : await operationDatabase(c).prepare(sql).bind(actor.company_id, date).all(); return c.json({ routes: rows.results }); });
+app.get("/routes", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  const own = roleIsPromoter(actor.role);
+  if (!own && !roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const date = cleanText(c.req.query("date"), 10);
+  const from = cleanText(c.req.query("from"), 10);
+  const to = cleanText(c.req.query("to"), 10);
+  if ((from || to) && (!isRealCalendarDate(from) || !isRealCalendarDate(to))) return bad(c, "Informe um intervalo de datas válido");
+  if (from && to && Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 90 * 24 * 60 * 60 * 1000) return bad(c, "O intervalo máximo para consultar Rotas é de 90 dias");
+  const clauses = ["r.company_id=?1", "rs.removed_at IS NULL"];
+  const values: unknown[] = [actor.company_id];
+  const addValue = (value: string) => { values.push(value); return `?${values.length}`; };
+  if (own) clauses.push(`r.promoter_id=${addValue(actor.id)}`);
+  if (from && to) clauses.push(`r.route_date>=${addValue(from)} AND r.route_date<=${addValue(to)}`);
+  else if (date) clauses.push(`r.route_date=${addValue(date)}`);
+  const rows = await operationDatabase(c).prepare(`SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index
+    FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id
+    WHERE ${clauses.join(" AND ")} ORDER BY r.route_date,u.username,rs.order_index`).bind(...values).all();
+  return c.json({ routes: rows.results });
+});
 app.get("/journeys/current", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1050,20 +1070,35 @@ app.get("/visits", async (c) => {
   }
   const own = roleIsPromoter(actor.role);
   const supervisor = actor.role === "supervisor";
+  const showLocation = own || (roleIsAdmin(actor.role) && c.req.query("audit") === "1");
   if (supervisor) {
     const region = await operationDatabase(c).prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1")
       .bind(actor.id, actor.company_id).first<{ region_id: string | null }>();
     if (!region?.region_id) return c.json({ error: "Supervisor sem Região atribuída" }, 403);
   }
-  const sql = `SELECT v.*,u.username AS promoter_name,p.name AS pdv_name,p.clifor
+  const pageValue = c.req.query("page");
+  const page = pageValue === undefined ? null : Number(pageValue);
+  const pageSizeValue = c.req.query("pageSize");
+  const pageSize = pageSizeValue === undefined ? 50 : Number(pageSizeValue);
+  if (page !== null && (!Number.isInteger(page) || page < 1 || page > 100_000)) return bad(c, "Página inválida");
+  if (page !== null && (!Number.isInteger(pageSize) || pageSize < 10 || pageSize > 100)) return bad(c, "Tamanho da página deve ficar entre 10 e 100");
+  const values: unknown[] = [actor.company_id];
+  if (own || supervisor) values.push(actor.id);
+  let limitClause = "LIMIT 200";
+  if (page !== null) {
+    values.push(pageSize + 1);
+    const limitIndex = values.length;
+    values.push((page - 1) * pageSize);
+    limitClause = `LIMIT ?${limitIndex} OFFSET ?${values.length}`;
+  }
+  const locationColumns = showLocation ? ",v.start_latitude,v.start_longitude,v.start_accuracy,v.end_latitude,v.end_longitude,v.end_accuracy" : "";
+  const sql = `SELECT v.id,v.pdv_id,v.status,v.started_at,v.completed_at,v.boxes_generated,v.sequence_justification,v.incomplete_reason${locationColumns},u.username AS promoter_name,p.name AS pdv_name,p.clifor
     FROM visits v JOIN users u ON u.id=v.promoter_id JOIN pdvs p ON p.id=v.pdv_id
     LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
     WHERE v.company_id=?1 ${own ? "AND v.promoter_id=?2" : ""}
       ${supervisor ? "AND COALESCE(j.region_id,u.region_id)=(SELECT region_id FROM users WHERE id=?2 AND company_id=?1)" : ""}
-    ORDER BY v.started_at DESC LIMIT 200`;
-  const rows = own || supervisor
-    ? await operationDatabase(c).prepare(sql).bind(actor.company_id, actor.id).all()
-    : await operationDatabase(c).prepare(sql).bind(actor.company_id).all();
+    ORDER BY v.started_at DESC ${limitClause}`;
+  const rows = await operationDatabase(c).prepare(sql).bind(...values).all();
   if (roleIsAdmin(actor.role) && c.req.query("audit") === "1") {
     await operationDatabase(c).prepare(`INSERT INTO location_access_log (id,company_id,viewer_id,subject_id)
       SELECT lower(hex(randomblob(16))),?1,?2,promoter_id FROM (
@@ -1071,12 +1106,13 @@ app.get("/visits", async (c) => {
           AND (start_latitude IS NOT NULL OR end_latitude IS NOT NULL) ORDER BY promoter_id LIMIT 100)`)
       .bind(actor.company_id, actor.id).run();
   }
-  const showLocation = own || (roleIsAdmin(actor.role) && c.req.query("audit") === "1");
-  const visits = showLocation ? rows.results : rows.results.map((row) => {
+  const hasMore = page !== null && rows.results.length > pageSize;
+  const pageRows = page !== null ? rows.results.slice(0, pageSize) : rows.results;
+  const visits = showLocation ? pageRows : pageRows.map((row) => {
     const { start_latitude, start_longitude, start_accuracy, end_latitude, end_longitude, end_accuracy, ...safeVisit } = row as Record<string, unknown>;
     return safeVisit;
   });
-  return c.json({ visits });
+  return c.json({ visits, ...(page === null ? {} : { page, pageSize, hasMore }) });
 });
 app.post("/visits", async (c) => {
   const actor = await requireUser(c);

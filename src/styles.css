@@ -271,6 +271,30 @@ td small { display: block; margin-top: 4px; color: var(--pdv-ink-soft); }
 @media (max-width: 680px) { .inline-form, .record-form, .route-builder { display: grid; } .inline-form .primary-button, .record-form .primary-button, .route-builder .primary-button { width: 100%; } .data-panel { padding: 16px; } .promoter-header { width: min(100% - 24px, 620px); } .promoter-main { width: min(100% - 24px, 620px); padding-top: 34px; } .user-menu { font-size: 0; } .user-menu .logout-button { margin-left: 8px; font-size: .8rem; } }
 @media (prefers-reduced-motion: no-preference) { .metric-card-button, .route-card { transition: transform .16s ease; } }
 
+.skeleton-line, .skeleton-block { display: block; overflow: hidden; border-radius: 10px; background: linear-gradient(100deg, #e8ecf4 25%, #f5f6f9 42%, #e8ecf4 62%); background-size: 220% 100%; animation: skeleton-shimmer 1.25s ease-in-out infinite; }
+.skeleton-line { width: 58%; height: 14px; }
+.skeleton-line.title { width: min(48%, 340px); height: 32px; margin-bottom: 8px; }
+.skeleton-line.short { width: 44%; height: 18px; }
+.skeleton-block { min-height: 120px; }
+.screen-skeleton { display: grid; gap: 16px; width: 100%; padding: 20px 0; }
+.screen-skeleton-metrics { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
+.screen-skeleton-metrics .skeleton-block { min-height: 96px; }
+.screen-skeleton .skeleton-block.large { min-height: 190px; }
+.metric-skeleton { display: inline-block; width: 52px; height: 36px; border-radius: 8px; vertical-align: middle; }
+.summary-visits-skeleton { display: grid; gap: 14px; padding: 18px 4px; }
+.summary-visits-skeleton .skeleton-line { width: 100%; height: 38px; }
+.visits-table-skeleton { display: grid; gap: 10px; min-width: 760px; padding: 12px; }
+.visits-table-skeleton .skeleton-line { width: 100%; height: 42px; }
+.pagination-controls { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+.pagination-controls span { color: var(--pdv-ink-soft); font-size: .85rem; font-weight: 700; }
+.pagination-controls .ghost-button { min-height: 40px; }
+.loading-card .screen-skeleton { width: min(100%, 780px); }
+.route-day-skeleton { display: grid; align-content: start; gap: 14px; min-width: 150px; min-height: 450px; padding: 18px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); }
+.route-day-skeleton .skeleton-block { min-height: 82px; }
+@keyframes skeleton-shimmer { to { background-position-x: -220%; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-line, .skeleton-block { animation: none; } }
+@media (max-width: 680px) { .screen-skeleton-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } .route-day-skeleton { min-width: 0; min-height: 240px; } }
+
 /* Layout pass: corporate shell, responsive navigation and stronger form hierarchy. */
 body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif; }
 .auth-shell { position: relative; background: radial-gradient(circle at 15% 10%, var(--pdv-primary-soft) 0, transparent 32%), var(--pdv-bg); }

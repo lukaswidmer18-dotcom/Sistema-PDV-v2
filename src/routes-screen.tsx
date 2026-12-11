@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { CalendarRange, ChevronLeft, ChevronRight, Circle, Copy, MapPin, Plus, Route, Store, Users } from "lucide-react";
+import { requestJson as sharedRequestJson } from "./api-client";
 
 type Pdv = { id: string; name: string; clifor: string; address: string; city: string; state: string; active: number; region_id: string | null };
 type Promoter = { id: string; username: string; role: string; region_id: string | null };
@@ -10,12 +11,7 @@ type DayInfo = { key: string; short: string; name: string; date: Date };
 const dayNames = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 const dayShort = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"];
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
-  const payload = await response.json() as T & { error?: string };
-  if (!response.ok) throw new Error(payload.error ?? "Não foi possível concluir a operação");
-  return payload;
-}
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> { return sharedRequestJson<T>(url, init); }
 function dateKey(date: Date) { const y = date.getFullYear(); const m = String(date.getMonth() + 1).padStart(2, "0"); const d = String(date.getDate()).padStart(2, "0"); return `${y}-${m}-${d}`; }
 function startOfWeek(date: Date) { const value = new Date(date.getFullYear(), date.getMonth(), date.getDate()); value.setDate(value.getDate() - value.getDay()); return value; }
 function addDays(date: Date, amount: number) { const value = new Date(date); value.setDate(value.getDate() + amount); return value; }
@@ -25,8 +21,8 @@ function statusFromVisit(visit?: Visit) { if (!visit) return "Pendente"; if (vis
 
 function PageHeader() { return <section className="route-page-header"><span className="route-page-icon"><Route size={24} /></span><div><p className="eyebrow">Operação de campo</p><h1>Rotas de Visita</h1><p>Defina quais PDVs cada promotor visita em datas específicas.</p></div></section>; }
 function StatusLegend() { return <section className="status-legend" aria-label="Status das paradas"><span className="eyebrow">Status das paradas</span><span className="legend-badge attended"><Circle size={9} fill="currentColor" />Atendido</span><span className="legend-badge working"><Circle size={9} fill="currentColor" />Em atendimento</span><span className="legend-badge missed"><Circle size={9} fill="currentColor" />Não atendido</span><span className="legend-badge pending"><Circle size={9} fill="currentColor" />Pendente</span></section>; }
-function RouteStopCard({ row, status }: { row: RouteRow; status: string }) { const thirdParty = row.promoter_name.toLocaleLowerCase().includes("terceir"); return <article className={`route-stop-card stop-${status.toLocaleLowerCase().replaceAll(" ", "-")}`}><div className="stop-topline"><span className="stop-order">{row.order_index}</span><span className="stop-clifor">Clifor {row.clifor}</span></div><h3>{row.pdv_name}</h3><div className="stop-address"><MapPin size={14} /><span>{row.pdv_name}{row.clifor ? ` · ${row.clifor}` : ""}</span></div><p className="stop-promoter"><Users size={14} />{row.promoter_name}</p><div className="stop-badges">{thirdParty ? <span className="mini-badge">Terceiro</span> : null}<span className="mini-badge status-mini">{status}</span></div></article>; }
-function DayColumn({ day, rows, visits, today }: { day: DayInfo; rows: RouteRow[]; visits: Visit[]; today: string }) { return <article className={`route-day-column ${day.key === today ? "is-today" : ""}`}><header className="route-day-header"><div><strong>{day.short}</strong><span>{formatDay(day.date)}</span><small>{day.name}</small></div>{day.key === today ? <span className="today-badge">Hoje</span> : null}</header><div className="route-stop-list">{rows.length ? rows.sort((a, b) => a.order_index - b.order_index).map((row) => <RouteStopCard key={`${row.id}-${row.pdv_id}`} row={row} status={statusFromVisit(visits.find((visit) => visit.pdv_id === row.pdv_id))} />) : <div className="route-empty"><Circle size={14} /><span>Sem PDV nesse dia</span></div>}</div></article>; }
+const RouteStopCard = memo(function RouteStopCard({ row, status }: { row: RouteRow; status: string }) { const thirdParty = row.promoter_name.toLocaleLowerCase().includes("terceir"); return <article className={`route-stop-card stop-${status.toLocaleLowerCase().replaceAll(" ", "-")}`}><div className="stop-topline"><span className="stop-order">{row.order_index}</span><span className="stop-clifor">Clifor {row.clifor}</span></div><h3>{row.pdv_name}</h3><div className="stop-address"><MapPin size={14} /><span>{row.pdv_name}{row.clifor ? ` · ${row.clifor}` : ""}</span></div><p className="stop-promoter"><Users size={14} />{row.promoter_name}</p><div className="stop-badges">{thirdParty ? <span className="mini-badge">Terceiro</span> : null}<span className="mini-badge status-mini">{status}</span></div></article>; });
+const DayColumn = memo(function DayColumn({ day, rows, visitsByPdv, today }: { day: DayInfo; rows: RouteRow[]; visitsByPdv: Map<string, Visit>; today: string }) { return <article className={`route-day-column ${day.key === today ? "is-today" : ""}`}><header className="route-day-header"><div><strong>{day.short}</strong><span>{formatDay(day.date)}</span><small>{day.name}</small></div>{day.key === today ? <span className="today-badge">Hoje</span> : null}</header><div className="route-stop-list">{rows.length ? rows.sort((a, b) => a.order_index - b.order_index).map((row) => <RouteStopCard key={`${row.id}-${row.pdv_id}`} row={row} status={statusFromVisit(visitsByPdv.get(row.pdv_id))} />) : <div className="route-empty"><Circle size={14} /><span>Sem PDV nesse dia</span></div>}</div></article>; });
 
 export function RoutesScreenDetailed() {
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
@@ -40,6 +36,7 @@ export function RoutesScreenDetailed() {
   const [newPdvIds, setNewPdvIds] = useState<string[]>([]);
   const [showBuilder, setShowBuilder] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const days = useMemo<DayInfo[]>(() => Array.from({ length: 7 }, (_, index) => { const date = addDays(weekStart, index); return { key: dateKey(date), short: dayShort[index], name: dayNames[index], date }; }), [weekStart]);
@@ -48,18 +45,37 @@ export function RoutesScreenDetailed() {
 
   async function load() {
     setError("");
-    const [promoterData, pdvData, visitData, ...routeData] = await Promise.all([
+    setLoading(true);
+    try {
+    const [promoterData, pdvData, visitData, routeData] = await Promise.all([
       requestJson<{ promoters: Promoter[] }>("/api/promoters"),
       requestJson<{ pdvs: Pdv[] }>("/api/pdvs"),
       requestJson<{ visits: Visit[] }>("/api/visits"),
-      ...days.map((day) => requestJson<{ routes: RouteRow[] }>(`/api/routes?date=${day.key}`)),
+      requestJson<{ routes: RouteRow[] }>(`/api/routes?from=${days[0].key}&to=${days[6].key}`),
     ]);
-    setPromoters(promoterData.promoters); setPdvs(pdvData.pdvs); setVisits(visitData.visits); setRoutes(routeData.flatMap((data) => data.routes));
+    setPromoters(promoterData.promoters); setPdvs(pdvData.pdvs); setVisits(visitData.visits); setRoutes(routeData.routes);
     if (!createPromoter && promoterData.promoters[0]) setCreatePromoter(promoterData.promoters[0].id);
+    } finally {
+      setLoading(false);
+    }
   }
   useEffect(() => { load().catch((requestError) => setError(requestError instanceof Error ? requestError.message : "Erro ao carregar rotas")); }, [weekStart]);
 
   const filteredRoutes = routes.filter((row) => !selectedPromoter || row.promoter_id === selectedPromoter);
+  const routesByDay = useMemo(() => {
+    const grouped = new Map<string, RouteRow[]>();
+    for (const route of filteredRoutes) {
+      const rows = grouped.get(route.route_date);
+      if (rows) rows.push(route);
+      else grouped.set(route.route_date, [route]);
+    }
+    return grouped;
+  }, [filteredRoutes]);
+  const visitsByPdv = useMemo(() => {
+    const latest = new Map<string, Visit>();
+    for (const visit of visits) if (!latest.has(visit.pdv_id)) latest.set(visit.pdv_id, visit);
+    return latest;
+  }, [visits]);
   const builderPromoter = promoters.find((promoter) => promoter.id === createPromoter);
   const builderPdvs = pdvs.filter((pdv) => pdv.active && pdv.region_id === builderPromoter?.region_id);
   async function createRoute(event: React.FormEvent<HTMLFormElement>) {
@@ -72,5 +88,5 @@ export function RoutesScreenDetailed() {
     try { for (const day of days) { const source = filteredRoutes.filter((row) => row.route_date === day.key); if (source.length) await requestJson("/api/routes", { method: "POST", body: JSON.stringify({ promoterId: createPromoter, routeDate: dateKey(addDays(targetStart, day.date.getDay())), pdvIds: source.sort((a, b) => a.order_index - b.order_index).map((row) => row.pdv_id) }) }); } setNotice("Semana replicada para o próximo período."); } catch (requestError) { setError(requestError instanceof Error ? requestError.message : "Não foi possível replicar a semana"); } finally { setSaving(false); }
   }
 
-  return <div className="routes-page"><PageHeader /><section className="route-control-card"><label className="route-control-label"><Users size={16} />Promotor<select value={selectedPromoter} onChange={(event) => setSelectedPromoter(event.target.value)}><option value="">Visão Geral (todos os promotores)</option>{promoters.map((promoter) => <option key={promoter.id} value={promoter.id}>{promoter.username}</option>)}</select><small>O promotor só consegue iniciar visita em PDV que estiver na rota do dia atual.</small></label></section><section className="week-control-card"><div className="week-toolbar"><button className="square-button" type="button" aria-label="Semana anterior" onClick={() => setWeekStart(addDays(weekStart, -7))}><ChevronLeft size={18} /></button><strong>{formatWeek(weekStart)}</strong><button className="square-button" type="button" aria-label="Próxima semana" onClick={() => setWeekStart(addDays(weekStart, 7))}><ChevronRight size={18} /></button></div><div className="week-actions"><button className="ghost-button compact-button" type="button" onClick={() => setWeekStart(startOfWeek(new Date()))}><CalendarRange size={15} />Semana atual</button><button className="ghost-button compact-button" type="button" onClick={replicateWeek} disabled={saving}><Copy size={15} />Replicar semana</button><button className="primary-button compact-button" type="button" onClick={() => setShowBuilder(!showBuilder)}><Plus size={15} />Nova rota</button></div><div className="day-toggle-area"><span className="eyebrow">Dias com visita</span><div className="day-toggle-list">{days.map((day, index) => <button className={activeDays[String(index)] ? "day-toggle active" : "day-toggle"} key={day.key} type="button" aria-pressed={activeDays[String(index)]} onClick={() => setActiveDays({ ...activeDays, [String(index)]: !activeDays[String(index)] })}>{day.short}</button>)}</div><p>Esta rota vale somente para a semana selecionada. Use “Replicar semana” para copiar a sequência; desmarcar um dia oculta a coluna.</p></div></section>{showBuilder ? <form className="route-builder-card" onSubmit={createRoute}><div className="builder-heading"><div><p className="eyebrow">Nova parada</p><h2>Adicionar rota</h2></div><button className="modal-close" type="button" aria-label="Fechar" onClick={() => setShowBuilder(false)}>×</button></div><label>Promotor<select value={createPromoter} onChange={(event) => { setCreatePromoter(event.target.value); setNewPdvIds([]); }} required><option value="">Selecione</option>{promoters.map((promoter) => <option key={promoter.id} value={promoter.id}>{promoter.username}</option>)}</select></label><label>Dia<select name="routeDate" defaultValue={visibleDays[0]?.key} required>{visibleDays.map((day) => <option key={day.key} value={day.key}>{day.name} · {formatDay(day.date)}</option>)}</select></label><div className="builder-pdvs"><span className="eyebrow">PDVs da Região</span>{builderPdvs.map((pdv) => <label className="check-row" key={pdv.id}><input type="checkbox" checked={newPdvIds.includes(pdv.id)} onChange={(event) => setNewPdvIds(event.target.checked ? [...newPdvIds, pdv.id] : newPdvIds.filter((id) => id !== pdv.id))} />{pdv.name}<small>{pdv.clifor}</small></label>)}{builderPromoter && !builderPdvs.length ? <p>Nenhum PDV ativo nesta Região.</p> : null}</div><button className="primary-button" disabled={saving || !createPromoter || !newPdvIds.length}>{saving ? "Salvando..." : "Salvar rota"}</button></form> : null}<StatusLegend /><section className="routes-grid" aria-label="Grade semanal">{visibleDays.map((day) => <DayColumn key={day.key} day={day} rows={filteredRoutes.filter((row) => row.route_date === day.key)} visits={visits} today={today} />)}</section>{notice ? <div className="success-banner" role="status">{notice}</div> : null}{error ? <div className="form-error" role="alert">{error}</div> : null}</div>;
+  return <div className="routes-page"><PageHeader /><section className="route-control-card"><label className="route-control-label"><Users size={16} />Promotor<select value={selectedPromoter} onChange={(event) => setSelectedPromoter(event.target.value)}><option value="">Visão Geral (todos os promotores)</option>{promoters.map((promoter) => <option key={promoter.id} value={promoter.id}>{promoter.username}</option>)}</select><small>O promotor só consegue iniciar visita em PDV que estiver na rota do dia atual.</small></label></section><section className="week-control-card"><div className="week-toolbar"><button className="square-button" type="button" aria-label="Semana anterior" onClick={() => setWeekStart(addDays(weekStart, -7))}><ChevronLeft size={18} /></button><strong>{formatWeek(weekStart)}</strong><button className="square-button" type="button" aria-label="Próxima semana" onClick={() => setWeekStart(addDays(weekStart, 7))}><ChevronRight size={18} /></button></div><div className="week-actions"><button className="ghost-button compact-button" type="button" onClick={() => setWeekStart(startOfWeek(new Date()))}><CalendarRange size={15} />Semana atual</button><button className="ghost-button compact-button" type="button" onClick={replicateWeek} disabled={saving}><Copy size={15} />Replicar semana</button><button className="primary-button compact-button" type="button" onClick={() => setShowBuilder(!showBuilder)}><Plus size={15} />Nova rota</button></div><div className="day-toggle-area"><span className="eyebrow">Dias com visita</span><div className="day-toggle-list">{days.map((day, index) => <button className={activeDays[String(index)] ? "day-toggle active" : "day-toggle"} key={day.key} type="button" aria-pressed={activeDays[String(index)]} onClick={() => setActiveDays({ ...activeDays, [String(index)]: !activeDays[String(index)] })}>{day.short}</button>)}</div><p>Esta rota vale somente para a semana selecionada. Use “Replicar semana” para copiar a sequência; desmarcar um dia oculta a coluna.</p></div></section>{showBuilder ? <form className="route-builder-card" onSubmit={createRoute}><div className="builder-heading"><div><p className="eyebrow">Nova parada</p><h2>Adicionar rota</h2></div><button className="modal-close" type="button" aria-label="Fechar" onClick={() => setShowBuilder(false)}>×</button></div><label>Promotor<select value={createPromoter} onChange={(event) => { setCreatePromoter(event.target.value); setNewPdvIds([]); }} required><option value="">Selecione</option>{promoters.map((promoter) => <option key={promoter.id} value={promoter.id}>{promoter.username}</option>)}</select></label><label>Dia<select name="routeDate" defaultValue={visibleDays[0]?.key} required>{visibleDays.map((day) => <option key={day.key} value={day.key}>{day.name} · {formatDay(day.date)}</option>)}</select></label><div className="builder-pdvs"><span className="eyebrow">PDVs da Região</span>{builderPdvs.map((pdv) => <label className="check-row" key={pdv.id}><input type="checkbox" checked={newPdvIds.includes(pdv.id)} onChange={(event) => setNewPdvIds(event.target.checked ? [...newPdvIds, pdv.id] : newPdvIds.filter((id) => id !== pdv.id))} />{pdv.name}<small>{pdv.clifor}</small></label>)}{builderPromoter && !builderPdvs.length ? <p>Nenhum PDV ativo nesta Região.</p> : null}</div><button className="primary-button" disabled={saving || !createPromoter || !newPdvIds.length}>{saving ? "Salvando..." : "Salvar rota"}</button></form> : null}<StatusLegend /><section className="routes-grid" aria-label="Grade semanal">{loading ? days.filter((_, index) => activeDays[String(index)]).map((day) => <div className="route-day-skeleton" key={day.key} aria-hidden="true"><span className="skeleton-line short"/><span className="skeleton-block"/><span className="skeleton-block"/></div>) : visibleDays.map((day) => <DayColumn key={day.key} day={day} rows={routesByDay.get(day.key) ?? []} visitsByPdv={visitsByPdv} today={today} />)}</section>{notice ? <div className="success-banner" role="status">{notice}</div> : null}{error ? <div className="form-error" role="alert">{error}</div> : null}</div>;
 }

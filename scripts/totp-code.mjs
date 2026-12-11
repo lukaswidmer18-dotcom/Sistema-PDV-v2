@@ -19,7 +19,9 @@ for (const character of secret.replace(/=+$/, "").toUpperCase()) {
   }
 }
 
-const counter = Math.floor(Date.now() / 30_000);
+const referenceTime = Number(process.env.PRIMOR_TOTP_UNIX_SECONDS ?? Math.floor(Date.now() / 1000));
+if (!Number.isFinite(referenceTime) || referenceTime < 0) throw new Error("PRIMOR_TOTP_UNIX_SECONDS must be a valid Unix timestamp");
+const counter = Math.floor(referenceTime / 30);
 const message = Buffer.alloc(8);
 message.writeBigUInt64BE(BigInt(counter));
 const digest = createHmac("sha1", Buffer.from(bytes)).update(message).digest();
