@@ -1,6 +1,6 @@
 # Especificação técnica: Visita completa
 
-Status: implementação em andamento. A migração, validadores, conclusão estrita para Visitas v2 e encerramento como incompleta já existem. Criação de eventos, Jornada e telas ainda não foram integradas.
+Status: implementação em andamento. Jornada online, vínculo da Visita à Jornada, cache do pacote e conclusão simples estão integrados. Captura de fotos, Validade, Ruptura, Pesquisa de preço, Checklist e sincronização continuam pendentes.
 
 ## Objetivo
 
@@ -10,16 +10,17 @@ Esta especificação cobre a primeira fatia do fluxo de campo. Não cobre Jornad
 
 ## Estado atual
 
-- `src/index.ts` permite iniciar e encerrar Visitas com os campos básicos de caixas e “Não encontrei produtos”.
-- A API ainda não exige Jornada aberta nem registra Foto de fachada, Validade, Ruptura, Pesquisa de preço ou respostas de Checklist.
+- `src/index.ts` permite iniciar e encerrar Jornada online. A Jornada guarda Região, fuso e data local; iniciar outra no mesmo dia é recusado.
+- `POST /visits` exige Jornada aberta e PDV ativo da Região da Jornada. A Visita guarda `journey_id`, `local_date` e `time_zone`.
+- A Visita ainda conclui pelo fluxo simples de caixas e “Não encontrei produtos”. Captura de Foto de fachada, Validade, Ruptura, Pesquisa de preço e Checklist não está integrada.
 - A Visita atual não guarda revisão de Rota, versão de Checklist, instante do aparelho ou estado de sincronização.
 - `db/migrations/0005_field_operations.sql` define estados `IN_PROGRESS`, `COMPLETED`, `INCOMPLETE` e `NOT_ATTENDED`; não há trilha de correção nem estado de anulação.
 - O app atual não implementa o PWA offline-first decidido nos tickets 06, 08 e 29.
 - A migração `db/migrations/0007_visit_foundation.sql` adiciona Regiões, Jornadas, versões de Checklist, eventos idempotentes e tabelas de captura da Visita.
 - `src/visit-domain.ts` contém validação de calendário/fuso, início, coordenadas, foto, Validade, Ruptura, preço, Checklist, conclusão e motivo de Visita incompleta. A API já usa coordenadas, Checklist e conclusão; os demais validadores aguardam os endpoints de captura.
-- `PATCH /visits/:id/finish` aplica requisitos de Foto, Validade, Caixas abertas e Checklist quando a Visita tem campos v2. O caminho legado continua aceitando apenas caixas abertas e “Não encontrei produtos”.
+- `PATCH /visits/:id/finish` ainda usa conclusão simples até a versão de Checklist ser fixada na Visita. O modo estrito já está no código, mas o PWA ainda não grava os eventos necessários.
 - `PATCH /visits/:id/incomplete` guarda motivo e localização opcional; se a Visita v2 não tem Foto de fachada, grava sinal privado para Admin e Supervisor.
-- `POST /visits` legado não lê mais localização no início. Ele ainda não exige Jornada nem pacote válido; a nova criação protegida da Visita depende da integração de Jornada, termo e Aparelho.
+- A Jornada e a Visita ainda não leem localização. Termo de Ciência e vínculo do Aparelho também não estão integrados.
 - As migrações e validadores ainda não foram aplicados ao D1. O fluxo antigo não preenche as tabelas novas, portanto ainda não alcança a validação estrita de conclusão.
 
 ## Regras fixas

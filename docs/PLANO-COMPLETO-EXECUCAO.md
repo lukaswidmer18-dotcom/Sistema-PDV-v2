@@ -26,6 +26,14 @@ Limites importantes:
 - O repositório não tem suíte automatizada nem pipeline de CI. `npm run build` e `npm run typecheck` passam; isso não substitui testes de contrato ou em aparelhos reais.
 - A publicação usa `workers.dev` e uma conta pessoal. Não usar dados reais de Promotores nesta configuração.
 
+### Atualização de implementação — 11/12/2026
+
+Desde a fotografia de 10/12, a prévia ganhou Jornada online (início e encerramento), vínculo da Visita à Jornada, bloqueio de PDV fora da Região, histórico recente no painel, vínculo de Produtos por PDV e encerramento de Visita incompleta com motivo. O Promotor ainda conclui a Visita pelo formulário simples de caixas; não há captura de foto, Checklist, Validade, Ruptura, Pesquisa de preço nem fila offline integrada.
+
+O acesso à lista de Visitas agora respeita o perfil: Promotor consulta as próprias, Supervisor consulta Promotores da sua Região, Admin consulta a Empresa e Diretoria não recebe linhas individuais. O motivo de Visita incompleta aparece no Histórico e no painel operacional.
+
+`npm run typecheck`, `npm run build` e `git diff --check` passaram nesta revisão. Isso valida compilação e formato do diff; não substitui testes automatizados, testes em aparelhos ou verificação de migrações na infraestrutura.
+
 ## 2. Registro das validações
 
 Você confirmou na conversa que está tudo validado. Vou tratar isso como confirmação do dono do produto e não planejar repetição automática dos testes já aprovados.

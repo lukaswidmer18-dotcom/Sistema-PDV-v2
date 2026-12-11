@@ -11,6 +11,7 @@ export type FieldRoute = {
 
 export type FieldVisit = {
   id: string;
+  pdv_id: string;
   status: string;
   started_at: string;
   completed_at: string | null;
@@ -19,6 +20,7 @@ export type FieldVisit = {
   clifor: string;
   boxes_generated: number | null;
   sequence_justification: string | null;
+  incomplete_reason?: string | null;
 };
 
 export type FieldPackage = {
