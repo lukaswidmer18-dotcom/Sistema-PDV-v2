@@ -1,5 +1,6 @@
 import { bindings, defineConfig } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+import companyDatabases from "./db/company-databases.json" with { type: "json" };
 
 const accountId = "dd38be20f03b79799b8dbbe3d18aacb4";
 const productionDatabase = {
@@ -14,6 +15,7 @@ const stagingDatabase = {
 export default defineConfig(({ mode }) => {
   const isStaging = mode === "staging";
   const database = isStaging ? stagingDatabase : productionDatabase;
+  const tenantDatabases = companyDatabases[isStaging ? "staging" : "production"];
 
   return {
     accountId,
@@ -27,6 +29,7 @@ export default defineConfig(({ mode }) => {
       },
       env: {
         DB: bindings.d1(database),
+        ...Object.fromEntries(tenantDatabases.map(({ binding, id, name }) => [binding, bindings.d1({ id, name })])),
       },
       observability: {
         enabled: true,
