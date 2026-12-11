@@ -53,7 +53,7 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 
 ## Open questions
 
-- [Acesso Master e Central de Clientes](issues/31-master-e-central-de-clientes.md): recurso solicitado para comercializar o Primor; Cliente deve ser distinguido de Empresa, e Master da Diretoria. Escopo de cobrança, portal do cliente e acesso de suporte ainda precisa de decisão.
+- [Acesso Master e Central de Clientes](issues/31-master-e-central-de-clientes.md): recurso solicitado para comercializar o Primor. Modelo confirmado: Cliente pode reunir várias Empresas, Central interna e cobrança manual. Falta confirmar o alcance operacional do Master.
 
 ## Próximos passos
 

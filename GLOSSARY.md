@@ -8,6 +8,14 @@ Gestão da execução no ponto de venda: o escritório planeja onde os promotore
 Unidade de negócio do grupo (ex.: Bello, Levo, Pluma) dona dos seus PDVs, Produtos, Checklists, Promotores, Rotas, Visitas e relatórios. Nada é compartilhado entre Empresas.
 _Avoid_: Cliente, tenant, marca
 
+**Cliente do Primor**:
+Organização que contrata o Primor e pode reunir uma ou mais Empresas. Cada Empresa pertence a um Cliente do Primor.
+_Avoid_: Cliente sem contexto, tenant
+
+**Master da plataforma**:
+Pessoa da equipe Primor que administra Clientes e Empresas contratantes. O alcance de acesso a operações de uma Empresa fica definido no ticket de Acesso Master e Central de Clientes.
+_Avoid_: Diretoria, super admin
+
 **Admin**:
 Usuário do escritório que configura e acompanha toda a operação de uma Empresa.
 _Avoid_: Backoffice, gestor

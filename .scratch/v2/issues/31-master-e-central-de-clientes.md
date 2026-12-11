@@ -33,15 +33,22 @@ O sistema precisa ser comercializado para outras organizações. O dono do produ
 - O primeiro acesso cria a Empresa e o Admin pela tela pública de configuração quando o banco está vazio; não há Central nem fluxo de provisionamento para clientes.
 - O plano multiempresa prevê um banco de controle e um D1 por Empresa, mas o código atual usa um único D1 com todas as tabelas de operação. A homologação tem outro D1 apenas por ser outro ambiente.
 
-## Decisões necessárias antes de implementar
+## Decisões confirmadas e pendência
 
-1. Um Cliente pode conter várias Empresas? Recomendação: sim.
-2. A Central é somente uma ferramenta interna do Master, ou o Cliente também terá um portal próprio para administrar assinatura, usuários e cobrança?
-3. O que significa “fazer tudo” no acesso Master: administrar contas e provisionamento, ou também entrar na operação de uma Empresa e alterar Visitas, Rotas e cadastros?
-4. Se houver acesso à operação, quais dados exigem acesso temporário e justificativa? Recomendação: toda entrada em uma Empresa fica auditada; GPS, fotos e exportações têm autorização explícita e motivo.
-5. O primeiro lançamento registra cobrança manualmente, ou precisa contratar e pagar pelo sistema desde o início? Se houver pagamento automático, escolher provedor e regras de plano, vencimento, inadimplência e cancelamento.
-6. Quantos usuários Master haverá e quem pode criá-los, redefinir acesso e suspender outro Master? Recomendação: contas individuais, MFA obrigatório e trilha de auditoria; sem senha compartilhada.
+- Um **Cliente do Primor** pode reunir várias Empresas. Exemplo: Grupo Pluma contendo Bello, Levo e Pluma.
+- A Central é interna: só a equipe do Primor entra nela usando uma conta Master.
+- A cobrança será registrada manualmente no primeiro lançamento; não haverá gateway de pagamento nesta fase.
 
+### O que falta definir sobre o Master
+
+A administração de contas e a administração da operação são alcances diferentes:
+
+- **Administrar contas:** criar e editar Clientes e Empresas, registrar plano e cobrança manual, ativar/suspender o serviço, provisionar o primeiro Admin e recuperar o acesso.
+- **Operar uma Empresa:** entrar na Empresa escolhida e usar as funções do Admin dela para consultar ou corrigir Usuários, PDVs, Produtos, Rotas e Visitas.
+
+**Recomendação:** dar ao Master o alcance operacional completo quando necessário, por uma sessão temporária de suporte. O Master escolhe a Empresa, registra o motivo e suas leituras e alterações ficam auditadas. GPS, fotos e exportações podem exigir autorização explícita adicional. Cada Master usa conta individual com MFA; não compartilhar uma senha de equipe.
+
+**Decisão pendente:** o Master deve poder entrar na Empresa e realizar todas as operações de um Admin por esse acesso temporário auditado, ou sua autoridade deve parar na administração de contas?
 ## Impacto arquitetural
 
 Esse recurso exige separar Cliente, Empresa, usuário da plataforma e usuário da Empresa. O banco de controle precisa registrar Clientes, Empresas, plano/assinatura, estado comercial, usuários Master, vínculo de cada Empresa ao seu D1 e trilha de suporte. O Worker deve resolver o D1 da Empresa usando a sessão; o Master não deve obter acesso a um D1 apenas enviando um identificador pelo navegador.
