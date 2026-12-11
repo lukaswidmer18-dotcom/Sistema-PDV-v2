@@ -30,6 +30,7 @@ function roleIsPromoter(role: Role) { return role === "promotor" || role === "pr
 function validRole(value: unknown): value is Role { return ["admin", "admin_terceiro", "supervisor", "promotor", "promotor_terceiro", "diretoria"].includes(value as Role); }
 function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password) }; }
 function cleanText(value: unknown, max = 160) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
+function validAccuracy(value: unknown) { return value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100_000); }
 type RouteImpactRow = { route_stop_id: string; route_date: string; promoter_name: string; pdv_name: string; time_zone: string };
 async function findFutureRouteStops(db: D1Database, sql: string, ...values: unknown[]) {
   const rows = await db.prepare(sql).bind(...values).all<RouteImpactRow>();
@@ -507,7 +508,7 @@ app.get("/journeys/current", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente Promotores têm Jornada" }, 403);
-  const journey = await c.env.DB.prepare(`SELECT id,local_date,time_zone,started_at,ended_at
+  const journey = await c.env.DB.prepare(`SELECT id,local_date,time_zone,started_at,started_latitude,started_longitude,started_accuracy,location_notice_accepted_at,ended_at
     FROM journeys WHERE company_id=?1 AND promoter_id=?2 AND ended_at IS NULL LIMIT 1`)
     .bind(actor.company_id, actor.id).first();
   return c.json({ journey });
@@ -517,6 +518,15 @@ app.post("/journeys", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente Promotores iniciam Jornada" }, 403);
+  let body: { locationNoticeAccepted?: unknown; latitude?: unknown; longitude?: unknown; accuracy?: unknown };
+  try { body = await c.req.json(); } catch { return bad(c, "Corpo da requisição inválido"); }
+  if (body.locationNoticeAccepted !== true) return bad(c, "Leia e confirme o aviso de localização antes de iniciar");
+  const coordinates = validateCoordinates({
+    latitude: typeof body.latitude === "number" ? body.latitude : null,
+    longitude: typeof body.longitude === "number" ? body.longitude : null,
+  });
+  if (coordinates.length) return bad(c, coordinates[0], 422);
+  if (!validAccuracy(body.accuracy)) return bad(c, "Precisão de localização inválida", 422);
   const region = await c.env.DB.prepare(`SELECT r.id,r.time_zone FROM users u
     JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id
     WHERE u.id=?1 AND u.company_id=?2 AND u.active=1 AND r.active=1`)
@@ -539,26 +549,129 @@ app.post("/journeys", async (c) => {
   const startedAt = now.toISOString().replace("T", " ").slice(0, 19);
   try {
     await c.env.DB.prepare(`INSERT INTO journeys
-      (id,company_id,promoter_id,region_id,local_date,time_zone,started_at)
-      VALUES (?1,?2,?3,?4,?5,?6,?7)`)
-      .bind(id, actor.company_id, actor.id, region.id, localDate, region.time_zone, startedAt).run();
+      (id,company_id,promoter_id,region_id,local_date,time_zone,started_at,started_latitude,started_longitude,started_accuracy,location_notice_accepted_at)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?7)`)
+      .bind(id, actor.company_id, actor.id, region.id, localDate, region.time_zone, startedAt,
+        typeof body.latitude === "number" ? body.latitude : null,
+        typeof body.longitude === "number" ? body.longitude : null,
+        typeof body.accuracy === "number" ? body.accuracy : null).run();
   } catch { return bad(c, "Não foi possível iniciar a Jornada", 409); }
-  return c.json({ journey: { id, local_date: localDate, time_zone: region.time_zone, started_at: startedAt, ended_at: null } }, 201);
+  return c.json({ journey: { id, local_date: localDate, time_zone: region.time_zone, started_at: startedAt, location_notice_accepted_at: startedAt, ended_at: null } }, 201);
 });
 
 app.patch("/journeys/:id/finish", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente Promotores encerram Jornada" }, 403);
+  let body: { latitude?: unknown; longitude?: unknown; accuracy?: unknown };
+  try { body = await c.req.json(); } catch { return bad(c, "Corpo da requisição inválido"); }
+  const coordinates = validateCoordinates({
+    latitude: typeof body.latitude === "number" ? body.latitude : null,
+    longitude: typeof body.longitude === "number" ? body.longitude : null,
+  });
+  if (coordinates.length) return bad(c, coordinates[0], 422);
+  if (!validAccuracy(body.accuracy)) return bad(c, "Precisão de localização inválida", 422);
   const activeVisit = await c.env.DB.prepare("SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2 AND status='IN_PROGRESS' LIMIT 1")
     .bind(actor.company_id, actor.id).first();
   if (activeVisit) return bad(c, "Encerre a Visita em andamento antes de encerrar a Jornada", 409);
   const endedAt = new Date().toISOString().replace("T", " ").slice(0, 19);
-  const result = await c.env.DB.prepare(`UPDATE journeys SET ended_at=?1
-    WHERE id=?2 AND company_id=?3 AND promoter_id=?4 AND ended_at IS NULL`)
-    .bind(endedAt, c.req.param("id"), actor.company_id, actor.id).run();
+  const result = await c.env.DB.prepare(`UPDATE journeys SET ended_at=?1,ended_latitude=?2,ended_longitude=?3,ended_accuracy=?4
+    WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND ended_at IS NULL`)
+    .bind(endedAt, typeof body.latitude === "number" ? body.latitude : null,
+      typeof body.longitude === "number" ? body.longitude : null,
+      typeof body.accuracy === "number" ? body.accuracy : null,
+      c.req.param("id"), actor.company_id, actor.id).run();
   if (Number(result.meta.changes) !== 1) return c.json({ error: "Jornada não encontrada ou já encerrada" }, 404);
+  await c.env.DB.prepare("DELETE FROM live_locations WHERE user_id=?1 AND journey_id=?2")
+    .bind(actor.id, c.req.param("id")).run();
   return c.json({ ok: true, endedAt });
+});
+
+app.post("/journeys/location", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsPromoter(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  let body: { journeyId?: unknown; latitude?: unknown; longitude?: unknown; accuracy?: unknown };
+  try { body = await c.req.json(); } catch { return bad(c, "Corpo da requisição inválido"); }
+  if (typeof body.journeyId !== "string") return bad(c, "Jornada inválida");
+  const coordinateErrors = validateCoordinates({
+    latitude: typeof body.latitude === "number" ? body.latitude : null,
+    longitude: typeof body.longitude === "number" ? body.longitude : null,
+  });
+  if (coordinateErrors.length) return bad(c, coordinateErrors[0], 422);
+  if (typeof body.latitude !== "number" || typeof body.longitude !== "number" || !validAccuracy(body.accuracy)) {
+    return bad(c, "Informe uma posição e precisão válidas", 422);
+  }
+  const journey = await c.env.DB.prepare(`SELECT id FROM journeys WHERE id=?1 AND promoter_id=?2
+    AND company_id=?3 AND ended_at IS NULL AND location_notice_accepted_at IS NOT NULL`)
+    .bind(body.journeyId, actor.id, actor.company_id).first();
+  if (!journey) return bad(c, "Jornada não encontrada, encerrada ou sem aviso de localização confirmado", 409);
+  await c.env.DB.prepare(`INSERT INTO live_locations (user_id,company_id,journey_id,latitude,longitude,accuracy,received_at)
+    VALUES (?1,?2,?3,?4,?5,?6,datetime('now'))
+    ON CONFLICT(user_id) DO UPDATE SET company_id=excluded.company_id,journey_id=excluded.journey_id,
+      latitude=excluded.latitude,longitude=excluded.longitude,accuracy=excluded.accuracy,received_at=datetime('now')
+    WHERE datetime(live_locations.received_at,'+15 seconds')<=datetime('now')`)
+    .bind(actor.id, actor.company_id, body.journeyId, body.latitude, body.longitude,
+      typeof body.accuracy === "number" ? body.accuracy : null).run();
+  return c.json({ ok: true, receivedAt: new Date().toISOString() });
+});
+
+app.get("/gps/live", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const rows = await c.env.DB.prepare(`SELECT l.user_id,u.username,l.latitude,l.longitude,l.accuracy,l.received_at,
+      j.started_at AS journey_started_at FROM live_locations l
+    JOIN users u ON u.id=l.user_id AND u.company_id=l.company_id
+    JOIN journeys j ON j.id=l.journey_id AND j.company_id=l.company_id
+    WHERE l.company_id=?1 AND u.active=1 AND j.ended_at IS NULL ORDER BY u.username`)
+    .bind(actor.company_id).all();
+  if (c.req.query("audit") === "1" && rows.results.length) {
+    await c.env.DB.batch(rows.results.map((row) => c.env.DB.prepare(`INSERT INTO location_access_log
+      (id,company_id,viewer_id,subject_id) VALUES (?1,?2,?3,?4)`)
+      .bind(crypto.randomUUID(), actor.company_id, actor.id, (row as { user_id: string }).user_id)));
+  }
+  return c.json({ locations: rows.results });
+});
+
+app.get("/gps/history", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  if (c.req.query("audit") === "1") {
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE journeys SET started_latitude=NULL,started_longitude=NULL,started_accuracy=NULL,
+        ended_latitude=NULL,ended_longitude=NULL,ended_accuracy=NULL WHERE company_id=?1 AND started_at < datetime('now','-12 months')`)
+        .bind(actor.company_id),
+      c.env.DB.prepare(`UPDATE visits SET start_latitude=NULL,start_longitude=NULL,start_accuracy=NULL,
+        end_latitude=NULL,end_longitude=NULL,end_accuracy=NULL WHERE company_id=?1 AND started_at < datetime('now','-12 months')`)
+        .bind(actor.company_id),
+      c.env.DB.prepare("DELETE FROM location_access_log WHERE company_id=?1 AND accessed_at < datetime('now','-12 months')")
+        .bind(actor.company_id),
+    ]);
+    await c.env.DB.prepare(`INSERT INTO location_access_log (id,company_id,viewer_id,subject_id)
+      SELECT lower(hex(randomblob(16))),?1,?2,promoter_id FROM (
+        SELECT promoter_id FROM journeys WHERE company_id=?1
+          AND (started_latitude IS NOT NULL OR ended_latitude IS NOT NULL)
+        UNION SELECT promoter_id FROM visits WHERE company_id=?1 AND end_latitude IS NOT NULL
+        ORDER BY promoter_id LIMIT 100)`)
+      .bind(actor.company_id, actor.id).run();
+  }
+  const rows = await c.env.DB.prepare(`SELECT * FROM (
+      SELECT j.id || ':start' AS id,j.promoter_id AS user_id,u.username,'Início da Jornada' AS event,
+        j.started_at AS captured_at,j.started_latitude AS latitude,j.started_longitude AS longitude,j.started_accuracy AS accuracy
+      FROM journeys j JOIN users u ON u.id=j.promoter_id AND u.company_id=j.company_id
+      WHERE j.company_id=?1 AND j.started_latitude IS NOT NULL
+      UNION ALL
+      SELECT j.id || ':end',j.promoter_id,u.username,'Fim da Jornada',j.ended_at,j.ended_latitude,j.ended_longitude,j.ended_accuracy
+      FROM journeys j JOIN users u ON u.id=j.promoter_id AND u.company_id=j.company_id
+      WHERE j.company_id=?1 AND j.ended_at IS NOT NULL AND j.ended_latitude IS NOT NULL
+      UNION ALL
+      SELECT v.id || ':end',v.promoter_id,u.username,'Fim da Visita',v.completed_at,v.end_latitude,v.end_longitude,v.end_accuracy
+      FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
+      WHERE v.company_id=?1 AND v.completed_at IS NOT NULL AND v.end_latitude IS NOT NULL
+    ) ORDER BY captured_at DESC LIMIT 100`).bind(actor.company_id).all();
+  return c.json({ locations: rows.results });
 });
 
 app.post("/routes", async (c) => {
@@ -633,7 +746,19 @@ app.get("/visits", async (c) => {
   const rows = own || supervisor
     ? await c.env.DB.prepare(sql).bind(actor.company_id, actor.id).all()
     : await c.env.DB.prepare(sql).bind(actor.company_id).all();
-  return c.json({ visits: rows.results });
+  if (roleIsAdmin(actor.role) && c.req.query("audit") === "1") {
+    await c.env.DB.prepare(`INSERT INTO location_access_log (id,company_id,viewer_id,subject_id)
+      SELECT lower(hex(randomblob(16))),?1,?2,promoter_id FROM (
+        SELECT DISTINCT promoter_id FROM visits WHERE company_id=?1
+          AND (start_latitude IS NOT NULL OR end_latitude IS NOT NULL) ORDER BY promoter_id LIMIT 100)`)
+      .bind(actor.company_id, actor.id).run();
+  }
+  const showLocation = own || (roleIsAdmin(actor.role) && c.req.query("audit") === "1");
+  const visits = showLocation ? rows.results : rows.results.map((row) => {
+    const { start_latitude, start_longitude, start_accuracy, end_latitude, end_longitude, end_accuracy, ...safeVisit } = row as Record<string, unknown>;
+    return safeVisit;
+  });
+  return c.json({ visits });
 });
 app.post("/visits", async (c) => {
   const actor = await requireUser(c);
@@ -696,6 +821,7 @@ app.patch("/visits/:id/finish", async (c) => {
     noProductsFound?: unknown;
     latitude?: unknown;
     longitude?: unknown;
+    accuracy?: unknown;
   };
   try {
     body = await c.req.json();
@@ -729,6 +855,7 @@ app.patch("/visits/:id/finish", async (c) => {
     longitude: typeof body.longitude === "number" ? body.longitude : null,
   });
   if (coordinates.length) return c.json({ error: coordinates[0] }, 422);
+  if (!validAccuracy(body.accuracy)) return c.json({ error: "Precisão de localização inválida" }, 422);
 
   // Keep the online demo completable until photo and checklist capture are wired to strict completion.
   if (visit.checklist_version_id) {
@@ -816,12 +943,13 @@ app.patch("/visits/:id/finish", async (c) => {
     if (duplicate) return bad(c, "Já existe uma Visita completa para este PDV neste dia", 409);
 
     try {
-      const updated = await c.env.DB.prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),local_date=?1,
-        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5
-        WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
+    const updated = await c.env.DB.prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),local_date=?1,
+        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6
+        WHERE id=?7 AND company_id=?8 AND promoter_id=?9 AND status='IN_PROGRESS'`)
         .bind(localDate, Number(boxes), body.noProductsFound ? 1 : 0,
           typeof body.latitude === "number" ? body.latitude : null,
           typeof body.longitude === "number" ? body.longitude : null,
+          typeof body.accuracy === "number" ? body.accuracy : null,
           visit.id, actor.company_id, actor.id).run();
       if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
     } catch {
@@ -831,10 +959,11 @@ app.patch("/visits/:id/finish", async (c) => {
   }
 
   const updated = await c.env.DB.prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),boxes_generated=?1,
-    no_products_found=?2,end_latitude=?3,end_longitude=?4 WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND status='IN_PROGRESS'`)
+    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
     .bind(Number(boxes), body.noProductsFound ? 1 : 0,
       typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
+      typeof body.accuracy === "number" ? body.accuracy : null,
       visit.id, actor.company_id, actor.id).run();
   if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
   return c.json({ ok: true });
@@ -928,6 +1057,32 @@ app.get("/summary", async (c) => {
     activePromoters: Number(promoters?.n ?? 0),
     coverage: totalStops ? Math.round((Number(completedStops?.n ?? 0) / totalStops) * 100) : 0,
   });
+});
+
+app.post("/users/:id/reset-password", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+
+  const target = await c.env.DB.prepare("SELECT id,username,role,active FROM users WHERE id=?1 AND company_id=?2")
+    .bind(c.req.param("id"), actor.company_id)
+    .first<{ id: string; username: string; role: Role; active: number }>();
+  if (!target) return c.json({ error: "Usuário não encontrado" }, 404);
+  if (target.id === actor.id) return bad(c, "Outro Admin deve redefinir sua senha");
+  if (target.role === "diretoria") return bad(c, "A senha da Diretoria só pode ser redefinida pelo dono do produto");
+  if (!target.active) return bad(c, "Ative o usuário antes de redefinir a senha", 409);
+
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await hashPassword(temporaryPassword);
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE users SET password_hash=?1,must_change_password=1,temporary_password_expires_at=datetime('now','+7 days') WHERE id=?2 AND company_id=?3 AND role=?4 AND active=1 AND id<>?5")
+      .bind(passwordHash, target.id, actor.company_id, target.role, actor.id),
+    c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1 AND EXISTS (SELECT 1 FROM users WHERE id=?1 AND password_hash=?2)")
+      .bind(target.id, passwordHash),
+  ]);
+
+  if (Number(results[0]?.meta?.changes ?? 0) !== 1) return c.json({ error: "A conta mudou durante a operação; tente novamente" }, 409);
+  return c.json({ temporaryPassword, expiresInDays: 7 });
 });
 
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));

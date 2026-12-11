@@ -21,6 +21,12 @@ export type FieldVisit = {
   boxes_generated: number | null;
   sequence_justification: string | null;
   incomplete_reason?: string | null;
+  start_latitude?: number | null;
+  start_longitude?: number | null;
+  start_accuracy?: number | null;
+  end_latitude?: number | null;
+  end_longitude?: number | null;
+  end_accuracy?: number | null;
 };
 
 export type FieldPackage = {

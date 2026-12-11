@@ -32,6 +32,8 @@ Desde a fotografia de 10/12, a prévia ganhou Jornada online (início e encerram
 
 O acesso à lista de Visitas agora respeita o perfil: Promotor consulta as próprias, Supervisor consulta Promotores da sua Região, Admin consulta a Empresa e Diretoria não recebe linhas individuais. O motivo de Visita incompleta aparece no Histórico e no painel operacional.
 
+Também foram integrados captura opcional de GPS no início/fim da Jornada e da Visita, aviso com aceite explícito, envio da última posição durante a Jornada, tela Admin ao vivo/histórico e auditoria de consultas. A migration correspondente é `0009_gps_tracking.sql`. O aceite não substitui a aprovação jurídica; tickets 16 e 19 continuam abertos, portanto localização de Promotores reais segue bloqueada.
+
 `npm run typecheck`, `npm run build` e `git diff --check` passaram nesta revisão. Isso valida compilação e formato do diff; não substitui testes automatizados, testes em aparelhos ou verificação de migrações na infraestrutura.
 
 ## 2. Registro das validações

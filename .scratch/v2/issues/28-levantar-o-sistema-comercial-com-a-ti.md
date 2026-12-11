@@ -18,3 +18,14 @@ HITL: o dono do produto pergunta à TI; o Claude pode montar a lista de pergunta
 **Regra do repositório público:** os arquivos de exemplo ficam **fora do repositório** e nunca entram em commit, issue ou pesquisa com dado real (Clifor, nome de loja, endereço e CNPJ de cliente são dado de negócio, e a v2 é pública). Se for preciso citar uma coluna, citar só o nome dela e um valor inventado.
 
 Ao resolver, registrar: o nome do sistema, quem o mantém, se é um só para as três Empresas, os formatos de saída que existem, os nomes das colunas (sem dados), a frequência possível, e onde ficaram os arquivos de exemplo (sem o conteúdo).
+
+## Rascunho para encaminhar à TI
+
+Estamos preparando a importação de PDVs e Produtos do Primor. Podem nos ajudar com estas informações?
+
+1. Qual sistema comercial é usado por Bello, Levo e Pluma? As três usam o mesmo sistema? Quem fornece e mantém o sistema?
+2. Como hoje conseguimos tirar uma lista de PDVs e uma lista de Produtos: Excel, CSV, relatório, API ou outro meio? Quem pode gerar os arquivos e com que frequência?
+3. Para PDVs, quais colunas podem ser exportadas? Precisamos saber se há Clifor, nome, endereço, cidade, CNPJ, volume, rede/canal e situação ativo/inativo.
+4. Para Produtos, quais colunas podem ser exportadas? Precisamos saber se há código, EAN, nome, preço sugerido e situação ativo/inativo.
+5. A TI consegue disponibilizar um exemplo de cada arquivo, sem colocar esses arquivos no GitHub? Os exemplos podem ser compartilhados diretamente com o dono do produto; no repositório público registraremos apenas os nomes das colunas, sem valores reais.
+6. Há alguma restrição, aprovação ou cuidado para automatizar essa exportação no futuro?

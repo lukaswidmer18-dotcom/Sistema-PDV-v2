@@ -20,7 +20,7 @@ Esta especificação cobre a primeira fatia do fluxo de campo. Não cobre Jornad
 - `src/visit-domain.ts` contém validação de calendário/fuso, início, coordenadas, foto, Validade, Ruptura, preço, Checklist, conclusão e motivo de Visita incompleta. A API já usa coordenadas, Checklist e conclusão; os demais validadores aguardam os endpoints de captura.
 - `PATCH /visits/:id/finish` ainda usa conclusão simples até a versão de Checklist ser fixada na Visita. O modo estrito já está no código, mas o PWA ainda não grava os eventos necessários.
 - `PATCH /visits/:id/incomplete` guarda motivo e localização opcional; se a Visita v2 não tem Foto de fachada, grava sinal privado para Admin e Supervisor.
-- A Jornada e a Visita ainda não leem localização. Termo de Ciência e vínculo do Aparelho também não estão integrados.
+- A Jornada agora pede aceite explícito do aviso de localização, registra coordenadas opcionais de início/fim e tenta atualizar a última posição a cada 30 segundos enquanto aberta. A conclusão da Visita também pode registrar coordenada final. O aviso não substitui o texto aprovado pelo Jurídico: os tickets 16 e 19 continuam abertos, então não usar localização de Promotores reais até registrar a decisão e o texto aprovados. Termo de Ciência versionado e vínculo do Aparelho continuam pendentes.
 - As migrações e validadores ainda não foram aplicados ao D1. O fluxo antigo não preenche as tabelas novas, portanto ainda não alcança a validação estrita de conclusão.
 
 ## Regras fixas
