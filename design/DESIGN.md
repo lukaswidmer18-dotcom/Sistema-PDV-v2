@@ -2,6 +2,8 @@
 
 > **Estado:** este documento registra a direção aprovada em 09/12/2026 e foi mantido como histórico. Em 10/12/2026, o dono do produto aprovou experimentar as superfícies suaves da tela de login no restante do sistema, mantendo os botões de ação com sombra 3D e resposta ao toque. A referência visual aplicada agora está em `src/styles.css`; esta especificação ainda não foi reescrita para refletir o experimento.
 
+> **Atualização visual — 11/12/2026:** a identidade de fundo e cores permanece. Os containers principais também devem usar o tratamento 3D aprovado: contorno escuro e sombra dura deslocada, com relevo menor nos elementos internos.
+
 Produto: **Primor** (sistema de controle de PDV, antes "Sistema PDV v2"). Em 08/12/2026 a identidade nasceu na direção "Tátil" (botões 3D). Em 09/12/2026 o dono do produto testou o estilo neobrutalista no próprio Primor, aprovou ("vamos usar o Neobrutalismo") e fechou as decisões da Rodada 5 do ticket "Identidade visual e padrões de tela": fonte, escala, fundo, tema escuro, toque, símbolo e destino desta pasta. O Tátil fica no histórico do git e no branch local `prototype/identidade-visual-tatil`.
 
 Nada do site de terceiros que motivou o teste foi copiado (marca, textos, paleta exata): o estilo é o gênero, a paleta e os tamanhos são do Primor.

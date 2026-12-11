@@ -478,6 +478,12 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
 .modal-card { border-radius: 20px; box-shadow: 0 20px 52px rgb(11 18 48 / 18%); }
 .bottom-nav { border-color: var(--soft-line); box-shadow: 0 -8px 28px rgb(11 18 48 / 7%); }
 .promoter-shell .bottom-nav { box-shadow: 0 -8px 28px rgb(11 18 48 / 9%); }
+.section-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+.section-actions .form-note { margin: 0; }
+.expected-products { margin: 20px 0; padding: 16px; border: 1px solid var(--soft-line); border-radius: 14px; background: rgb(255 255 255 / 75%); }
+.expected-products ul { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.expected-products li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; color: var(--pdv-ink); }
+.expected-products li span { color: var(--pdv-ink-soft); font-size: .84rem; }
 
 /* Keep actions tactile while the surrounding surfaces stay soft. */
 .primary-button, .ghost-button, .square-button, .day-toggle, .auth-tab.active, .modal-close {
@@ -517,3 +523,22 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
   .table-wrap { overflow: visible; background: transparent; box-shadow: none; }
   .table-wrap tr { border: 1px solid var(--soft-line); border-radius: 14px; background: #fff; box-shadow: 0 6px 20px rgb(11 18 48 / 6%); }
 }
+
+/* Restore the approved tactile 3D treatment to containers across the app. */
+.panel, .metric-card, .company-switch, .route-card,
+.route-page-header, .route-control-card, .week-control-card, .route-builder-card,
+.credential-box, .modal-card, .pdv-picker, .expected-products {
+  border: var(--pdv-bw) solid var(--pdv-line);
+  box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-shadow);
+}
+.route-day-column, .route-stop-card {
+  border: var(--pdv-bw) solid var(--pdv-line);
+  box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-shadow);
+}
+.metric-card-button:hover, .route-card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 var(--pdv-shadow);
+}
+.company-switch { background: var(--pdv-card); }
+.pdv-picker { background: #f8f9fc; }
+.expected-products { background: var(--pdv-card); }
