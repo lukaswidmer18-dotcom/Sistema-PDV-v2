@@ -11,6 +11,11 @@
       "binding": "COMPANY_9BB6D24F_17AB_4D23_B28F_C9655B1D79C1",
       "id": "c68ea072-b6ae-40ce-bbf7-cbe9c7a8e0e4",
       "name": "sistema-pdv-v2-stg-empresa-homologacao"
+    },
+    {
+      "binding": "COMPANY_A3F0FC16_6CA4_4446_A1C8_B352D24B86A6",
+      "id": "5dead980-88b0-4d14-aa56-b80bbc725f83",
+      "name": "sistema-pdv-v2-stg-sabor-terra-campinas"
     }
   ]
 }
