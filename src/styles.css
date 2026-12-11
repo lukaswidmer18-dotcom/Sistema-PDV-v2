@@ -550,14 +550,18 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
 .route-page-header, .route-control-card, .week-control-card, .route-builder-card,
 .route-day-column, .route-stop-card, .credential-box, .modal-card,
 .pdv-picker, .expected-products {
-  border: 2px solid var(--pdv-line);
-  box-shadow: 6px 6px 0 var(--pdv-shadow);
+  border: var(--pdv-bw) solid var(--pdv-line);
+  box-shadow: 5px 5px 0 var(--pdv-shadow);
 }
 .metric-card, .panel, .route-card, .route-page-header, .route-control-card,
 .week-control-card, .route-builder-card, .route-day-column, .credential-box,
 .modal-card, .pdv-picker, .expected-products { border-radius: 12px; }
 .route-stop-card { border-radius: 10px; }
 .metric-card-button:hover, .route-card:hover {
-  transform: translate(-2px, -2px);
-  box-shadow: 8px 8px 0 var(--pdv-shadow);
+  transform: translate(-1px, -1px);
+  box-shadow: 6px 6px 0 var(--pdv-shadow);
+}
+.metric-card-button:active, .route-card:active {
+  transform: translate(5px, 5px);
+  box-shadow: 0 0 0 transparent;
 }
