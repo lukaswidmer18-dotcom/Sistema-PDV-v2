@@ -544,3 +544,20 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
 .company-switch { background: var(--pdv-card); }
 .pdv-picker { background: #f8f9fc; }
 .expected-products { background: var(--pdv-card); }
+
+/* Final surface pass: keep the requested raised 3D edge after the soft theme rules. */
+.metric-card, .panel, .company-switch, .route-card,
+.route-page-header, .route-control-card, .week-control-card, .route-builder-card,
+.route-day-column, .route-stop-card, .credential-box, .modal-card,
+.pdv-picker, .expected-products {
+  border: 2px solid var(--pdv-line);
+  box-shadow: 6px 6px 0 var(--pdv-shadow);
+}
+.metric-card, .panel, .route-card, .route-page-header, .route-control-card,
+.week-control-card, .route-builder-card, .route-day-column, .credential-box,
+.modal-card, .pdv-picker, .expected-products { border-radius: 12px; }
+.route-stop-card { border-radius: 10px; }
+.metric-card-button:hover, .route-card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 8px 8px 0 var(--pdv-shadow);
+}
