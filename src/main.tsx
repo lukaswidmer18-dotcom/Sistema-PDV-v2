@@ -14,7 +14,7 @@ type Pdv = { id: string; name: string; clifor: string; address: string; city: st
 type Product = { id: string; name: string; brand: string; sku: string; suggested_price: number | null; active: number };
 type RouteRow = { id: string; route_date: string; promoter_id: string; promoter_name: string; pdv_id: string; pdv_name: string; clifor: string; order_index: number };
 type Visit = { id: string; status: string; started_at: string; completed_at: string | null; promoter_name: string; pdv_name: string; clifor: string; boxes_generated: number | null; sequence_justification: string | null; end_latitude?: number | null; end_longitude?: number | null; end_accuracy?: number | null };
-type Journey = { id: string; started_at: string; start_latitude: number | null; start_longitude: number | null; start_accuracy: number | null };
+type Journey = { id: string; started_at: string; started_latitude: number | null; started_longitude: number | null; started_accuracy: number | null };
 
 const roleLabels: Record<Role, string> = { admin: "Admin", admin_terceiro: "Admin terceiro", supervisor: "Supervisor", promotor: "Promotor", promotor_terceiro: "Promotor terceiro", diretoria: "Diretoria" };
 const roleIsPromoter = (role: Role) => role === "promotor" || role === "promotor_terceiro";

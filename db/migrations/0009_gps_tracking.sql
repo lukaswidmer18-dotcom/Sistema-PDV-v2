@@ -1,22 +1,8 @@
 ALTER TABLE visits ADD COLUMN start_accuracy REAL;
 ALTER TABLE visits ADD COLUMN end_accuracy REAL;
-
-CREATE TABLE journeys (
-  id TEXT PRIMARY KEY,
-  company_id TEXT NOT NULL REFERENCES companies(id),
-  user_id TEXT NOT NULL REFERENCES users(id),
-  started_at TEXT NOT NULL DEFAULT (datetime('now')),
-  location_notice_accepted_at TEXT NOT NULL DEFAULT (datetime('now')),
-  ended_at TEXT,
-  start_latitude REAL,
-  start_longitude REAL,
-  start_accuracy REAL,
-  end_latitude REAL,
-  end_longitude REAL,
-  end_accuracy REAL
-);
-CREATE INDEX journeys_company_active_idx ON journeys(company_id, ended_at, started_at);
-CREATE UNIQUE INDEX journeys_one_active_per_user_idx ON journeys(user_id) WHERE ended_at IS NULL;
+ALTER TABLE journeys ADD COLUMN started_accuracy REAL;
+ALTER TABLE journeys ADD COLUMN ended_accuracy REAL;
+ALTER TABLE journeys ADD COLUMN location_notice_accepted_at TEXT;
 
 CREATE TABLE live_locations (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
