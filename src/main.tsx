@@ -9,18 +9,21 @@ import { RoutesScreenDetailed } from "./routes-screen";
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type User = { id: string; companyId: string; companyName: string; username: string; email?: string | null; role: Role; mustChangePassword: boolean };
 type Summary = { visitsToday: number; pendingReview: number; activePromoters: number; coverage: number };
-type Screen = "Resumo" | "Visitas" | "Rotas" | "Usuários" | "PDVs" | "Produtos" | "Revisão" | "Desempenho" | "Conteúdo" | "Degustação" | "Auditoria";
+type Screen = "Resumo" | "Visitas" | "GPS" | "Rotas" | "Usuários" | "PDVs" | "Produtos" | "Revisão" | "Desempenho" | "Conteúdo" | "Degustação" | "Auditoria";
 type Pdv = { id: string; name: string; clifor: string; address: string; city: string; state: string; active: number };
 type Product = { id: string; name: string; brand: string; sku: string; suggested_price: number | null; active: number };
 type RouteRow = { id: string; route_date: string; promoter_id: string; promoter_name: string; pdv_id: string; pdv_name: string; clifor: string; order_index: number };
-type Visit = { id: string; status: string; started_at: string; completed_at: string | null; promoter_name: string; pdv_name: string; clifor: string; boxes_generated: number | null; sequence_justification: string | null };
+type Visit = { id: string; status: string; started_at: string; completed_at: string | null; promoter_name: string; pdv_name: string; clifor: string; boxes_generated: number | null; sequence_justification: string | null; end_latitude?: number | null; end_longitude?: number | null; end_accuracy?: number | null };
+type Journey = { id: string; started_at: string; start_latitude: number | null; start_longitude: number | null; start_accuracy: number | null };
 
 const roleLabels: Record<Role, string> = { admin: "Admin", admin_terceiro: "Admin terceiro", supervisor: "Supervisor", promotor: "Promotor", promotor_terceiro: "Promotor terceiro", diretoria: "Diretoria" };
 const roleIsPromoter = (role: Role) => role === "promotor" || role === "promotor_terceiro";
+const roleIsAdmin = (role: Role) => role === "admin" || role === "admin_terceiro";
 const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; group: string }> = [
   { label: "Resumo", icon: LayoutDashboard, group: "Visão geral" },
   { label: "Rotas", icon: Route, group: "Operação de campo" },
   { label: "Visitas", icon: CheckCircle2, group: "Operação de campo" },
+  { label: "GPS", icon: MapPin, group: "Operação de campo" },
   { label: "Revisão", icon: AlertTriangle, group: "Operação de campo" },
   { label: "PDVs", icon: Store, group: "Cadastros" },
   { label: "Produtos", icon: Package, group: "Cadastros" },
@@ -36,6 +39,15 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const payload = await response.json() as T & { error?: string };
   if (!response.ok) throw new Error(payload.error ?? "Não foi possível concluir a operação");
   return payload;
+}
+
+function readCurrentPosition(): Promise<{ latitude: number; longitude: number; accuracy: number } | null> {
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+    (position) => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }),
+    () => resolve(null),
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 },
+  ));
 }
 function today() { return new Date().toISOString().slice(0, 10); }
 function formatDate(value: string | null) { return value ? new Date(value.replace(" ", "T") + (value.length === 19 ? "Z" : "")).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—"; }
@@ -67,12 +79,104 @@ function SummaryScreen({ user, open }: { user: User; open: (screen: Screen) => v
 }
 
 function UsersScreen({ user }: { user: User }) {
-  const [rows, setRows] = useState<Array<Record<string, unknown>>>([]); const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [role, setRole] = useState<Role>("promotor"); const [credential, setCredential] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  async function load() { const data = await requestJson<{ users: Array<Record<string, unknown>> }>("/api/users"); setRows(data.users); }
-  useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar usuários")); }, []);
-  async function create(event: FormEvent) { event.preventDefault(); setBusy(true); setError(""); try { const data = await requestJson<{ temporaryPassword: string }>("/api/users", { method: "POST", body: JSON.stringify({ username: name, email, role }) }); setCredential(data.temporaryPassword); setName(""); setEmail(""); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar usuário"); } finally { setBusy(false); } }
-  async function toggle(id: string, active: boolean) { try { await requestJson(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify({ active: !active }) }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar usuário"); } }
-  return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="Usuários" /><p className="lede compact">Admin cria o acesso. A senha provisória aparece uma vez e exige troca no primeiro login.</p><form className="inline-form" onSubmit={create}><label>Nome da pessoa<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome completo" required /></label><label>E-mail<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="opcional" /></label><label>Perfil<select value={role} onChange={(e) => setRole(e.target.value as Role)}>{Object.entries(roleLabels).filter(([key]) => key !== "diretoria" || user.role === "admin").map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><button className="primary-button" disabled={busy}><Plus size={17} /> Criar</button></form><ErrorNotice error={error} />{credential ? <div className="credential-box compact-credential"><strong>Senha provisória — copie agora</strong><code>{credential}</code><button className="ghost-button" type="button" onClick={() => navigator.clipboard?.writeText(credential)}>Copiar</button></div> : null}<div className="table-wrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th>Ação</th></tr></thead><tbody>{rows.map((row) => <tr key={String(row.id)}><td>{String(row.username)}</td><td>{String(row.email ?? "Não cadastrado")}</td><td><span className="status-chip">{roleLabels[row.role as Role] ?? String(row.role)}</span></td><td>{Number(row.active) ? "Ativo" : "Inativo"}</td><td><button className="link-button" type="button" disabled={row.id === user.id} onClick={() => toggle(String(row.id), Boolean(Number(row.active)))}>{Number(row.active) ? "Desativar" : "Ativar"}</button></td></tr>)}</tbody></table>{!rows.length ? <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." /> : null}</div></section>;
+  const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>("promotor");
+  const [credential, setCredential] = useState<{ username: string; password: string } | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    const data = await requestJson<{ users: Array<Record<string, unknown>> }>("/api/users");
+    setRows(data.users);
+  }
+
+  useEffect(() => {
+    load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar usuários"));
+  }, []);
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const username = name.trim();
+      const data = await requestJson<{ temporaryPassword: string }>("/api/users", {
+        method: "POST",
+        body: JSON.stringify({ username: name, email, role }),
+      });
+      setCredential({ username, password: data.temporaryPassword });
+      setName("");
+      setEmail("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao criar usuário");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetPassword(id: string, username: string) {
+    if (!window.confirm("Redefinir a senha de " + username + "? As sessões atuais serão encerradas.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await requestJson<{ temporaryPassword: string }>("/api/users/" + id + "/reset-password", { method: "POST" });
+      setCredential({ username, password: data.temporaryPassword });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao redefinir senha");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(id: string, active: boolean) {
+    try {
+      await requestJson("/api/users/" + id, { method: "PATCH", body: JSON.stringify({ active: !active }) });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao atualizar usuário");
+    }
+  }
+
+  return (
+    <section className="panel data-panel">
+      <PanelHeading eyebrow="Cadastros" title="Usuários" />
+      <p className="lede compact">Admin cria o acesso. A senha provisória aparece uma vez e exige troca no primeiro login.</p>
+      <form className="inline-form" onSubmit={create}>
+        <label>Nome da pessoa<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome completo" required /></label>
+        <label>E-mail<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="opcional" /></label>
+        <label>Perfil<select value={role} onChange={(e) => setRole(e.target.value as Role)}>{Object.entries(roleLabels).filter(([key]) => key !== "diretoria" || user.role === "admin").map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <button className="primary-button" disabled={busy}><Plus size={17} /> Criar</button>
+      </form>
+      <ErrorNotice error={error} />
+      {credential ? <div className="credential-box compact-credential"><strong>Senha provisória de {credential.username} — copie agora</strong><code>{credential.password}</code><button className="ghost-button" type="button" onClick={() => navigator.clipboard?.writeText(credential.password)}>Copiar</button><small>Válida por 7 dias. Entregue por um canal privado e peça para a pessoa criar uma senha pessoal.</small></div> : null}
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th>Ação</th></tr></thead>
+          <tbody>{rows.map((row) => {
+            const id = String(row.id);
+            const username = String(row.username);
+            const rowRole = String(row.role);
+            const active = Number(row.active) === 1;
+            return <tr key={id}>
+              <td>{username}</td>
+              <td>{String(row.email ?? "Não cadastrado")}</td>
+              <td><span className="status-chip">{roleLabels[row.role as Role] ?? rowRole}</span></td>
+              <td>{active ? "Ativo" : "Inativo"}</td>
+              <td>
+                {active && id !== user.id && rowRole !== "diretoria" ? <button className="link-button" type="button" disabled={busy} onClick={() => resetPassword(id, username)}>Redefinir senha</button> : null}
+                <button className="link-button" type="button" disabled={id === user.id || busy} onClick={() => toggle(id, active)}>{active ? "Desativar" : "Ativar"}</button>
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>
+        {!rows.length ? <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." /> : null}
+      </div>
+    </section>
+  );
 }
 
 function PdvsScreen() { const [rows, setRows] = useState<Pdv[]>([]); const [form, setForm] = useState({ name: "", clifor: "", address: "", city: "", state: "" }); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); async function load() { setRows((await requestJson<{ pdvs: Pdv[] }>("/api/pdvs")).pdvs); } useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar PDVs")); }, []); async function create(event: FormEvent) { event.preventDefault(); setBusy(true); try { await requestJson("/api/pdvs", { method: "POST", body: JSON.stringify(form) }); setForm({ name: "", clifor: "", address: "", city: "", state: "" }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar PDV"); } finally { setBusy(false); } } async function deactivate(id: string) { try { await requestJson(`/api/pdvs/${id}`, { method: "DELETE" }); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao desativar PDV"); } } return <section className="panel data-panel"><PanelHeading eyebrow="Cadastros" title="PDVs" /><form className="record-form" onSubmit={create}><label>Nome<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label><label>Código Clifor<input value={form.clifor} onChange={(e) => setForm({ ...form, clifor: e.target.value })} required /></label><label>Endereço<input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></label><label>Cidade<input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></label><label>UF<input maxLength={2} value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value.toUpperCase() })} /></label><button className="primary-button" disabled={busy}><Plus size={17} /> Adicionar PDV</button></form><ErrorNotice error={error} /><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Clifor</th><th>Endereço</th><th>Status</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.clifor}</td><td>{row.address || [row.city, row.state].filter(Boolean).join(" / ") || "—"}</td><td>{row.active ? "Ativo" : "Inativo"}</td><td>{row.active ? <button className="link-button" type="button" onClick={() => deactivate(row.id)}>Desativar</button> : null}</td></tr>)}</tbody></table>{!rows.length ? <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." /> : null}</div></section>; }
@@ -81,11 +185,301 @@ function ProductsScreen() { const [rows, setRows] = useState<Product[]>([]); con
 
 function RoutesScreen() { const [promoters, setPromoters] = useState<Array<{ id: string; username: string }>>([]); const [pdvs, setPdvs] = useState<Pdv[]>([]); const [routes, setRoutes] = useState<RouteRow[]>([]); const [promoterId, setPromoterId] = useState(""); const [routeDate, setRouteDate] = useState(today()); const [selected, setSelected] = useState<string[]>([]); const [error, setError] = useState(""); async function load() { const [p, d, r] = await Promise.all([requestJson<{ promoters: Array<{ id: string; username: string }> }>("/api/promoters"), requestJson<{ pdvs: Pdv[] }>("/api/pdvs"), requestJson<{ routes: RouteRow[] }>(`/api/routes?date=${routeDate}`)]); setPromoters(p.promoters); setPdvs(d.pdvs); setRoutes(r.routes); if (!promoterId && p.promoters[0]) setPromoterId(p.promoters[0].id); } useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar rotas")); }, [routeDate]); async function create(event: FormEvent) { event.preventDefault(); try { await requestJson("/api/routes", { method: "POST", body: JSON.stringify({ promoterId, routeDate, pdvIds: selected }) }); setSelected([]); await load(); } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar rota"); } } return <section className="panel data-panel"><PanelHeading eyebrow="Operação de campo" title="Montar rotas" /><form className="route-builder" onSubmit={create}><label>Promotor<select value={promoterId} onChange={(e) => setPromoterId(e.target.value)}>{promoters.map((p) => <option key={p.id} value={p.id}>{p.username}</option>)}</select></label><label>Data<input type="date" value={routeDate} onChange={(e) => setRouteDate(e.target.value)} required /></label><div className="pdv-picker"><strong>PDVs da rota</strong>{pdvs.filter((pdv) => pdv.active).map((pdv) => <label className="check-row" key={pdv.id}><input type="checkbox" checked={selected.includes(pdv.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, pdv.id] : selected.filter((id) => id !== pdv.id))} />{pdv.name} <small>{pdv.clifor}</small></label>)}</div><button className="primary-button" disabled={!promoterId || !selected.length}><Route size={17} /> Salvar rota</button></form><ErrorNotice error={error} /><div className="route-list"><h3>Rotas em {routeDate}</h3>{routes.length ? routes.map((row) => <div className="route-row" key={`${row.id}-${row.pdv_id}`}><span className="order-badge">{row.order_index}</span><div><strong>{row.pdv_name}</strong><small>{row.promoter_name} · {row.clifor}</small></div></div>) : <EmptyState title="Sem rota nesta data" description="Selecione um promotor e PDVs para montar a sequência." />}</div></section>; }
 
-function VisitsScreen() { const [rows, setRows] = useState<Visit[]>([]); const [error, setError] = useState(""); useEffect(() => { requestJson<{ visits: Visit[] }>("/api/visits").then((data) => setRows(data.visits)).catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar visitas")); }, []); return <section className="panel data-panel"><PanelHeading eyebrow="Operação de campo" title="Visitas" /><ErrorNotice error={error} /><div className="table-wrap"><table><thead><tr><th>Promotor</th><th>PDV</th><th>Início</th><th>Fim</th><th>Status</th><th>Caixas</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.promoter_name}</td><td>{row.pdv_name}<small>{row.clifor}</small></td><td>{formatDate(row.started_at)}</td><td>{formatDate(row.completed_at)}</td><td><span className={`status-chip status-${row.status.toLowerCase()}`}>{row.status === "IN_PROGRESS" ? "Em andamento" : row.status === "COMPLETED" ? "Concluída" : row.status}</span></td><td>{row.boxes_generated ?? "—"}</td></tr>)}</tbody></table>{!rows.length ? <EmptyState title="Nenhuma visita" description="As visitas dos promotores aparecerão aqui." /> : null}</div></section>; }
+function VisitsScreen({ user }: { user: User }) {
+  const [rows, setRows] = useState<Visit[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    requestJson<{ visits: Visit[] }>("/api/visits" + (roleIsAdmin(user.role) ? "?audit=1" : "")).then((data) => setRows(data.visits))
+      .catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar visitas"));
+  }, []);
+  const canSeeCoordinates = roleIsAdmin(user.role);
+  return <section className="panel data-panel">
+    <PanelHeading eyebrow="Operação de campo" title="Visitas" />
+    <ErrorNotice error={error} />
+    <div className="table-wrap"><table>
+      <thead><tr><th>Promotor</th><th>PDV</th><th>Início</th><th>Fim</th><th>Status</th><th>Caixas</th>{canSeeCoordinates ? <th>Posição final</th> : null}</tr></thead>
+      <tbody>{rows.map((row) => {
+        const hasPosition = typeof row.end_latitude === "number" && typeof row.end_longitude === "number";
+        const mapUrl = hasPosition ? "https://www.openstreetmap.org/?mlat=" + row.end_latitude + "&mlon=" + row.end_longitude + "#map=17/" + row.end_latitude + "/" + row.end_longitude : "";
+        return <tr key={row.id}>
+          <td>{row.promoter_name}</td><td>{row.pdv_name}<small>{row.clifor}</small></td>
+          <td>{formatDate(row.started_at)}</td><td>{formatDate(row.completed_at)}</td>
+          <td><span className={"status-chip status-" + row.status.toLowerCase()}>{row.status === "IN_PROGRESS" ? "Em andamento" : row.status === "COMPLETED" ? "Concluída" : row.status}</span></td>
+          <td>{row.boxes_generated ?? "—"}</td>
+          {canSeeCoordinates ? <td>{hasPosition ? <><span>{row.end_latitude!.toFixed(5)}, {row.end_longitude!.toFixed(5)}</span>{row.end_accuracy == null ? null : <small>Precisão ±{Math.round(row.end_accuracy)} m</small>}<a className="link-button" href={mapUrl} target="_blank" rel="noreferrer">Abrir no mapa</a></> : "Sem posição"}</td> : null}
+        </tr>;
+      })}</tbody>
+    </table>{!rows.length ? <EmptyState title="Nenhuma visita" description="As visitas dos promotores aparecerão aqui." /> : null}</div>
+  </section>;
+}
+type LiveLocation = { user_id: string; username: string; latitude: number; longitude: number; accuracy: number | null; received_at: string; journey_started_at: string };
+type GpsHistoryLocation = { id: string; user_id: string; username: string; event: string; captured_at: string; latitude: number; longitude: number; accuracy: number | null };
+function GpsScreen() {
+  const [view, setView] = useState<"Ao vivo" | "Histórico">("Ao vivo");
+  const [liveRows, setLiveRows] = useState<LiveLocation[]>([]);
+  const [historyRows, setHistoryRows] = useState<GpsHistoryLocation[]>([]);
+  const [error, setError] = useState("");
+  const [updatedAt, setUpdatedAt] = useState("");
 
-function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) { const [tab, setTab] = useState<"Rota" | "Jornada" | "Histórico" | "Perfil">("Rota"); const [routes, setRoutes] = useState<RouteRow[]>([]); const [visits, setVisits] = useState<Visit[]>([]); const [error, setError] = useState(""); const [active, setActive] = useState<Visit | null>(null); const [pendingPdv, setPendingPdv] = useState<string | null>(null); const [justification, setJustification] = useState(""); const [boxes, setBoxes] = useState("0"); const [noProducts, setNoProducts] = useState(false); const [online, setOnline] = useState(navigator.onLine); const date = today(); async function load() { const [routeData, visitData] = await Promise.all([requestJson<{ routes: RouteRow[] }>(`/api/routes?date=${date}`), requestJson<{ visits: Visit[] }>("/api/visits")]); setRoutes(routeData.routes); setVisits(visitData.visits); setActive(visitData.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null); } useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar sua rota")); const onlineHandler = () => setOnline(true); const offlineHandler = () => setOnline(false); window.addEventListener("online", onlineHandler); window.addEventListener("offline", offlineHandler); return () => { window.removeEventListener("online", onlineHandler); window.removeEventListener("offline", offlineHandler); }; }, []); async function start(pdvId: string, reason = "") { setError(""); try { await requestJson("/api/visits", { method: "POST", body: JSON.stringify({ pdvId, justification: reason }) }); setPendingPdv(null); setJustification(""); await load(); setTab("Jornada"); } catch (e) { const message = e instanceof Error ? e.message : "Não foi possível iniciar"; if (message.includes("justificativa")) { setPendingPdv(pdvId); } else setError(message); } } async function finish(event: FormEvent) { event.preventDefault(); if (!active) return; try { await requestJson(`/api/visits/${active.id}/finish`, { method: "PATCH", body: JSON.stringify({ boxesGenerated: Number(boxes), noProductsFound: noProducts }) }); await load(); setTab("Rota"); } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível finalizar"); } } const doneIds = new Set(visits.filter((v) => v.status === "COMPLETED").map((v) => v.pdv_name)); return <div className="promoter-shell"><header className="promoter-header"><a className="brand" href="#rota"><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><div className="user-menu"><span className={`status-dot ${online ? "online" : "offline"}`} />{online ? "Online" : "Offline"}<button className="logout-button" onClick={onLogout}><LogOut size={16} /> Sair</button></div></header><main className="promoter-main"><p className="eyebrow">{user.companyName}</p><h1>{tab === "Rota" ? `Olá, ${user.username}.` : tab}</h1><p className="lede">{tab === "Rota" ? "Veja seus PDVs e inicie a próxima visita." : tab === "Jornada" ? "A visita em andamento fica concentrada aqui." : tab === "Histórico" ? "Suas visitas concluídas aparecem nesta lista." : "Seu acesso e estado da conexão."}</p><ErrorNotice error={error} />{!online ? <p className="form-note" role="status">Sem conexão. Você pode consultar os dados já carregados, mas iniciar ou finalizar a visita exige internet. As ações não ficam salvas para envio posterior.</p> : null}{tab === "Rota" ? <section className="promoter-list">{routes.length ? routes.map((row) => { const done = doneIds.has(row.pdv_name); return <article className="route-card" key={row.pdv_id}><span className="order-badge">{row.order_index}</span><div className="route-card-body"><p className="eyebrow">PDV {row.clifor}</p><h3>{row.pdv_name}</h3><p>{row.pdv_name}</p>{done ? <span className="status-chip status-completed">Concluída</span> : <button className="primary-button" type="button" disabled={Boolean(active) || !online} onClick={() => start(row.pdv_id)}>Iniciar visita</button>}</div></article>; }) : <EmptyState title="Sem rota hoje" description="Seu administrador ainda não montou uma rota para hoje." />}</section> : null}{tab === "Jornada" ? <section className="panel visit-panel">{active ? <><PanelHeading eyebrow="Visita em andamento" title={active.pdv_name} /><p>Início: {formatDate(active.started_at)}</p><form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" value={boxes} onChange={(e) => setBoxes(e.target.value)} required /></label><label className="check-row"><input type="checkbox" checked={noProducts} onChange={(e) => setNoProducts(e.target.checked)} /> Não encontrei produtos</label><button className="primary-button" type="submit" disabled={!online}><CheckCircle2 size={17} /> Finalizar visita</button></form></> : <EmptyState title="Nenhuma visita em andamento" description="Abra sua Rota e inicie um PDV." />}</section> : null}{tab === "Histórico" ? <section className="panel data-panel"><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Data</th><th>Status</th><th>Caixas</th></tr></thead><tbody>{visits.filter((v) => v.status !== "IN_PROGRESS").map((visit) => <tr key={visit.id}><td>{visit.pdv_name}</td><td>{formatDate(visit.started_at)}</td><td>{visit.status === "COMPLETED" ? "Concluída" : visit.status}</td><td>{visit.boxes_generated ?? "—"}</td></tr>)}</tbody></table></div></section> : null}{tab === "Perfil" ? <section className="panel profile-panel"><h2>{user.username}</h2><p>{roleLabels[user.role]} · {user.companyName}</p><p className="form-note">A fila offline completa e o vínculo de dispositivo serão adicionados na próxima fatia operacional.</p></section> : null}</main><nav className="bottom-nav" aria-label="Área do promotor">{(["Rota", "Jornada", "Histórico", "Perfil"] as const).map((item) => <button className={tab === item ? "active" : ""} key={item} type="button" onClick={() => setTab(item)}>{item === "Rota" ? <Route size={18} /> : item === "Jornada" ? <CalendarDays size={18} /> : item === "Histórico" ? <FileText size={18} /> : <Users size={18} />}{item}</button>)}</nav>{pendingPdv ? <div className="modal-backdrop"><section className="modal-card"><button className="modal-close" onClick={() => setPendingPdv(null)}><X size={18} /></button><p className="eyebrow">Quebra de sequência</p><h2>Explique antes de iniciar</h2><p>O sistema identificou que este não é o próximo PDV esperado. Informe o motivo para continuar.</p><textarea value={justification} onChange={(e) => setJustification(e.target.value)} minLength={10} maxLength={500} placeholder="Mínimo de 10 caracteres" /><button className="primary-button full-width" disabled={justification.trim().length < 10} onClick={() => start(pendingPdv, justification)}>Continuar visita</button></section></div> : null}</div>; }
+  async function loadLive(audit = false) {
+    const data = await requestJson<{ locations: LiveLocation[] }>("/api/gps/live" + (audit ? "?audit=1" : ""));
+    setLiveRows(data.locations);
+    setUpdatedAt(new Date().toISOString());
+    setError("");
+  }
 
-function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) { const allowed = user.role === "diretoria" ? navItems.filter((item) => ["Resumo", "Visitas", "Desempenho", "Auditoria"].includes(item.label)) : user.role === "supervisor" ? navItems.filter((item) => ["Resumo", "Visitas", "Revisão", "Desempenho"].includes(item.label)) : navItems; const [screen, setScreen] = useState<Screen>(user.role === "supervisor" ? "Revisão" : "Resumo"); const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ "Visão geral": true, "Operação de campo": true, Cadastros: true, Indicadores: true, Configuração: false, Segurança: false }); const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]); function render() { if (screen === "Resumo") return <SummaryScreen user={user} open={setScreen} />; if (screen === "Usuários") return <UsersScreen user={user} />; if (screen === "PDVs") return <PdvsScreen />; if (screen === "Produtos") return <ProductsScreen />; if (screen === "Rotas") return <RoutesScreenDetailed />; if (screen === "Visitas") return <VisitsScreen />; return <section className="panel single-panel"><EmptyState title={`${screen} em preparação`} description="Esta área já está protegida por perfil e aparecerá na navegação quando a regra de negócio for implementada." /></section>; } return <div className="app-layout"><aside className="sidebar"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><p className="sidebar-system">Sistema de execução no PDV</p><div className="company-switch"><span>Empresa</span><strong>{user.companyName}</strong><small>{roleLabels[user.role]}</small></div><nav aria-label="Navegação principal">{groups.map((group) => <div className="nav-group" key={group}><button className="nav-group-title" type="button" onClick={() => setOpenGroups({ ...openGroups, [group]: !openGroups[group] })}>{group}<span>{openGroups[group] ? "−" : "+"}</span></button>{openGroups[group] ? allowed.filter((item) => item.group === group).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "nav-item active" : "nav-item"} key={item.label} onClick={() => setScreen(item.label)} type="button"><span><Icon size={16} /></span>{item.label}</button>; }) : null}</div>)}</nav><div className="sidebar-account"><span className="user-avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span><div><strong>{user.username}</strong><span>{user.email || "E-mail não cadastrado"}</span><small>{roleLabels[user.role]}</small></div></div><div className="sidebar-footer"><span className="status-dot online" />Sessão ativa<button className="logout-button" onClick={onLogout}>Sair do sistema</button></div><p className="sidebar-legal">© Primor · Uso interno</p></aside><main className="main-content"><header className="mobile-header"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><span className="mobile-user">{user.username}</span><button className="logout-button" onClick={onLogout}>Sair</button></header>{render()}</main><nav className="bottom-nav admin-bottom-nav" aria-label="Navegação rápida">{allowed.filter((item) => ["Resumo", "Rotas", "Visitas", "Usuários"].includes(item.label)).slice(0, 4).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "active" : ""} key={item.label} type="button" onClick={() => setScreen(item.label)}><Icon size={18} />{item.label}</button>; })}</nav></div>; }
+  async function loadHistory(audit = false) {
+    const data = await requestJson<{ locations: GpsHistoryLocation[] }>("/api/gps/history" + (audit ? "?audit=1" : ""));
+    setHistoryRows(data.locations);
+    setUpdatedAt(new Date().toISOString());
+    setError("");
+  }
+
+  useEffect(() => {
+    if (view === "Histórico") {
+      loadHistory(true).catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar posições"));
+      return;
+    }
+    loadLive(true).catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar posições"));
+    const timer = window.setInterval(() => loadLive().catch((e) => setError(e instanceof Error ? e.message : "Erro ao atualizar posições")), 15000);
+    return () => window.clearInterval(timer);
+  }, [view]);
+
+  const refresh = () => (view === "Ao vivo" ? loadLive(true) : loadHistory(true))
+    .catch((e) => setError(e instanceof Error ? e.message : "Erro ao atualizar posições"));
+
+  return <section className="panel data-panel">
+    <PanelHeading eyebrow="Operação de campo" title="Monitoramento GPS" action={<button className="ghost-button" type="button" onClick={refresh}>Atualizar</button>} />
+    <div className="auth-tabs gps-tabs" role="tablist" aria-label="Posições GPS">
+      {(["Ao vivo", "Histórico"] as const).map((item) => <button className={view === item ? "auth-tab active" : "auth-tab"} type="button" role="tab" aria-selected={view === item} key={item} onClick={() => setView(item)}>{item}</button>)}
+    </div>
+    {view === "Ao vivo" ? <>
+      <p className="lede compact">Última posição recebida de cada Jornada aberta. O PWA atualiza enquanto está aberto e visível; a posição pode ficar desatualizada em segundo plano.</p>
+      <p className="form-note">Painel consultado: {updatedAt ? formatDate(updatedAt) : "—"}. Posição com mais de 2 minutos é marcada como desatualizada.</p>
+      <div className="table-wrap"><table><thead><tr><th>Promotor</th><th>Última posição</th><th>Precisão</th><th>Atualizada</th><th>Status</th><th /></tr></thead><tbody>
+        {liveRows.map((row) => {
+          const captured = new Date(row.received_at.replace(" ", "T") + (row.received_at.includes("Z") ? "" : "Z")).getTime();
+          const age = Date.now() - captured;
+          const fresh = Number.isFinite(age) && age <= 120000;
+          const mapUrl = "https://www.openstreetmap.org/?mlat=" + row.latitude + "&mlon=" + row.longitude + "#map=17/" + row.latitude + "/" + row.longitude;
+          return <tr key={row.user_id}><td>{row.username}</td><td>{row.latitude.toFixed(5)}, {row.longitude.toFixed(5)}</td><td>{row.accuracy == null ? "—" : "±" + Math.round(row.accuracy) + " m"}</td><td>{formatDate(row.received_at)}</td><td><span className={fresh ? "status-chip status-completed" : "status-chip status-incomplete"}>{fresh ? "Atual" : "Desatualizada"}</span></td><td><a className="link-button" href={mapUrl} target="_blank" rel="noreferrer">Abrir no mapa</a></td></tr>;
+        })}
+      </tbody></table>{!liveRows.length ? <EmptyState title="Nenhum Promotor enviando localização" description="A posição aparece quando a Jornada está aberta e o PWA está visível." /> : null}</div>
+    </> : <>
+      <p className="lede compact">Inícios e encerramentos de Jornada registrados. A tela mostra até 100 posições mais recentes.</p>
+      <p className="form-note">Consulta registrada na Auditoria. Última consulta: {updatedAt ? formatDate(updatedAt) : "—"}.</p>
+      <div className="table-wrap"><table><thead><tr><th>Promotor</th><th>Evento</th><th>Data e hora</th><th>Posição</th><th>Precisão</th><th /></tr></thead><tbody>
+        {historyRows.map((row) => {
+          const mapUrl = "https://www.openstreetmap.org/?mlat=" + row.latitude + "&mlon=" + row.longitude + "#map=17/" + row.latitude + "/" + row.longitude;
+          return <tr key={row.id}><td>{row.username}</td><td>{row.event}</td><td>{formatDate(row.captured_at)}</td><td>{row.latitude.toFixed(5)}, {row.longitude.toFixed(5)}</td><td>{row.accuracy == null ? "—" : "±" + Math.round(row.accuracy) + " m"}</td><td><a className="link-button" href={mapUrl} target="_blank" rel="noreferrer">Abrir no mapa</a></td></tr>;
+        })}
+      </tbody></table>{!historyRows.length ? <EmptyState title="Nenhuma posição registrada" description="Inícios e finais de Jornada aparecerão aqui quando houver coordenadas." /> : null}</div>
+    </>}
+    <ErrorNotice error={error} />
+  </section>;
+}
+function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const [tab, setTab] = useState<"Rota" | "Jornada" | "Histórico" | "Perfil">("Rota");
+  const [routes, setRoutes] = useState<RouteRow[]>([]);
+  const [visits, setVisits] = useState<Visit[]>([]);
+  const [error, setError] = useState("");
+  const [active, setActive] = useState<Visit | null>(null);
+  const [journey, setJourney] = useState<Journey | null>(null);
+  const [gpsStatus, setGpsStatus] = useState("Jornada fechada");
+  const [gpsConsent, setGpsConsent] = useState(false);
+  const [pendingPdv, setPendingPdv] = useState<string | null>(null);
+  const [justification, setJustification] = useState("");
+  const [boxes, setBoxes] = useState("0");
+  const [noProducts, setNoProducts] = useState(false);
+  const [online, setOnline] = useState(navigator.onLine);
+  const date = today();
+
+  async function load() {
+    const [routeData, visitData, journeyData] = await Promise.all([
+      requestJson<{ routes: RouteRow[] }>("/api/routes?date=" + date),
+      requestJson<{ visits: Visit[] }>("/api/visits"),
+      requestJson<{ journey: Journey | null }>("/api/journeys/current"),
+    ]);
+    setRoutes(routeData.routes);
+    setVisits(visitData.visits);
+    setActive(visitData.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null);
+    setJourney(journeyData.journey);
+  }
+
+  useEffect(() => {
+    load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar sua rota"));
+    const onlineHandler = () => setOnline(true);
+    const offlineHandler = () => setOnline(false);
+    window.addEventListener("online", onlineHandler);
+    window.addEventListener("offline", offlineHandler);
+    return () => {
+      window.removeEventListener("online", onlineHandler);
+      window.removeEventListener("offline", offlineHandler);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!journey) {
+      setGpsStatus("Jornada fechada");
+      return;
+    }
+    if (!online) {
+      setGpsStatus("Sem conexão; posição não atualizada");
+      return;
+    }
+    if (!navigator.geolocation) {
+      setGpsStatus("GPS indisponível neste navegador");
+      return;
+    }
+
+    let timerId: number | undefined;
+    let capturing = false;
+    const capturePosition = () => {
+      if (document.visibilityState !== "visible") {
+        setGpsStatus("Pausado: PWA em segundo plano");
+        return;
+      }
+      if (capturing) return;
+      capturing = true;
+      setGpsStatus("Lendo posição");
+      navigator.geolocation.getCurrentPosition((position) => {
+        if (document.visibilityState !== "visible") {
+          capturing = false;
+          setGpsStatus("Pausado: PWA em segundo plano");
+          return;
+        }
+        setGpsStatus("Enviando posição");
+        requestJson("/api/journeys/location", {
+          method: "POST",
+          body: JSON.stringify({
+            journeyId: journey.id,
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy: position.coords.accuracy,
+          }),
+        }).then(() => setGpsStatus("Posição atualizada"))
+          .catch(() => setGpsStatus("Falha ao enviar posição"))
+          .finally(() => { capturing = false; });
+      }, () => {
+        capturing = false;
+        setGpsStatus("Sem acesso ao GPS; confira a permissão do navegador");
+      }, { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
+    };
+    const startPolling = () => {
+      if (document.visibilityState !== "visible") {
+        setGpsStatus("Pausado: PWA em segundo plano");
+        return;
+      }
+      setGpsStatus("Aguardando posição");
+      capturePosition();
+      timerId = window.setInterval(capturePosition, 30000);
+    };
+    const onVisibilityChange = () => {
+      if (timerId !== undefined) {
+        window.clearInterval(timerId);
+        timerId = undefined;
+      }
+      if (document.visibilityState === "visible") startPolling();
+      else setGpsStatus("Pausado: PWA em segundo plano");
+    };
+    startPolling();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      if (timerId !== undefined) window.clearInterval(timerId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [journey?.id, online]);
+
+  async function startJourney() {
+    setError("");
+    try {
+      const position = await readCurrentPosition();
+      const data = await requestJson<{ journey: Journey }>("/api/journeys/start", {
+        method: "POST",
+        body: JSON.stringify({ locationNoticeAccepted: true, ...(position ?? {}) }),
+      });
+      setJourney(data.journey);
+      setGpsStatus(position ? "Jornada aberta; iniciando GPS" : "Jornada aberta sem posição inicial");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível iniciar a Jornada");
+    }
+  }
+
+  async function finishJourney() {
+    if (active) {
+      setError("Finalize a Visita antes de encerrar a Jornada.");
+      return;
+    }
+    if (!journey) return;
+    setError("");
+    try {
+      const position = await readCurrentPosition();
+      await requestJson("/api/journeys/finish", {
+        method: "POST",
+        body: JSON.stringify({ journeyId: journey.id, ...(position ?? {}) }),
+      });
+      setJourney(null);
+      setGpsStatus("Jornada encerrada");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível encerrar a Jornada");
+    }
+  }
+
+  async function start(pdvId: string, reason = "") {
+    if (!journey) {
+      setError("Abra a Jornada antes de iniciar uma Visita.");
+      setTab("Jornada");
+      return;
+    }
+    setError("");
+    try {
+      await requestJson("/api/visits", { method: "POST", body: JSON.stringify({ pdvId, justification: reason }) });
+      setPendingPdv(null);
+      setJustification("");
+      await load();
+      setTab("Jornada");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Não foi possível iniciar";
+      if (message.includes("justificativa")) setPendingPdv(pdvId);
+      else setError(message);
+    }
+  }
+
+  async function finish(event: FormEvent) {
+    event.preventDefault();
+    if (!active) return;
+    try {
+      const position = await readCurrentPosition();
+      await requestJson("/api/visits/" + active.id + "/finish", {
+        method: "PATCH",
+        body: JSON.stringify({ boxesGenerated: Number(boxes), noProductsFound: noProducts, ...(position ?? {}) }),
+      });
+      await load();
+      setTab("Rota");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível finalizar");
+    }
+  }
+
+  const doneIds = new Set(visits.filter((v) => v.status === "COMPLETED").map((v) => v.pdv_name));
+  return <div className="promoter-shell">
+    <header className="promoter-header"><a className="brand" href="#rota"><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><div className="user-menu"><span className={"status-dot " + (online ? "online" : "offline")} />{online ? "Online" : "Offline"}<button className="logout-button" onClick={onLogout}><LogOut size={16} /> Sair</button></div></header>
+    <main className="promoter-main">
+      <p className="eyebrow">{user.companyName}</p>
+      <h1>{tab === "Rota" ? "Olá, " + user.username + "." : tab}</h1>
+      <p className="lede">{tab === "Rota" ? "Veja seus PDVs e inicie a próxima visita." : tab === "Jornada" ? "Sua jornada e visita em andamento." : tab === "Histórico" ? "Suas visitas concluídas aparecem nesta lista." : "Seu acesso e estado da conexão."}</p>
+      <ErrorNotice error={error} />
+      {!online ? <p className="form-note" role="status">Sem conexão. A localização ao vivo será retomada quando a conexão voltar.</p> : null}
+      {tab === "Rota" ? <section className="promoter-list">{routes.length ? routes.map((row) => { const done = doneIds.has(row.pdv_name); return <article className="route-card" key={row.pdv_id}><span className="order-badge">{row.order_index}</span><div className="route-card-body"><p className="eyebrow">PDV {row.clifor}</p><h3>{row.pdv_name}</h3><p>{row.pdv_name}</p>{done ? <span className="status-chip status-completed">Concluída</span> : <button className="primary-button" type="button" disabled={Boolean(active) || !journey || !online} onClick={() => start(row.pdv_id)}>Iniciar visita</button>}</div></article>; }) : <EmptyState title="Sem rota hoje" description="Seu administrador ainda não montou uma rota para hoje." />}</section> : null}
+      {tab === "Jornada" ? <section className="panel visit-panel"><PanelHeading eyebrow="Jornada" title={journey ? "Em andamento" : "Encerrada"} />{journey ? <><p>Início: {formatDate(journey.started_at)}</p><p className="form-note" role="status"><MapPin size={16} /> GPS: {gpsStatus}. O PWA atualiza a posição enquanto fica aberto nesta tela.</p><button className="ghost-button" type="button" disabled={Boolean(active) || !online} onClick={finishJourney}>Encerrar Jornada</button></> : <><p>Abra a Jornada para compartilhar sua localização com o Admin enquanto o PWA estiver aberto. A coleta pausa quando o navegador fica em segundo plano.</p><label className="check-row"><input type="checkbox" checked={gpsConsent} onChange={(event) => setGpsConsent(event.target.checked)} /> Entendo e concordo com o envio da minha última posição durante a Jornada.</label><button className="primary-button" type="button" disabled={!online || !gpsConsent} onClick={startJourney}>Iniciar Jornada</button></>}{active ? <><PanelHeading eyebrow="Visita em andamento" title={active.pdv_name} /><p>Início: {formatDate(active.started_at)}</p><form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" value={boxes} onChange={(e) => setBoxes(e.target.value)} required /></label><label className="check-row"><input type="checkbox" checked={noProducts} onChange={(e) => setNoProducts(e.target.checked)} /> Não encontrei produtos</label><button className="primary-button" type="submit" disabled={!online}><CheckCircle2 size={17} /> Finalizar visita</button></form></> : <EmptyState title="Nenhuma visita em andamento" description={journey ? "Abra sua Rota e inicie um PDV." : "Inicie a Jornada antes de abrir um PDV."} />}</section> : null}
+      {tab === "Histórico" ? <section className="panel data-panel"><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Data</th><th>Status</th><th>Caixas</th></tr></thead><tbody>{visits.filter((v) => v.status !== "IN_PROGRESS").map((visit) => <tr key={visit.id}><td>{visit.pdv_name}</td><td>{formatDate(visit.started_at)}</td><td>{visit.status === "COMPLETED" ? "Concluída" : visit.status}</td><td>{visit.boxes_generated ?? "—"}</td></tr>)}</tbody></table></div></section> : null}
+      {tab === "Perfil" ? <section className="panel profile-panel"><h2>{user.username}</h2><p>{roleLabels[user.role]} · {user.companyName}</p><p className="form-note">A Jornada compartilha a última posição somente enquanto aberta; esse envio não funciona com o PWA em segundo plano.</p></section> : null}
+    </main>
+    <nav className="bottom-nav" aria-label="Área do promotor">{(["Rota", "Jornada", "Histórico", "Perfil"] as const).map((item) => <button className={tab === item ? "active" : ""} key={item} type="button" onClick={() => setTab(item)}>{item === "Rota" ? <Route size={18} /> : item === "Jornada" ? <CalendarDays size={18} /> : item === "Histórico" ? <FileText size={18} /> : <Users size={18} />}{item}</button>)}</nav>
+    {pendingPdv ? <div className="modal-backdrop"><section className="modal-card"><button className="modal-close" onClick={() => setPendingPdv(null)}><X size={18} /></button><p className="eyebrow">Quebra de sequência</p><h2>Explique antes de iniciar</h2><p>O sistema identificou que este não é o próximo PDV esperado. Informe o motivo para continuar.</p><textarea value={justification} onChange={(e) => setJustification(e.target.value)} minLength={10} maxLength={500} placeholder="Mínimo de 10 caracteres" /><button className="primary-button full-width" disabled={justification.trim().length < 10} onClick={() => start(pendingPdv, justification)}>Continuar visita</button></section></div> : null}
+  </div>;
+}
+function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) { const allowed = user.role === "diretoria" ? navItems.filter((item) => ["Resumo", "Visitas", "Desempenho", "Auditoria"].includes(item.label)) : user.role === "supervisor" ? navItems.filter((item) => ["Resumo", "Visitas", "Revisão", "Desempenho"].includes(item.label)) : navItems.filter((item) => item.label !== "GPS" || roleIsAdmin(user.role)); const [screen, setScreen] = useState<Screen>(user.role === "supervisor" ? "Revisão" : "Resumo"); const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ "Visão geral": true, "Operação de campo": true, Cadastros: true, Indicadores: true, Configuração: false, Segurança: false }); const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]); function render() { if (screen === "Resumo") return <SummaryScreen user={user} open={setScreen} />; if (screen === "Usuários") return <UsersScreen user={user} />; if (screen === "PDVs") return <PdvsScreen />; if (screen === "Produtos") return <ProductsScreen />; if (screen === "Rotas") return <RoutesScreenDetailed />; if (screen === "Visitas") return <VisitsScreen user={user} />; if (screen === "GPS" && roleIsAdmin(user.role)) return <GpsScreen />; return <section className="panel single-panel"><EmptyState title={`${screen} em preparação`} description="Esta área já está protegida por perfil e aparecerá na navegação quando a regra de negócio for implementada." /></section>; } return <div className="app-layout"><aside className="sidebar"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><p className="sidebar-system">Sistema de execução no PDV</p><div className="company-switch"><span>Empresa</span><strong>{user.companyName}</strong><small>{roleLabels[user.role]}</small></div><nav aria-label="Navegação principal">{groups.map((group) => <div className="nav-group" key={group}><button className="nav-group-title" type="button" onClick={() => setOpenGroups({ ...openGroups, [group]: !openGroups[group] })}>{group}<span>{openGroups[group] ? "−" : "+"}</span></button>{openGroups[group] ? allowed.filter((item) => item.group === group).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "nav-item active" : "nav-item"} key={item.label} onClick={() => setScreen(item.label)} type="button"><span><Icon size={16} /></span>{item.label}</button>; }) : null}</div>)}</nav><div className="sidebar-account"><span className="user-avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span><div><strong>{user.username}</strong><span>{user.email || "E-mail não cadastrado"}</span><small>{roleLabels[user.role]}</small></div></div><div className="sidebar-footer"><span className="status-dot online" />Sessão ativa<button className="logout-button" onClick={onLogout}>Sair do sistema</button></div><p className="sidebar-legal">© Primor · Uso interno</p></aside><main className="main-content"><header className="mobile-header"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><span className="mobile-user">{user.username}</span><button className="logout-button" onClick={onLogout}>Sair</button></header>{render()}</main><nav className="bottom-nav admin-bottom-nav" aria-label="Navegação rápida">{allowed.filter((item) => ["Resumo", "Rotas", "Visitas", "GPS", "Usuários"].includes(item.label)).slice(0, 5).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "active" : ""} key={item.label} type="button" onClick={() => setScreen(item.label)}><Icon size={18} />{item.label}</button>; })}</nav></div>; }
 
 function App() { const [auth, setAuth] = useState<{ status: "loading" | "login" | "password" | "app"; user?: User }>({ status: "loading" }); useEffect(() => { requestJson<{ user: User }>("/api/me").then(({ user }) => setAuth({ status: user.mustChangePassword ? "password" : "app", user })).catch(() => setAuth({ status: "login" })); }, []); if (auth.status === "loading") return <LoadingScreen />; if (auth.status === "login") return <LoginScreen onAuthenticated={(user) => setAuth({ status: user.mustChangePassword ? "password" : "app", user })} />; if (auth.status === "password") return <ChangePasswordScreen user={auth.user!} onChanged={(user) => setAuth({ status: "app", user })} />; return roleIsPromoter(auth.user!.role) ? <PromoterApp user={auth.user!} onLogout={() => setAuth({ status: "login" })} /> : <AdminApp user={auth.user!} onLogout={() => setAuth({ status: "login" })} />; }
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
