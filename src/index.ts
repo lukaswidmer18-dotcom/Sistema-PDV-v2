@@ -6,7 +6,7 @@ import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateCheck
 type Bindings = { DB: D1Database; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
-type MasterRow = { id: string; username: string; email: string; active: number; mfa_enabled?: number; mfa_verified?: number; mfa_secret_ciphertext?: string | null };
+type MasterRow = { id: string; username: string; email: string; active: number; password_hash?: string | null; must_change_password?: number; temporary_password_expires_at?: string | null; mfa_enabled?: number; mfa_verified?: number; mfa_secret_ciphertext?: string | null };
 type AuthContext = Context<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>;
 
 const SESSION_TTL_SECONDS = 60 * 60 * 8;
@@ -92,8 +92,8 @@ async function syncAuthUser(c:AuthContext,db:D1Database,userId:string){
   if(!user.active)await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(userId).run();
 }
 async function requireUser(c: AuthContext) { const user = await currentUser(c); if (!user) { c.status(401); return null; } return user; }
-async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active,m.mfa_enabled,s.mfa_verified,m.mfa_secret_ciphertext FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
-async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } return master; }
+async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active,m.password_hash,m.must_change_password,m.temporary_password_expires_at,m.mfa_enabled,s.mfa_verified,m.mfa_secret_ciphertext FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
+async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } if (master.must_change_password) { c.status(403); return null; } return master; }
 async function writeMasterAudit(c: AuthContext, masterId: string, action: string, options: { customerId?: string; companyId?: string; supportSessionId?: string; detail?: string } = {}) {
   await c.env.DB.prepare(`INSERT INTO master_audit_log (id,master_user_id,customer_id,company_id,support_session_id,action,detail) VALUES (?1,?2,?3,?4,?5,?6,?7)`)
     .bind(crypto.randomUUID(), masterId, options.customerId ?? null, options.companyId ?? null, options.supportSessionId ?? null, action, options.detail ?? null).run();
@@ -135,15 +135,26 @@ app.post("/master/bootstrap", async (c) => {
 });
 app.post("/master/login", async (c) => {
   const body = await c.req.json<{ username?: unknown; password?: unknown }>(); const username = normalizePersonName(body.username);
-  const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash FROM master_users WHERE username_key=?1")
+  const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash,must_change_password,temporary_password_expires_at FROM master_users WHERE username_key=?1")
     .bind(personNameKey(username)).first<MasterRow & { password_hash: string | null }>();
-  if (!validPersonName(username) || typeof body.password !== "string" || !master?.active || !master.password_hash || !(await verifyPassword(body.password, master.password_hash))) return c.json({ error: "Nome ou senha invalidos" }, 401);
+  const expired = Boolean(master?.must_change_password && master.temporary_password_expires_at && master.temporary_password_expires_at <= new Date().toISOString().slice(0, 19).replace("T", " "));
+  if (!validPersonName(username) || typeof body.password !== "string" || !master?.active || expired || !master.password_hash || !(await verifyPassword(body.password, master.password_hash))) return c.json({ error: "Nome ou senha invalidos" }, 401);
   const token = crypto.randomUUID() + crypto.randomUUID();
   await c.env.DB.prepare("INSERT INTO master_sessions (id,master_user_id,token_hash,expires_at,mfa_verified) VALUES (?1,?2,?3,datetime('now','+8 hours'),1)").bind(crypto.randomUUID(), master.id, await hashToken(token)).run();
   await c.env.DB.prepare("UPDATE master_users SET last_login_at=datetime('now') WHERE id=?1").bind(master.id).run();
   setPrivateCookie(c, masterCookieName(c), token, SESSION_TTL_SECONDS);
   await writeMasterAudit(c, master.id, "master.login");
-  return c.json({ user: { id: master.id, username: master.username, email: master.email } });
+  return c.json({ user: { id: master.id, username: master.username, email: master.email, mustChangePassword: Boolean(master.must_change_password) } });
+});
+app.post("/master/change-password", async (c) => {
+  const master = await currentMaster(c); if (!master) return c.json({ error: "Nao autenticado" }, 401);
+  if (!master.must_change_password) return c.json({ error: "A conta nao precisa trocar a senha temporaria" }, 409);
+  const body = await c.req.json<{ password?: unknown; confirmation?: unknown }>();
+  if (!validNewPassword(body.password, master.username) || body.password !== body.confirmation || !master.password_hash || await verifyPassword(body.password as string, master.password_hash)) return bad(c, "A nova senha deve ter 8-128 caracteres, ser diferente da temporaria e coincidir nos dois campos");
+  const updated = await c.env.DB.prepare("UPDATE master_users SET password_hash=?1,must_change_password=0,temporary_password_expires_at=NULL WHERE id=?2 AND must_change_password=1").bind(await hashPassword(body.password as string), master.id).run();
+  if (!updated.meta.changes) return c.json({ error: "A senha temporaria ja foi usada" }, 409);
+  await writeMasterAudit(c, master.id, "master.password.changed");
+  return c.json({ user: { id: master.id, username: master.username, email: master.email, mustChangePassword: false } });
 });
 app.post("/master/mfa/setup", async (c) => {
   const master=await currentMaster(c);if(!master)return c.json({error:"Não autenticado"},401);
@@ -177,14 +188,14 @@ app.get("/master/team", async (c) => {
   return c.json({ users: rows.results });
 });
 app.post("/master/team", async (c) => {
-  const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
-  const body = await c.req.json<{ username?: unknown; email?: unknown; password?: unknown }>(); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
-  if (!validPersonName(username) || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !validNewPassword(body.password,username)) return bad(c,"Informe nome, e-mail e uma senha forte com pelo menos 8 caracteres");
-  const id = crypto.randomUUID();
-  try { await c.env.DB.prepare("INSERT INTO master_users (id,username,username_key,email,password_hash) VALUES (?1,?2,?3,?4,?5)").bind(id,username,personNameKey(username),email,await hashPassword(body.password as string)).run(); }
-  catch { return bad(c,"Já existe uma conta Master com esse nome",409); }
+  const master = await requireMaster(c); if (!master) return c.json({ error: "Nao autenticado" }, 401);
+  const body = await c.req.json<{ username?: unknown; email?: unknown }>(); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
+  if (!validPersonName(username) || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(c,"Informe nome e e-mail validos");
+  const id = crypto.randomUUID(); const temporaryPassword = generateTemporaryPassword();
+  try { await c.env.DB.prepare("INSERT INTO master_users (id,username,username_key,email,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,1,datetime('now','+7 days'))").bind(id,username,personNameKey(username),email,await hashPassword(temporaryPassword)).run(); }
+  catch { return bad(c,"Ja existe uma conta Master com esse nome",409); }
   await writeMasterAudit(c,master.id,"master.user.create",{detail:`Conta criada para ${username}`});
-  return c.json({ id },201);
+  return c.json({ id, temporaryPassword, expiresInDays: 7 },201);
 });
 app.patch("/master/team/:id", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
@@ -200,13 +211,13 @@ app.patch("/master/team/:id", async (c) => {
 app.post("/master/team/:id/reset-password", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
   const id=c.req.param("id"); if(id===master.id)return bad(c,"Use a recuperação assistida para redefinir a própria senha",409); const temporaryPassword=generateTemporaryPassword();
-  const result=await c.env.DB.prepare("UPDATE master_users SET password_hash=?1 WHERE id=?2 AND active=1").bind(await hashPassword(temporaryPassword),id).run();
+  const result=await c.env.DB.prepare("UPDATE master_users SET password_hash=?1,must_change_password=1,temporary_password_expires_at=datetime('now','+7 days') WHERE id=?2 AND active=1").bind(await hashPassword(temporaryPassword),id).run();
   if(!result.meta.changes)return c.json({error:"Conta ativa não encontrada"},404);
   await c.env.DB.prepare("DELETE FROM master_sessions WHERE master_user_id=?1").bind(id).run();
   await writeMasterAudit(c,master.id,"master.password.reset",{detail:`Senha redefinida para conta ${id}`});
   return c.json({temporaryPassword});
 });
-app.get("/master/me", async (c) => { const master = await currentMaster(c); return master ? c.json({ user: { id: master.id, username: master.username, email: master.email }, }) : c.json({ error: "Não autenticado" }, 401); });
+app.get("/master/me", async (c) => { const master = await currentMaster(c); return master ? c.json({ user: { id: master.id, username: master.username, email: master.email, mustChangePassword: Boolean(master.must_change_password) } }) : c.json({ error: "Nao autenticado" }, 401); });
 app.post("/master/logout", async (c) => {
   const master = await currentMaster(c); const token = getCookie(c, masterCookieName(c));
   if (token) await c.env.DB.prepare("DELETE FROM master_sessions WHERE token_hash=?1").bind(await hashToken(token)).run();
