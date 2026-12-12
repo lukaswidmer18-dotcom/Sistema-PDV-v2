@@ -2,6 +2,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validateVisitCompletion } from "./visit-domain";
+import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormField, type FormKind } from "./form-fields-model";
 
 type Bindings = { DB: D1Database; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -420,6 +421,54 @@ app.put("/checklist/draft", async (c) => {
   items.forEach((item,index) => statements.push(db.prepare("INSERT INTO checklist_items (id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos,photo_required,active) VALUES (?1,?2,?3,?4,?5,'photo',?6,?7,?8,0,?9)").bind(crypto.randomUUID(),actor.company_id,id,index+1,item.label,item.required?1:0,item.required?1:0,item.maxPhotos,item.active?1:0)));
   await db.batch(statements);
   return c.json({ draftId:id, itemCount:items.length });
+});
+
+app.get("/form-fields/config", async (c) => {
+  const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const rows = await operationDatabase(c).prepare("SELECT form_kind,field_key,label,answer_type,required,active FROM form_field_configs WHERE company_id=?1 ORDER BY form_kind,position")
+    .bind(actor.company_id).all<{form_kind:FormKind;field_key:string;label:string;answer_type:AnswerType;required:number;active:number}>();
+  const forms = Object.fromEntries(formSections.map(({kind}) => {
+    const stored = rows.results.filter((row) => row.form_kind === kind);
+    const fields:FormField[] = stored.length ? stored.map((row) => ({
+      key:row.field_key,label:row.label,answerType:row.answer_type,required:Boolean(row.required),active:Boolean(row.active),
+      locked:coreFields[kind].some((field) => field.key === row.field_key),
+    })) : coreFields[kind].map((field) => ({...field}));
+    return [kind,fields];
+  })) as Record<FormKind,FormField[]>;
+  return c.json({forms});
+});
+
+app.put("/form-fields/:kind", async (c) => {
+  const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const kind = c.req.param("kind") as FormKind;
+  if (!formSections.some((section) => section.kind === kind)) return bad(c,"Formulário inválido");
+  const body = await c.req.json<{fields?:unknown}>();
+  if (!Array.isArray(body.fields) || body.fields.length < coreFields[kind].length || body.fields.length > 40) return bad(c,"Informe os campos essenciais e até 40 campos no total");
+  const fields:FormField[] = [];
+  const seen = new Set<string>();
+  for (const raw of body.fields) {
+    if (!raw || typeof raw !== "object") return bad(c,"Campo inválido");
+    const field = raw as Record<string,unknown>;
+    const key = typeof field.key === "string" ? field.key : "";
+    const label = typeof field.label === "string" ? field.label.trim() : "";
+    if (!key || seen.has(key) || !label || label.length > 120 || typeof field.required !== "boolean" || typeof field.active !== "boolean") return bad(c,"Chave, rótulo ou estado inválido");
+    const core = coreFields[kind].find((item) => item.key === key);
+    if (core) {
+      if (field.answerType !== core.answerType || field.required !== core.required || field.active !== true) return bad(c,"Campos essenciais não podem mudar de tipo, obrigatoriedade ou estado");
+    } else if (!/^extra_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key) || !extraAnswerTypes.some((item) => item.value === field.answerType)) return bad(c,"Tipo ou chave de campo extra inválido");
+    seen.add(key);
+    fields.push({key,label,answerType:field.answerType as AnswerType,required:field.required,active:field.active,locked:Boolean(core)});
+  }
+  if (coreFields[kind].some((field) => !seen.has(field.key))) return bad(c,"Todos os campos essenciais devem estar presentes");
+  const db = operationDatabase(c);
+  await db.batch([
+    db.prepare("DELETE FROM form_field_configs WHERE company_id=?1 AND form_kind=?2").bind(actor.company_id,kind),
+    ...fields.map((field,index) => db.prepare("INSERT INTO form_field_configs (id,company_id,form_kind,field_key,label,answer_type,required,active,position) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)")
+      .bind(crypto.randomUUID(),actor.company_id,kind,field.key,field.label,field.answerType,field.required?1:0,field.active?1:0,index+1)),
+  ]);
+  return c.json({ok:true,fields});
 });
 
 app.get("/regions", async (c) => {
