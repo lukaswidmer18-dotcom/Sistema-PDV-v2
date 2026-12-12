@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Check, ClipboardCheck, X } from "lucide-react";
 import { requestJson } from "./api-client";
+import { VisitPhotosPanel } from "./visit-photos-panel";
 import "./review-screen.css";
 
-type ReviewItem={id:string;reason:string;audience:string;created_at:string;active:number;resolved_at:string|null;resolution_note:string|null;visit_id:string;visit_status:string;incomplete_reason:string|null;sequence_justification:string|null;promoter_name:string;pdv_name:string;clifor:string;reviewer_name:string|null};
+type ReviewItem={id:string;reason:string;audience:string;created_at:string;active:number;resolved_at:string|null;resolution_note:string|null;visit_id:string;visit_status:string;incomplete_reason:string|null;sequence_justification:string|null;promoter_name:string;pdv_name:string;clifor:string;reviewer_name:string|null;reviewer_role:string|null};
 const reasonLabel=(reason:string)=>reason==="route_deviation"?"Desvio da Rota":reason==="incomplete_without_facade"?"Visita incompleta sem foto da fachada":reason;
+const deciderLabel=(role:string|null)=>role==="supervisor"?"Decidida pelo Supervisor":null;
 const dateTime=(value:string)=>new Date(value.replace(" ","T")+(value.length===19?"Z":"")).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
 
 export function ReviewScreen(){
@@ -16,11 +18,17 @@ export function ReviewScreen(){
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [editing,setEditing]=useState<string|null>(null);
+  const [photosOf,setPhotosOf]=useState<string|null>(null);
   const [note,setNote]=useState("");
   const [busy,setBusy]=useState(false);
   async function load(currentState=state,currentPage=page){
     setLoading(true);setError("");
-    try{const result=await requestJson<{items:ReviewItem[];hasMore:boolean}>(`/api/review?state=${currentState}&page=${currentPage}`);setItems(result.items);setHasMore(result.hasMore);}
+    try{
+      const result=await requestJson<{items:ReviewItem[];hasMore:boolean}>(`/api/review?state=${currentState}&page=${currentPage}`);
+      // Decidir o último item de uma página depois da primeira deixa a página vazia: volta uma página em vez de mostrar "nenhuma pendência".
+      if(!result.items.length&&currentPage>1){setPage(currentPage-1);return;}
+      setItems(result.items);setHasMore(result.hasMore);
+    }
     catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível carregar a Revisão");}
     finally{setLoading(false);}
   }
@@ -40,7 +48,8 @@ export function ReviewScreen(){
     {!loading?<div className="review-list">{items.length?items.map((item)=><article className="review-card" key={item.id}><div className="review-card-top"><span className="review-kind"><AlertTriangle size={16}/>{reasonLabel(item.reason)}</span><time>{dateTime(item.created_at)}</time></div><h2>{item.pdv_name}</h2><p className="review-meta">{item.promoter_name} · Clifor {item.clifor} · Visita {item.visit_status==="IN_PROGRESS"?"em andamento":item.visit_status==="INCOMPLETE"?"incompleta":item.visit_status==="COMPLETED"?"concluída":item.visit_status}</p>
       {item.sequence_justification?<div className="review-reason"><strong>Justificativa da Rota</strong><p>{item.sequence_justification}</p></div>:null}
       {item.incomplete_reason?<div className="review-reason"><strong>Motivo da Visita incompleta</strong><p>{item.incomplete_reason}</p></div>:null}
-      {state==="resolved"?<div className="review-resolution"><ClipboardCheck size={18}/><div><strong>{item.reviewer_name??"Responsável"} · {item.resolved_at?dateTime(item.resolved_at):""}</strong><p>{item.resolution_note}</p></div></div>:null}
+      <button className="ghost-button" type="button" aria-expanded={photosOf===item.id} onClick={()=>setPhotosOf(photosOf===item.id?null:item.id)}>{photosOf===item.id?"Ocultar fotos e checklist":"Ver fotos e checklist"}</button>{photosOf===item.id?<VisitPhotosPanel visitId={item.visit_id}/>:null}
+      {state==="resolved"?<div className="review-resolution"><ClipboardCheck size={18}/><div><strong>{item.reviewer_name??"Responsável"} · {item.resolved_at?dateTime(item.resolved_at):""}</strong>{deciderLabel(item.reviewer_role)?<span className="review-decider">{deciderLabel(item.reviewer_role)}</span>:null}<p>{item.resolution_note}</p></div></div>:null}
       {state==="pending"?<div className="review-card-foot">{editing===item.id?<div className="review-editor"><label>Decisão da revisão<textarea autoFocus value={note} onChange={(event)=>setNote(event.target.value)} minLength={5} maxLength={500} placeholder="Registre o que foi conferido e a decisão tomada"/></label><div><button className="ghost-button" type="button" onClick={()=>{setEditing(null);setNote("");}}><X size={16}/> Cancelar</button><button className="primary-button" type="button" disabled={busy||note.trim().length<5} onClick={()=>void resolve(item.id)}><Check size={17}/>{busy?"Salvando...":"Marcar como revisada"}</button></div></div>:<button className="primary-button" type="button" onClick={()=>{setEditing(item.id);setNote("");setError("");}}>Registrar decisão</button>}</div>:null}
     </article>):<div className="review-empty"><ClipboardCheck size={29}/><h2>{state==="pending"?"Nenhuma pendência":"Nenhuma revisão concluída"}</h2><p>{state==="pending"?"Desvios de Rota e Visitas incompletas que exigem análise aparecerão aqui.":"As decisões registradas aparecerão aqui."}</p></div>}</div>:null}
     <nav className="review-pagination" aria-label="Páginas da revisão"><button className="ghost-button" type="button" disabled={page===1||loading} onClick={()=>setPage((value)=>value-1)}>Anterior</button><span>Página {page}</span><button className="ghost-button" type="button" disabled={!hasMore||loading} onClick={()=>setPage((value)=>value+1)}>Próxima</button></nav>

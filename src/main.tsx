@@ -7,7 +7,8 @@ import "./styles.css";
 import { readFieldPackage, saveFieldPackage, type FieldPackage } from "./field-package";
 import { coreFields, formSections } from "./form-fields-model";
 import { useSystemConfirm } from "./system-dialog";
-import { requestJson as sharedRequestJson } from "./api-client";
+import { describeApiError, requestJson as sharedRequestJson } from "./api-client";
+import type { PhotoGate } from "./visit-checklist";
 import { CoordinatesField, PdvCoordinatesCell } from "./pdv-coordinates-field";
 import { parseLatLng } from "./pdv-coordinates";
 
@@ -15,6 +16,8 @@ const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) 
 const ChecklistScreen = lazy(() => import("./checklist-screen").then((module) => ({ default: module.ChecklistScreen })));
 const FormFieldsScreen = lazy(() => import("./form-fields-screen").then((module) => ({ default: module.FormFieldsScreen })));
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
+const VisitChecklist = lazy(() => import("./visit-checklist").then((module) => ({ default: module.VisitChecklist })));
+const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
 const PerformanceScreen = lazy(() => import("./performance-screen").then((module) => ({ default: module.PerformanceScreen })));
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
 const DegustationScreen = lazy(() => import("./degustation-screen").then((module) => ({ default: module.DegustationScreen })));
@@ -409,6 +412,7 @@ function VisitsScreen() {
         <p>{record.kind==="validity"?`Validade ${record.expiration_date?.split("-").reverse().join("/")??"—"} · ${record.quantity} unidade(s)`:record.kind==="stockout"?(record.observation||"Ruptura registrada"):`Preço observado ${formatCurrency(record.observed_price)}${record.competitor_name?` · ${record.competitor_name}: ${formatCurrency(record.competitor_price)}`:""}`}</p>
         {record.extras.length?<dl>{record.extras.map((answer)=><div key={answer.key}><dt>{answer.label}</dt><dd>{typeof answer.value==="boolean"?(answer.value?"Sim":"Não"):String(answer.value)}</dd></div>)}</dl>:null}
       </article>)}</div>:<p className="form-note">Nenhum formulário registrado nesta Visita.</p>):null}
+      <Suspense fallback={<div className="visits-table-skeleton" aria-label="Carregando fotos"><span className="skeleton-line"/></div>}><VisitPhotosPanel visitId={selected.id}/></Suspense>
     </section>:null}
   </section>;
 }
@@ -436,6 +440,7 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [online, setOnline] = useState(navigator.onLine);
   const [cacheNotice, setCacheNotice] = useState("");
   const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null);
+  const [photoGate, setPhotoGate] = useState<PhotoGate>({ ready: false, missing: [] });
 
   useEffect(() => { setBoxes("0"); setNoProducts(false); }, [active?.id]);
 
@@ -552,7 +557,7 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
       const position = await readCurrentPosition();
       await requestJson(`/api/visits/${active.id}/finish`, { method: "PATCH", body: JSON.stringify({ boxesGenerated: Number(boxes), noProductsFound: noProducts, ...(position ?? {}) }) });
       await load(); setTab("Rota");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível finalizar a Visita"); }
+    } catch (cause) { setError(describeApiError(cause, "Não foi possível finalizar a Visita")); }
   }
 
   async function finishIncomplete(event: FormEvent) {
@@ -604,10 +609,12 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
             {activeProducts.length ? <ul>{activeProducts.map((product) => <li key={product.id}><strong>{product.name}</strong>{product.brand ? <span>{product.brand}</span> : null}</li>)}</ul> : <p className="form-note">Nenhum Produto vinculado a este PDV.</p>}
           </section>
           <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando formulários"><span className="skeleton-block large"/></div>}><VisitForms key={active.id} visitId={active.id} products={activeProducts} fields={formFields} records={formRecords} online={online} onSaved={async()=>{setNoProducts(false);await load();}}/></Suspense>
+          <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando etapas"><span className="skeleton-block large"/></div>}><VisitChecklist key={active.id} visitId={active.id} online={online} onReadinessChange={setPhotoGate}/></Suspense>
           <form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" value={boxes} onChange={(event) => setBoxes(event.target.value)} required /></label>
             <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => setNoProducts(event.target.checked)} /> Não encontrei produtos</label>
             {formRecords.length>0?<p className="form-note">Já há Produtos registrados nesta Visita; mantenha essa opção desmarcada.</p>:null}
-            <button className="primary-button" type="submit" disabled={!online}><CheckCircle2 size={17} /> Finalizar Visita</button>
+            <button className="primary-button" type="submit" disabled={!online || !photoGate.ready}><CheckCircle2 size={17} /> Finalizar Visita</button>
+            {!photoGate.ready ? <p className="form-note">Complete as fotos e etapas acima para finalizar a Visita.</p> : null}
           </form>
           <button className="ghost-button" type="button" onClick={() => setShowIncomplete(true)}>Não consegui concluir</button>
         </> : journey ? <>

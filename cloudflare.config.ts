@@ -33,6 +33,7 @@ export default defineConfig(({ mode }) => {
       },
       env: {
         DB: bindings.d1(database),
+        ...(isStaging ? { TURNSTILE_SITE_KEY: bindings.text(stagingTurnstileSiteKey) } : {}),
         ...Object.fromEntries(tenantDatabases.map(({ binding, id, name }) => [binding, bindings.d1({ id, name })])),
       },
       observability: {
