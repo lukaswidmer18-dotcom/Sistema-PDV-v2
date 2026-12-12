@@ -25,6 +25,7 @@ import { syncOnlyVerdict } from "./device-binding";
 import { bindAfterPasswordChange, gateDeviceLogin, syncOnlyNotice } from "./device-service";
 import { scoreCompletedVisitSafely } from "./execution-score-storage";
 import { createScoreRoutes } from "./score-routes";
+import { createImportRoutes } from "./import-routes";
 import { D1PhotoStorage } from "./photo-storage";
 import { readCoordinatePayload } from "./pdv-coordinates";
 import { parseGpsFilters } from "./gps-filters";
@@ -1885,6 +1886,7 @@ app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyD
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
+app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword }));
 
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));
 app.onError((error, c) => { if (error instanceof HTTPException) return error.getResponse(); console.error(JSON.stringify({ error: error.name, message: error.message, path: c.req.path })); return c.json({ error: "Erro interno" }, 500); });

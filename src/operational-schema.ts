@@ -37,6 +37,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   user_devices: ["id", "company_id", "user_id", "device_hash", "label", "status", "bound_at", "last_seen_at", "retired_at", "retired_reason", "sync_until"],
   device_release_requests: ["id", "company_id", "user_id", "device_hash", "label", "status", "attempts", "requested_at", "last_attempt_at", "decided_at", "decided_by", "decided_by_label"],
   device_events: ["id", "company_id", "user_id", "event_type", "device_label", "actor_id", "actor_label", "detail", "created_at"],
+  import_batches: ["id", "company_id", "kind", "file_name", "created_by", "created_by_name", "support_master_id", "row_count", "created_count", "updated_count", "unchanged_count", "error_count", "warning_count", "status", "note", "created_at"],
 };
 
 export type SchemaSpec = Readonly<Record<string, readonly string[]>>;
