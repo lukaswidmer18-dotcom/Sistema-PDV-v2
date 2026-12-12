@@ -4,8 +4,7 @@ import type { Context } from "hono";
 import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validatePriceCheck, validateStockout, validateValidity, validateVisitCompletion } from "./visit-domain";
 import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormField, type FormKind } from "./form-fields-model";
 import { validateExtraAnswers } from "./form-fields-domain";
-import { performanceQueries } from "./performance-queries";
-import { summarizePerformance, type DailyRow, type PlannedRow, type VisitRow } from "./performance-domain";
+import { companyLocalDate, loadPerformance } from "./performance-service";
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, generateReceiptCode, isPdfBytes, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
 import { decideDegustation, degustationUsage, findDegustationByReceipt, insertDegustationRequest, listDegustationRequests, readDegustationPdf } from "./degustation-storage";
 import { verifyTurnstile } from "./turnstile";
@@ -1304,16 +1303,8 @@ app.get("/performance", async (c) => {
     if(!row?.region_id)return c.json({error:"Supervisor sem Região ativa"},403);
     regionId=row.region_id;
   }
-  const queries=performanceQueries(Boolean(regionId));
-  const params=regionId?[actor.company_id,from,to,regionId]:[actor.company_id,from,to];
-  const db=operationDatabase(c);
-  const [planned,visits,daily]=await Promise.all([
-    db.prepare(queries.planned).bind(...params).all<PlannedRow>(),
-    db.prepare(queries.visits).bind(...params).all<VisitRow>(),
-    db.prepare(queries.daily).bind(...params).all<DailyRow>(),
-  ]);
-  const summary=summarizePerformance(planned.results,visits.results,daily.results);
-  return c.json({from,to,totals:summary.totals,daily:summary.daily,promoters:actor.role==="diretoria"?[]:summary.promoters});
+  const scope=actor.role==="diretoria"?{kind:"aggregate" as const}:regionId?{kind:"region" as const,regionId}:{kind:"company" as const};
+  return c.json(await loadPerformance(operationDatabase(c),{companyId:actor.company_id,from,to,...scope}));
 });
 app.get("/review", async (c) => {
   const actor=await requireUser(c);
@@ -1711,7 +1702,7 @@ app.get("/summary", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Resumo individual da Empresa não disponível para este perfil" }, 403);
   const company = actor.company_id;
   const reportDate = cleanText(c.req.query("date"), 10);
-  const date = isRealCalendarDate(reportDate) ? reportDate : new Date().toISOString().slice(0, 10);
+  const date = isRealCalendarDate(reportDate) ? reportDate : await companyLocalDate(operationDatabase(c), company);
   const [today, inProgress, promoters, routeStops, completedStops] = await Promise.all([
     operationDatabase(c).prepare("SELECT COUNT(*) AS n FROM visits WHERE company_id=?1 AND COALESCE(local_date,substr(started_at,1,10))=?2")
       .bind(company, date).first<{ n: number }>(),
