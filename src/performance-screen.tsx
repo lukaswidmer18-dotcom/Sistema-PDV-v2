@@ -1,17 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { BarChart3, CalendarDays, CheckCircle2, Package, Route } from "lucide-react";
+import { BarChart3, CalendarDays, CheckCircle2, Package, Route, Star } from "lucide-react";
 import { requestJson } from "./api-client";
 import "./performance-screen.css";
 
-type Figures={planned:number;covered:number;completed:number;incomplete:number;notAttended:number;boxes:number;coverage:number|null};
+type Figures={planned:number;covered:number;completed:number;incomplete:number;notAttended:number;boxes:number;coverage:number|null;score?:number|null;scoredVisits?:number};
+type ScoreRow={id:string;name:string;clifor?:string|null;score:number|null;scoredVisits:number};
 type PromoterRow=Figures&{id:string;name:string};
 type RegionRow=Figures&{id:string;name:string;promoters:number};
 type OtherRegions=Figures&{regionCount:number;promoters:number};
-type Summary={from:string;to:string;totals:Figures&{promoters:number};daily:Array<{day:string;completed:number;boxes:number}>;promoters:PromoterRow[];regions?:RegionRow[];otherRegions?:OtherRegions|null};
+type Summary={from:string;to:string;totals:Figures&{promoters:number};daily:Array<{day:string;completed:number;boxes:number}>;promoters:PromoterRow[];regions?:RegionRow[];otherRegions?:OtherRegions|null;scoreByPdv?:ScoreRow[];scoreByRegion?:ScoreRow[]};
 const inputDate=(date:Date)=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
 /** Últimos 7 dias até hoje. Calculado a cada montagem da tela: uma aba aberta de um dia para o outro não fica com datas velhas. */
 function defaultPeriod(){const end=new Date();const start=new Date(end);start.setDate(start.getDate()-6);return {from:inputDate(start),to:inputDate(end)};}
 const shortDate=(value:string)=>value.split("-").reverse().slice(0,2).join("/");
+/** Nota média (0 a 100): sem Visita completa pontuada no período é "Sem nota", nunca 0 (ticket 12). */
+const scoreLabel=(score:number|null|undefined)=>score===null||score===undefined?"Sem nota":score.toLocaleString("pt-BR",{maximumFractionDigits:1});
 const coverageLabel=(coverage:number|null)=>coverage===null?"Sem dado":`${coverage}%`;
 const coverageDetail=(totals:Figures)=>totals.planned?`${totals.covered} de ${totals.planned} paradas encerradas`:"Nenhuma parada encerrada no período";
 
@@ -39,6 +42,7 @@ export function PerformanceScreen({aggregateOnly}:{aggregateOnly:boolean}){
   const hasVisits=Boolean(summary?.daily.some((day)=>day.completed>0));
   const metrics=[
     {label:"Cobertura da rota",value:summary?coverageLabel(summary.totals.coverage):"Sem dado",detail:summary?coverageDetail(summary.totals):"",icon:Route},
+    {label:"Nota média",value:summary?scoreLabel(summary.totals.score):"Sem nota",detail:summary?.totals.scoredVisits?`${summary.totals.scoredVisits} Visita(s) com nota`:"Nenhuma Visita completa com nota",icon:Star},
     {label:"Visitas concluídas",value:summary?.totals.completed??0,detail:`${summary?.totals.incomplete??0} incompletas`,icon:CheckCircle2},
     {label:"Caixas abertas",value:summary?.totals.boxes??0,detail:"Nas visitas concluídas",icon:Package},
     {label:"Promotores na operação",value:summary?.totals.promoters??0,detail:"Com rota ou visita no período",icon:BarChart3},
@@ -55,11 +59,15 @@ export function PerformanceScreen({aggregateOnly}:{aggregateOnly:boolean}){
         {!hasVisits?<p className="performance-empty">Ainda não há Visitas concluídas neste período.</p>:null}
       </section>
       {aggregateOnly?<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Regiões</p><h2>Desempenho por Região</h2></div></div>
-        {regionRows.length?<div className="performance-table-wrap"><table><thead><tr><th>Região</th><th>Cobertura</th><th>Visitas</th><th>Caixas</th><th>Incompletas</th></tr></thead><tbody>{regionRows.map((row)=><tr key={row.id}><td><strong>{row.name}</strong></td><td><CoverageCell row={row}/></td><td>{row.completed}</td><td>{row.boxes}</td><td>{row.incomplete}</td></tr>)}</tbody></table></div>:<p className="performance-empty">Nenhuma Região com Promotores suficientes para aparecer sozinha. Os números entram no total da Empresa.</p>}
+        {regionRows.length?<div className="performance-table-wrap"><table><thead><tr><th>Região</th><th>Nota média</th><th>Cobertura</th><th>Visitas</th><th>Caixas</th><th>Incompletas</th></tr></thead><tbody>{regionRows.map((row)=><tr key={row.id}><td><strong>{row.name}</strong></td><td>{scoreLabel(row.score)}</td><td><CoverageCell row={row}/></td><td>{row.completed}</td><td>{row.boxes}</td><td>{row.incomplete}</td></tr>)}</tbody></table></div>:<p className="performance-empty">Nenhuma Região com Promotores suficientes para aparecer sozinha. Os números entram no total da Empresa.</p>}
       </section>:<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Equipe</p><h2>Desempenho por Promotor</h2></div></div>
-        {summary.promoters.length?<div className="performance-table-wrap"><table><thead><tr><th>Promotor</th><th>Cobertura</th><th>Visitas</th><th>Caixas</th><th>Incompletas</th></tr></thead><tbody>{summary.promoters.map((row)=><tr key={row.id}><td><strong>{row.name}</strong></td><td><CoverageCell row={row}/></td><td>{row.completed}</td><td>{row.boxes}</td><td>{row.incomplete}</td></tr>)}</tbody></table></div>:<p className="performance-empty">Nenhum Promotor com rota ou visita no período.</p>}
+        {summary.promoters.length?<div className="performance-table-wrap"><table><thead><tr><th>Promotor</th><th>Nota média</th><th>Cobertura</th><th>Visitas</th><th>Caixas</th><th>Incompletas</th></tr></thead><tbody>{summary.promoters.map((row)=><tr key={row.id}><td><strong>{row.name}</strong></td><td>{scoreLabel(row.score)}</td><td><CoverageCell row={row}/></td><td>{row.completed}</td><td>{row.boxes}</td><td>{row.incomplete}</td></tr>)}</tbody></table></div>:<p className="performance-empty">Nenhum Promotor com rota ou visita no período.</p>}
       </section>}
-      <p className="performance-note">Cobertura = paradas da Rota com Visita concluída ÷ paradas planejadas já encerradas. O dia da Rota fecha às 03:00 do dia seguinte, no fuso da Região; paradas de hoje e futuras só entram depois disso. Sem paradas encerradas, a cobertura aparece como "Sem dado". Visitas fora da Rota entram na contagem de Visitas, mas não na cobertura.</p>
+      {!aggregateOnly?<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Execução Perfeita</p><h2>Nota média por PDV e por Região</h2></div></div>
+        {summary.scoreByPdv?.length?<div className="performance-table-wrap"><table><thead><tr><th>PDV</th><th>Nota média</th><th>Visitas com nota</th></tr></thead><tbody>{summary.scoreByPdv.map((row)=><tr key={row.id}><td><strong>{row.name}</strong>{row.clifor?<small> {row.clifor}</small>:null}</td><td>{scoreLabel(row.score)}</td><td>{row.scoredVisits}</td></tr>)}</tbody></table></div>:<p className="performance-empty">Nenhuma Visita completa com nota neste período.</p>}
+        {summary.scoreByRegion&&summary.scoreByRegion.length>1?<div className="performance-table-wrap"><table><thead><tr><th>Região</th><th>Nota média</th><th>Visitas com nota</th></tr></thead><tbody>{summary.scoreByRegion.map((row)=><tr key={row.id}><td><strong>{row.name}</strong></td><td>{scoreLabel(row.score)}</td><td>{row.scoredVisits}</td></tr>)}</tbody></table></div>:null}
+      </section>:null}
+      <p className="performance-note">Cobertura = paradas da Rota com Visita concluída ÷ paradas planejadas já encerradas. O dia da Rota fecha às 03:00 do dia seguinte, no fuso da Região; paradas de hoje e futuras só entram depois disso. Sem paradas encerradas, a cobertura aparece como "Sem dado". Visitas fora da Rota entram na contagem de Visitas, mas não na cobertura. Nota média = média simples das notas (0 a 100) das Visitas completas do período; Visita incompleta, anulada ou sem Pilar aplicável fica sem nota, o que é diferente de zero.</p>
     </>:null}
   </section>;
 }
