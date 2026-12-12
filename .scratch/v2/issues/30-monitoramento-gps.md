@@ -67,3 +67,11 @@ Opções encontradas para uma futura versão instalável, ainda sem escolha: plu
 - Segurança/retensão: consulta isolada por Empresa, sessão encerrada ao desativar Promotor, posição ao vivo removida ao encerrar Jornada e limpeza de coordenadas/registros com mais de 12 meses ao abrir o Histórico GPS.
 - Limite desta entrega: GPS no painel é Admin-only até o sistema ter associação a Regiões para restringir o Supervisor. O PWA não mantém coleta em segundo plano e não armazena amostras sem rede.
 - Pré-requisito de execução: aplicar a migration 0007 ao D1 antes de publicar o Worker que contém estas rotas.
+
+### Estado atualizado do código — 11/12/2026
+
+- Os campos de precisão e as tabelas de posição ao vivo foram consolidados em `db/migrations/0009_gps_tracking.sql`; os endpoints de captura, consulta ao vivo e histórico e a tela GPS do Admin estão integrados a `src/index.ts` e `src/main.tsx`.
+- A tela do Promotor pede aceite explícito do aviso antes da Jornada, coleta a posição inicial/final quando o navegador permite e tenta enviar a última posição a cada 30 segundos. O navegador pode limitar o envio em segundo plano; não existe fila offline de amostras.
+- A tela Admin registra as consultas e mostra coordenadas sem encaminhá-las a um serviço de mapas externo. A posição final da Visita também aparece na lista após consulta auditada.
+- O aceite atual é uma barreira técnica provisória, não um texto jurídico aprovado. Os tickets 16 e 19 seguem abertos; GPS com Promotores reais continua bloqueado até registrar base legal, finalidade, retenção e aviso aprovados.
+- Antes de publicação, conferir se `0009_gps_tracking.sql` está aplicada no D1 correto e verificar o backup/rollback. Não usar este branch para dados reais até as validações jurídicas e a migração remota estarem confirmadas.
