@@ -676,3 +676,38 @@ button.status-pill:focus-visible { outline: 3px solid var(--pdv-focus); outline-
   .promoter-shell input:not([type="checkbox"]):not([type="radio"]), .promoter-shell select, .promoter-shell textarea,
   .auth-card input, .auth-card select { font-size: 16px; }
 }
+
+/* ==========================================================================
+   BARRA LATERAL DO ADMIN: mais respiro. Topo compacto (marca + subtítulo lado a lado),
+   o menu ocupa o espaço que sobra e só rola se precisar, rodapé numa faixa só.
+   Acrescenta e sobrepõe as regras acima; a largura sobe para 280 px em telas largas.
+   ========================================================================== */
+.sidebar { display: flex; flex-direction: column; gap: 0; padding: 22px 16px 14px; overflow: hidden; }
+.sidebar-head { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; row-gap: 2px; padding: 0 6px 18px; border-bottom: 1px solid var(--pdv-side-line); }
+.sidebar > .sidebar-head > .brand, .sidebar-head .brand { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; padding: 0; font-size: 1.3rem; }
+.sidebar-head .brand-mark { width: 40px; height: 40px; }
+.sidebar-head .sidebar-system { grid-column: 1 / -1; margin: 6px 0 0; padding: 0; border: 0; font-size: .76rem; line-height: 1.4; }
+.sidebar .company-switch { gap: 4px; margin: 18px 0 8px; padding: 12px 14px; border-radius: 12px; box-shadow: 3px 3px 0 var(--pdv-shadow); }
+.sidebar .company-switch strong { font-size: .95rem; line-height: 1.3; }
+.sidebar nav { flex: 1 1 auto; min-height: 0; gap: 2px; padding: 4px 2px 8px; overflow-y: auto; overscroll-behavior: contain; }
+.sidebar .nav-group { gap: 4px; margin-bottom: 6px; }
+.sidebar .nav-group-title { min-height: 36px; padding: 14px 10px 6px; font-size: .7rem; letter-spacing: .1em; }
+.sidebar .nav-item { gap: 12px; min-height: 44px; padding: 8px 12px; font-size: .92rem; }
+.sidebar .nav-item span { width: 28px; height: 28px; flex: 0 0 auto; }
+.sidebar-account { margin: 0; padding: 14px 6px 12px; grid-template-columns: 40px 1fr; gap: 12px; border-top: 1px solid var(--pdv-side-line); }
+.sidebar-account .user-avatar { width: 40px; height: 40px; }
+.sidebar-account strong { font-size: .95rem; }
+.sidebar .sidebar-footer { margin: 0; padding: 10px 6px 0; gap: 10px; border-top: 1px solid var(--pdv-side-line); }
+.sidebar .sidebar-legal { margin: 8px 6px 0; font-size: .68rem; }
+@media (min-width: 1100px) {
+  .sidebar { width: 280px; }
+  .main-content { margin-left: 312px; }
+}
+@media (max-height: 760px) {
+  .sidebar-head { padding-bottom: 12px; }
+  .sidebar-head .sidebar-system, .sidebar .sidebar-legal { display: none; }
+  .sidebar .company-switch { margin-top: 12px; }
+  .sidebar .nav-item { min-height: 40px; }
+  .sidebar-account { padding-top: 10px; }
+}
+.sidebar nav { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
