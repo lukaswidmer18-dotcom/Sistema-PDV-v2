@@ -62,3 +62,13 @@ export async function resendAll(items: readonly PendingItem[], request: RequestF
   }
   return { items: current, sent, already, rejected, stopped, message };
 }
+
+/** Resumo em português do resultado de um reenvio, para a janela de envios e para o aviso da tela. */
+export function describeResend(summary: Pick<ResendSummary, "sent" | "already" | "rejected" | "stopped" | "message">): string {
+  const parts: string[] = [];
+  if (summary.sent > 0) parts.push(summary.sent === 1 ? "1 envio concluído." : `${summary.sent} envios concluídos.`);
+  if (summary.already > 0) parts.push(summary.already === 1 ? "1 envio já estava no servidor e foi dispensado." : `${summary.already} envios já estavam no servidor e foram dispensados.`);
+  if (summary.rejected > 0) parts.push(summary.rejected === 1 ? "1 envio foi recusado pelo servidor; veja o motivo e descarte." : `${summary.rejected} envios foram recusados pelo servidor; veja o motivo e descarte.`);
+  if (summary.stopped && summary.message) parts.push(`${summary.message} O restante continua guardado.`);
+  return parts.join(" ");
+}

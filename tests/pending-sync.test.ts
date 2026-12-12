@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api-client";
 import type { PendingItem } from "../src/promoter-drafts";
-import { outcomeForFailure, resendAll, sendPending, type RequestFn } from "../src/pending-sync";
+import { describeResend, outcomeForFailure, resendAll, sendPending, type RequestFn } from "../src/pending-sync";
 
 const record = (overrides: Partial<PendingItem> = {}): PendingItem => ({
   id: "c1", kind: "form-record", visitId: "v1", createdAt: "2026-12-12T10:00:00.000Z", label: "Validade · Leite", payload: { kind: "validity", clientId: "c1" }, attempts: 0, ...overrides,
@@ -78,5 +78,24 @@ describe("resendAll", () => {
     const summary = await resendAll([record({ rejected: true, error: "Preencha Lote" })], request as unknown as RequestFn);
     expect(request).not.toHaveBeenCalled();
     expect(summary.items).toHaveLength(1);
+  });
+});
+
+describe("describeResend", () => {
+  const base = { sent: 0, already: 0, rejected: 0, stopped: false, message: "" };
+
+  it("resume enviados, já presentes e recusados com singular e plural", () => {
+    expect(describeResend({ ...base, sent: 1 })).toBe("1 envio concluído.");
+    expect(describeResend({ ...base, sent: 3, already: 2 })).toBe("3 envios concluídos. 2 envios já estavam no servidor e foram dispensados.");
+    expect(describeResend({ ...base, rejected: 1 })).toBe("1 envio foi recusado pelo servidor; veja o motivo e descarte.");
+    expect(describeResend({ ...base, rejected: 2 })).toBe("2 envios foram recusados pelo servidor; veja o motivo e descarte.");
+  });
+
+  it("explica que o restante ficou guardado quando o envio parou", () => {
+    expect(describeResend({ ...base, sent: 1, stopped: true, message: "Sem conexão." })).toBe("1 envio concluído. Sem conexão. O restante continua guardado.");
+  });
+
+  it("devolve texto vazio quando não havia nada a relatar", () => {
+    expect(describeResend(base)).toBe("");
   });
 });

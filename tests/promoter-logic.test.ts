@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FieldRoute, FieldVisit } from "../src/field-package";
 import {
-  completedPdvIds, formatDayMonth, pendingChipLabel, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason, visitLocalDate,
+  completedPdvIds, formatDayMonth, pdvIdsWithStatusToday, pendingChipLabel, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason, visitLocalDate,
 } from "../src/promoter-logic";
 
 const TZ = "America/Sao_Paulo";
@@ -89,4 +89,21 @@ describe("routeLoadState", () => {
     expect(routeLoadState({ loading: true, loadError: "", routeCount: 2 })).toBe("ready");
   });
   it("formata a pastilha de pendências", () => expect(pendingChipLabel(3)).toBe("3 a enviar"));
+});
+
+describe("pdvIdsWithStatusToday", () => {
+  it("filtra pelo estado pedido, só do dia de hoje, e ignora anuladas", () => {
+    const visits = [
+      visit({ pdv_id: "inc-hoje", status: "INCOMPLETE", local_date: "2026-12-12" }),
+      visit({ pdv_id: "inc-ontem", status: "INCOMPLETE", local_date: "2026-12-11" }),
+      visit({ pdv_id: "inc-anulada", status: "INCOMPLETE", local_date: "2026-12-12", annulled_at: "2026-12-12 18:00:00" }),
+      visit({ pdv_id: "concluida", local_date: "2026-12-12" }),
+    ];
+    expect([...pdvIdsWithStatusToday(visits, "INCOMPLETE", "2026-12-12", TZ)]).toEqual(["inc-hoje"]);
+  });
+
+  it("calcula o dia pelo início quando a Visita antiga não traz local_date", () => {
+    const old = visit({ pdv_id: "antiga", status: "INCOMPLETE", started_at: "2026-12-12 02:00:00" });
+    expect([...pdvIdsWithStatusToday([old], "INCOMPLETE", "2026-12-11", TZ)]).toEqual(["antiga"]);
+  });
 });

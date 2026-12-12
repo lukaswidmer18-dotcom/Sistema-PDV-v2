@@ -14,18 +14,21 @@ export function visitLocalDate(visit: VisitDay, timeZone: string | undefined): s
   return timeZone ? localDateInTimeZone(visit.started_at, timeZone) : null;
 }
 
+/** PDVs com Visita no estado pedido HOJE (dia local da Região), ignorando Visitas anuladas. */
+export function pdvIdsWithStatusToday(visits: readonly FieldVisit[], status: string, today: string, timeZone: string | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const visit of visits) {
+    if (visit.status !== status || visit.annulled_at) continue;
+    if (visitLocalDate(visit, timeZone) === today) ids.add(visit.pdv_id);
+  }
+  return ids;
+}
+
 /**
  * PDVs com Visita concluída HOJE. O pacote traz 7 dias de Visitas, então um PDV visitado ontem
  * não pode aparecer como concluído hoje nem perder o botão de iniciar.
  */
-export function completedPdvIds(visits: readonly FieldVisit[], today: string, timeZone: string | undefined): Set<string> {
-  const done = new Set<string>();
-  for (const visit of visits) {
-    if (visit.status !== "COMPLETED" || visit.annulled_at) continue;
-    if (visitLocalDate(visit, timeZone) === today) done.add(visit.pdv_id);
-  }
-  return done;
-}
+export const completedPdvIds = (visits: readonly FieldVisit[], today: string, timeZone: string | undefined): Set<string> => pdvIdsWithStatusToday(visits, "COMPLETED", today, timeZone);
 
 export const routesForDay = (routes: readonly FieldRoute[], day: string): FieldRoute[] => routes.filter((route) => route.route_date === day);
 

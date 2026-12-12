@@ -1,14 +1,25 @@
-import { StrictMode, Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { StrictMode, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, SlidersHorizontal, Database, Eye, EyeOff, FileText, LayoutDashboard, LockKeyhole, LogIn, LogOut, MapPin, Package, Plus, Route, ShieldCheck, Sparkles, Store, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import brandMark from "../design/marca/primor-tecla.svg";
 import "./styles.css";
-import { readFieldPackage, saveFieldPackage, type FieldPackage } from "./field-package";
+import { clearFieldPackage, readFieldPackage, saveFieldPackage, type FieldPackage } from "./field-package";
 import { coreFields, formSections } from "./form-fields-model";
 import type { MapSelection } from "./gps-map";
 import { useSystemConfirm } from "./system-dialog";
-import { requestJson as sharedRequestJson } from "./api-client";
+import { ApiError, SESSION_EXPIRED_MESSAGE, errorMessage, isAuthError, isNetworkFailure, isRetryableLater, onSessionExpired, requestJson as sharedRequestJson } from "./api-client";
+import { describeGps, geoFailureMessage, positionFields, readPositionResult, type GeoResult } from "./geo-position";
+import { completedPdvIds, pdvIdsWithStatusToday, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason } from "./promoter-logic";
+import { browserStorage, clearFinishDraft, closingPendingForVisit, closingPendingId, pruneDrafts, readFinishDraft, saveFinishDraft, type PendingItem } from "./promoter-drafts";
+import { describeResend } from "./pending-sync";
+import { forgetPromoter, offlinePromoterSession, rememberPromoter } from "./offline-session";
+import { useOutbox } from "./use-outbox";
+import { useJourneyGps } from "./use-journey-gps";
+import { useBackLayer, useBeforeUnloadGuard, useRootBackGuard } from "./use-back-layer";
+import { IncompleteDialog, JustificationDialog, PendingSheet } from "./promoter-dialogs";
+import { InProgressBanner, StatusStrip } from "./promoter-status";
+import { browserServiceWorkerHost, registerServiceWorker, warmPromoterChunks } from "./offline-shell";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
 const ChecklistScreen = lazy(() => import("./checklist-screen").then((module) => ({ default: module.ChecklistScreen })));
@@ -56,14 +67,6 @@ const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; group: stri
 ];
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> { return sharedRequestJson<T>(url, init); }
-function readCurrentPosition(): Promise<{ latitude: number; longitude: number; accuracy: number } | undefined> {
-  if (!navigator.geolocation) return Promise.resolve(undefined);
-  return new Promise((resolve) => navigator.geolocation.getCurrentPosition(
-    (position) => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }),
-    () => resolve(undefined),
-    { enableHighAccuracy: true, maximumAge: 0, timeout: 12_000 },
-  ));
-}
 function today() { const date = new Date(); const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, "0"); const day = String(date.getDate()).padStart(2, "0"); return `${year}-${month}-${day}`; }
 function formatDate(value: string | null) { return value ? new Date(value.replace(" ", "T") + (value.length === 19 ? "Z" : "")).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—"; }
 function formatCurrency(value: number | null) { return value === null ? "—" : value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
@@ -457,154 +460,289 @@ function GpsScreen() {
   </section>;
 }
 
-function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const [tab, setTab] = useState<"Rota" | "Jornada" | "Histórico" | "Perfil">("Rota");
+type PromoterTab = "Rota" | "Jornada" | "Histórico" | "Perfil";
+type ActionPhase = "reading" | "sending" | null;
+const NO_POSITION_PREFIX = "Sem posição:";
+
+function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onLogout: () => void; offlineStart?: boolean }) {
+  const [tab, setTab] = useState<PromoterTab>("Rota");
+  useEffect(() => { warmPromoterChunks([() => import("./visit-forms")]); }, []);
   const [routes, setRoutes] = useState<RouteRow[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
+  const [pdvs, setPdvs] = useState<FieldPackage["pdvs"]>([]);
+  const [packageInfo, setPackageInfo] = useState<{ localDate: string; timeZone: string } | null>(null);
   const [fieldProducts, setFieldProducts] = useState<FieldPackage["products"]>([]);
   const [formFields,setFormFields] = useState<FieldPackage["formFields"]>(coreFields);
   const [formRecords,setFormRecords] = useState<FieldPackage["formRecords"]>([]);
   const [journey, setJourney] = useState<Journey | null>(null);
-  const [journeyBusy, setJourneyBusy] = useState(false);
+  const [journeyKnown, setJourneyKnown] = useState(false);
+  const [journeyWarning, setJourneyWarning] = useState("");
+  const [journeyPhase, setJourneyPhase] = useState<ActionPhase>(null);
   const [gpsConsent, setGpsConsent] = useState(false);
-  const [gpsStatus, setGpsStatus] = useState("Jornada fechada");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [sessionVerified, setSessionVerified] = useState(!offlineStart);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [visitError, setVisitError] = useState("");
   const [active, setActive] = useState<Visit | null>(null);
+  const [startingPdv, setStartingPdv] = useState<string | null>(null);
+  const [visitPhase, setVisitPhase] = useState<ActionPhase>(null);
   const [pendingPdv, setPendingPdv] = useState<string | null>(null);
-  const [justification, setJustification] = useState("");
-  const [incompleteReason, setIncompleteReason] = useState("");
   const [showIncomplete, setShowIncomplete] = useState(false);
+  const [showPending, setShowPending] = useState(false);
+  const [pendingNotice, setPendingNotice] = useState("");
   const [boxes, setBoxes] = useState("0");
   const [noProducts, setNoProducts] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [cacheNotice, setCacheNotice] = useState("");
   const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null);
+  const outbox = useOutbox(user.id);
+  const gps = useJourneyGps(journey, online);
+  const { confirm, dialog } = useSystemConfirm();
+  const busyRef = useRef(false);
+  const actions = useRef({ resendPending: async () => {} });
 
-  useEffect(() => { setBoxes("0"); setNoProducts(false); }, [active?.id]);
+  // Voltar (Android) fecha a aba aberta e volta à central (Rota); com Visita em andamento nunca sai do app.
+  useBackLayer(tab !== "Rota", () => { setTab("Rota"); });
+  useRootBackGuard(Boolean(active), () => setNotice("Há uma Visita em andamento. Use Continuar ou encerre a Visita; o botão Voltar não sai do app."));
+  useBeforeUnloadGuard(outbox.count > 0);
 
-  function applyPackage(data: FieldPackage) {
-    setRoutes(data.routes.filter((route) => route.route_date === data.promoter.localDate));
+  useEffect(() => {
+    const draft = active ? readFinishDraft(browserStorage(), user.id, active.id) : null;
+    setBoxes(draft?.boxes || "0"); setNoProducts(draft?.noProducts ?? false); setVisitError("");
+  }, [active?.id]);
+
+  function applyPackage(data: FieldPackage, fromNetwork = false) {
+    setRoutes(data.routes);
     setVisits(data.visits);
+    setPdvs(data.pdvs ?? []);
+    setPackageInfo({ localDate: data.promoter.localDate, timeZone: data.promoter.timeZone });
     setFieldProducts(data.products);
     setFormFields(data.formFields??coreFields);
     setFormRecords(data.formRecords??[]);
-    setActive(data.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null);
+    const inProgress = data.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null;
+    setActive(inProgress);
+    if (fromNetwork) pruneDrafts(browserStorage(), user.id, inProgress ? [inProgress.id] : []);
   }
 
-  async function load() {
-    setError("");
+  /** Consulta a Jornada aberta. Se falhar, mantém o último estado conhecido em vez de apagá-lo. */
+  async function refreshJourney() {
     try {
-      const data = await requestJson<FieldPackage>("/api/field/package");
-      applyPackage(data);
-      try { await saveFieldPackage(data); setCacheNotice(""); }
-      catch { setCacheNotice("Rota carregada, mas não foi possível salvá-la neste aparelho."); }
-      try {
-        const current = await requestJson<{ journey: Journey | null }>("/api/journeys/current");
-        setJourney(current.journey);
-      } catch { setJourney(null); }
+      const current = await requestJson<{ journey: Journey | null }>("/api/journeys/current");
+      setJourney(current.journey); setJourneyKnown(true); setJourneyWarning("");
     } catch (cause) {
-      if (navigator.onLine && !(cause instanceof TypeError)) throw cause;
-      const cached = await readFieldPackage(user.id);
-      if (!cached) throw new Error("Sem conexão e sem uma Rota salva válida para este usuário.");
-      applyPackage(cached);
-      const savedAt = new Date(cached.generatedAt).toLocaleString("pt-BR");
-      setCacheNotice(`Sem resposta do servidor. Rota salva em ${savedAt}; iniciar e finalizar Visitas ainda exige conexão.`);
+      if (!isAuthError(cause)) setJourneyWarning("Não foi possível confirmar sua Jornada agora; mostrando o último estado conhecido.");
     }
   }
 
+  async function load(options: { allowCache?: boolean } = {}) {
+    setError("");
+    try {
+      const data = await requestJson<FieldPackage>("/api/field/package");
+      applyPackage(data, true);
+      setLoadError(""); setSessionVerified(true);
+      try { await saveFieldPackage(data); setCacheNotice(""); }
+      catch { setCacheNotice("Rota carregada, mas não foi possível salvá-la neste aparelho."); }
+      await refreshJourney();
+    } catch (cause) {
+      if (options.allowCache === false || (navigator.onLine && !isNetworkFailure(cause))) throw cause;
+      const cached = await readFieldPackage(user.id);
+      if (!cached) throw new Error("Sem conexão e sem uma Rota salva válida para este usuário.");
+      applyPackage(cached);
+      setLoadError("");
+      const savedAt = new Date(cached.generatedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+      setCacheNotice(`Sem resposta do servidor. Você está vendo a Rota salva em ${savedAt}. Iniciar Visitas exige conexão; registros e encerramentos ficam guardados e são enviados depois.`);
+    }
+  }
+
+  /** Atualiza depois de uma gravação bem-sucedida: uma falha aqui não pode parecer falha da gravação. */
+  async function refreshQuietly() {
+    try { await load({ allowCache: false }); }
+    catch { setNotice("Salvo no servidor, mas a tela não atualizou agora. Toque em Atualizar na Rota para conferir."); }
+  }
+
+  async function refreshNow() {
+    setRefreshing(true); setNotice("");
+    try { await load(); } catch (cause) { setLoadError(errorMessage(cause, "Erro ao atualizar sua Rota")); }
+    finally { setRefreshing(false); }
+  }
+
+  async function resendPending() {
+    const summary = await outbox.resend();
+    if (!summary) return;
+    const message = describeResend(summary);
+    setPendingNotice(message);
+    if (summary.sent > 0 || summary.already > 0) { setNotice(message); await refreshQuietly(); }
+  }
+  useEffect(() => { actions.current = { resendPending }; });
+
   useEffect(() => {
     void checkPersistentStorage();
-    load().catch((cause) => setError(cause instanceof Error ? cause.message : "Erro ao carregar sua Rota"));
-    const onlineHandler = () => { setOnline(true); load().catch((cause) => setError(cause instanceof Error ? cause.message : "Erro ao atualizar sua Rota")); };
-    const offlineHandler = () => { setOnline(false); load().catch((cause) => setError(cause instanceof Error ? cause.message : "Erro ao abrir a Rota salva")); };
+    setLoading(true);
+    load().then(() => actions.current.resendPending())
+      .catch((cause) => setLoadError(errorMessage(cause, "Erro ao carregar sua Rota")))
+      .finally(() => setLoading(false));
+    const onlineHandler = () => {
+      setOnline(true);
+      load().then(() => actions.current.resendPending()).catch((cause) => setLoadError(errorMessage(cause, "Erro ao atualizar sua Rota")));
+    };
+    const offlineHandler = () => setOnline(false);
     window.addEventListener("online", onlineHandler);
     window.addEventListener("offline", offlineHandler);
     return () => { window.removeEventListener("online", onlineHandler); window.removeEventListener("offline", offlineHandler); };
   }, [user.id]);
 
-  useEffect(() => {
-    if (!journey) { setGpsStatus("Jornada fechada"); return; }
-    if (!journey.location_notice_accepted_at) { setGpsStatus("Aviso de localização não confirmado"); return; }
-    if (!online) { setGpsStatus("Sem conexão; posição não atualizada"); return; }
-    if (!navigator.geolocation) { setGpsStatus("GPS indisponível neste navegador"); return; }
-    let timerId: number | undefined;
-    let capturing = false;
-    const capturePosition = () => {
-      if (capturing) return;
-      capturing = true;
-      setGpsStatus("Lendo posição");
-      navigator.geolocation.getCurrentPosition((position) => {
-        setGpsStatus("Enviando posição");
-        requestJson("/api/journeys/location", { method: "POST", body: JSON.stringify({
-          journeyId: journey.id, latitude: position.coords.latitude,
-          longitude: position.coords.longitude, accuracy: position.coords.accuracy,
-        }) }).then(() => setGpsStatus("Posição atualizada"))
-          .catch(() => setGpsStatus("Falha ao enviar posição"))
-          .finally(() => { capturing = false; });
-      }, () => {
-        capturing = false;
-        setGpsStatus("Sem acesso ao GPS; confira a permissão do navegador");
-      }, { enableHighAccuracy: true, maximumAge: 0, timeout: 12_000 });
-    };
-    setGpsStatus("Aguardando posição; o navegador pode limitar o GPS em segundo plano");
-    capturePosition();
-    timerId = window.setInterval(capturePosition, 30_000);
-    return () => { if (timerId !== undefined) window.clearInterval(timerId); };
-  }, [journey?.id, online]);
+  /** Nova Visita, Jornada e encerramentos usam o mesmo cadeado: um toque duplo nunca vira duas gravações. */
+  async function withLock(action: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try { await action(); } finally { busyRef.current = false; }
+  }
+
+  function noPositionNotice(result: GeoResult, doneText: string) {
+    setNotice(result.ok ? "" : `${doneText} ${NO_POSITION_PREFIX} ${geoFailureMessage(result.reason)}`);
+  }
 
   async function startJourney() {
-    setJourneyBusy(true); setError("");
-    try {
-      const position = await readCurrentPosition();
-      const data = await requestJson<{ journey: Journey }>("/api/journeys", { method: "POST", body: JSON.stringify({ locationNoticeAccepted: true, ...(position ?? {}) }) });
-      setJourney(data.journey); setTab("Jornada");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível iniciar a Jornada"); }
-    finally { setJourneyBusy(false); }
+    await withLock(async () => {
+      setError(""); setNotice(""); setJourneyPhase("reading");
+      try {
+        const position = await readPositionResult();
+        setJourneyPhase("sending");
+        const data = await requestJson<{ journey: Journey }>("/api/journeys", { method: "POST", body: JSON.stringify({ locationNoticeAccepted: true, ...positionFields(position) }) });
+        setJourney(data.journey); setJourneyKnown(true); setTab("Jornada");
+        noPositionNotice(position, "Jornada iniciada.");
+      } catch (cause) {
+        setError(errorMessage(cause, "Não foi possível iniciar a Jornada"));
+        if (isNetworkFailure(cause)) void refreshJourney();
+      } finally { setJourneyPhase(null); }
+    });
   }
 
   async function finishJourney() {
     if (!journey) return;
-    setJourneyBusy(true); setError("");
-    try {
-      const position = await readCurrentPosition();
-      await requestJson(`/api/journeys/${journey.id}/finish`, { method: "PATCH", body: JSON.stringify(position ?? {}) });
-      setJourney(null); setGpsConsent(false); setGpsStatus("Jornada encerrada"); await load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível encerrar a Jornada"); }
-    finally { setJourneyBusy(false); }
+    await withLock(async () => {
+      setError(""); setNotice(""); setJourneyPhase("reading");
+      try {
+        const position = await readPositionResult();
+        setJourneyPhase("sending");
+        try {
+          await requestJson(`/api/journeys/${journey.id}/finish`, { method: "PATCH", body: JSON.stringify(positionFields(position)) });
+        } catch (cause) {
+          setError(errorMessage(cause, "Não foi possível encerrar a Jornada"));
+          if (isNetworkFailure(cause) || (cause instanceof ApiError && cause.status === 404)) void refreshJourney();
+          return;
+        }
+        setJourney(null); setGpsConsent(false);
+        noPositionNotice(position, "Jornada encerrada.");
+        await refreshQuietly();
+      } finally { setJourneyPhase(null); }
+    });
   }
 
-  async function start(pdvId: string, reason = "") {
-    setError("");
-    if (!online) { setError("Conecte-se à internet para iniciar uma Visita."); return; }
-    if (!journey) { setError("Inicie a Jornada antes da Visita."); setTab("Jornada"); return; }
-    try {
-      await requestJson("/api/visits", { method: "POST", body: JSON.stringify({ pdvId, justification: reason }) });
-      setPendingPdv(null); setJustification(""); await load(); setTab("Jornada");
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Não foi possível iniciar a Visita";
-      if (message.toLocaleLowerCase("pt-BR").includes("justificativa")) setPendingPdv(pdvId);
-      else setError(message);
-    }
+  /** Devolve a mensagem de erro (para a janela de justificativa) ou null quando a Visita começou ou foi aberta a janela. */
+  async function start(pdvId: string, reason = ""): Promise<string | null> {
+    setError(""); setNotice("");
+    if (!online) { const message = "Sem conexão: iniciar uma Visita exige internet."; setError(message); return message; }
+    if (journeyKnown && !journey) { setTab("Jornada"); const message = "Inicie a Jornada antes da Visita."; setError(message); return message; }
+    let outcome: string | null = null;
+    await withLock(async () => {
+      setStartingPdv(pdvId);
+      try {
+        await requestJson("/api/visits", { method: "POST", body: JSON.stringify({ pdvId, justification: reason }) });
+      } catch (cause) {
+        const message = errorMessage(cause, "Não foi possível iniciar a Visita");
+        if (cause instanceof ApiError && cause.status === 422 && message.toLocaleLowerCase("pt-BR").includes("justificativa")) {
+          if (reason) outcome = message; else setPendingPdv(pdvId);
+        } else {
+          outcome = message;
+          setError(message);
+          // Rede lenta ou 409: a Visita pode ter começado no servidor mesmo assim.
+          if (isNetworkFailure(cause) || (cause instanceof ApiError && cause.status === 409)) void refreshQuietly();
+        }
+        return;
+      } finally { setStartingPdv(null); }
+      setPendingPdv(null);
+      await refreshQuietly();
+      setTab("Jornada");
+    });
+    return outcome;
+  }
+
+  function closeVisitLocally(visitId: string, status: "COMPLETED" | "INCOMPLETE", boxesGenerated: number | null) {
+    const closedAt = new Date().toISOString();
+    setVisits((current) => current.map((visit) => visit.id === visitId ? { ...visit, status, completed_at: closedAt, boxes_generated: boxesGenerated } : visit));
+    setActive(null);
+    clearFinishDraft(browserStorage(), user.id, visitId);
+  }
+
+  /** Guarda o encerramento neste aparelho quando a rede caiu ou a sessão venceu; a Visita segue aberta até o servidor confirmar. */
+  function queueClosing(kind: "finish" | "incomplete", payload: Record<string, unknown>, cause: unknown): boolean {
+    if (!active) return false;
+    const kept = outbox.enqueue({
+      id: closingPendingId(kind, active.id), kind, visitId: active.id, createdAt: new Date().toISOString(), attempts: 0, payload,
+      label: `${kind === "finish" ? "Encerramento" : "Não consegui concluir"} · ${active.pdv_name}`, error: cause ? errorMessage(cause, "") : "Sem conexão",
+    });
+    if (!kept) { setVisitError("Não foi possível guardar o encerramento neste aparelho. Mantenha esta tela aberta e tente de novo."); return false; }
+    setNotice("Encerramento guardado neste aparelho. Ele será enviado quando houver conexão e sessão.");
+    return true;
   }
 
   async function finish(event: FormEvent) {
     event.preventDefault();
     if (!active) return;
-    if (!online) { setError("Conecte-se à internet para finalizar a Visita."); return; }
-    try {
-      const position = await readCurrentPosition();
-      await requestJson(`/api/visits/${active.id}/finish`, { method: "PATCH", body: JSON.stringify({ boxesGenerated: Number(boxes), noProductsFound: noProducts, ...(position ?? {}) }) });
-      await load(); setTab("Rota");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível finalizar a Visita"); }
+    const visit = active;
+    await withLock(async () => {
+      setVisitError(""); setNotice(""); setVisitPhase("reading");
+      try {
+        const position = await readPositionResult();
+        const payload = { boxesGenerated: Number(boxes), noProductsFound: noProducts, ...positionFields(position) };
+        if (!online) { queueClosing("finish", payload, null); return; }
+        setVisitPhase("sending");
+        try {
+          await requestJson(`/api/visits/${visit.id}/finish`, { method: "PATCH", body: JSON.stringify(payload) });
+        } catch (cause) {
+          if (isRetryableLater(cause)) { queueClosing("finish", payload, cause); return; }
+          setVisitError(errorMessage(cause, "Não foi possível finalizar a Visita"));
+          if (cause instanceof ApiError && cause.status === 404) void refreshQuietly();
+          return;
+        }
+        closeVisitLocally(visit.id, "COMPLETED", Number(boxes));
+        noPositionNotice(position, "Visita finalizada.");
+        await refreshQuietly(); setTab("Rota");
+      } finally { setVisitPhase(null); }
+    });
   }
 
-  async function finishIncomplete(event: FormEvent) {
-    event.preventDefault();
-    if (!active) return;
-    try {
-      await requestJson(`/api/visits/${active.id}/incomplete`, { method: "PATCH", body: JSON.stringify({ reason: incompleteReason }) });
-      setShowIncomplete(false); setIncompleteReason(""); await load(); setTab("Rota");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível encerrar a Visita"); }
+  /** Devolve a mensagem de erro para a janela "Não consegui concluir" ou null quando deu certo. */
+  async function submitIncomplete(reason: string): Promise<string | null> {
+    if (!active) return null;
+    const visit = active;
+    let outcome: string | null = null;
+    await withLock(async () => {
+      setVisitError(""); setNotice(""); setVisitPhase("reading");
+      try {
+        const position = await readPositionResult();
+        const payload = { reason, ...(position.ok ? { latitude: position.position.latitude, longitude: position.position.longitude } : {}) };
+        if (!online) { if (queueClosing("incomplete", payload, null)) setShowIncomplete(false); return; }
+        setVisitPhase("sending");
+        try {
+          await requestJson(`/api/visits/${visit.id}/incomplete`, { method: "PATCH", body: JSON.stringify(payload) });
+        } catch (cause) {
+          if (isRetryableLater(cause)) { if (queueClosing("incomplete", payload, cause)) setShowIncomplete(false); return; }
+          outcome = errorMessage(cause, "Não foi possível encerrar a Visita");
+          if (cause instanceof ApiError && cause.status === 404) void refreshQuietly();
+          return;
+        }
+        closeVisitLocally(visit.id, "INCOMPLETE", null);
+        setShowIncomplete(false);
+        noPositionNotice(position, "Visita encerrada como incompleta.");
+        await refreshQuietly(); setTab("Rota");
+      } finally { setVisitPhase(null); }
+    });
+    return outcome;
   }
 
   async function checkPersistentStorage() {
@@ -620,93 +758,163 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
     } catch { setPersistentStorage(false); setCacheNotice("Não foi possível pedir armazenamento persistente neste navegador."); }
   }
 
-  const doneIds = new Set(visits.filter((visit) => visit.status === "COMPLETED").map((visit) => visit.pdv_id));
+  async function discardPending(item: PendingItem) {
+    const accepted = await confirm({ title: "Descartar este envio?", description: `${item.label}: o servidor não o aceitou e ele não será enviado. Confira a Visita e refaça o registro se precisar.`, confirmLabel: "Descartar", destructive: true });
+    if (accepted) outbox.discard(item.id);
+  }
+
+  async function requestLogout() {
+    if (outbox.count > 0) {
+      const accepted = await confirm({
+        title: "Sair com envios pendentes?",
+        description: `${outbox.count === 1 ? "1 envio ainda não chegou" : `${outbox.count} envios ainda não chegaram`} ao servidor. Eles ficam guardados neste aparelho e voltam a aparecer quando você entrar de novo; nada é apagado.`,
+        confirmLabel: "Sair mesmo assim",
+      });
+      if (!accepted) return;
+    }
+    onLogout();
+  }
+
+  const timeZone = packageInfo?.timeZone;
+  const today = packageInfo ? promoterToday(timeZone, packageInfo.localDate) : "";
+  const todaysRoutes = routesForDay(routes, today);
+  const doneIds = completedPdvIds(visits, today, timeZone);
+  const incompleteIds = pdvIdsWithStatusToday(visits, "INCOMPLETE", today, timeZone);
+  const pdvById = new Map(pdvs.map((pdv) => [pdv.id, pdv]));
+  const routeState = routeLoadState({ loading, loadError, routeCount: todaysRoutes.length });
+  const staleNotice = stalePackageNotice(packageInfo?.localDate ?? null, today);
+  const startNote = active ? "" : startBlockReason({ online, activeVisitPdvName: null, journeyKnown, hasJourney: Boolean(journey) });
+  const startBlocked = Boolean(active) || !online || (journeyKnown && !journey) || startingPdv !== null;
+  const closingPending = active ? closingPendingForVisit(outbox.items, active.id) : undefined;
   const activeProducts = active ? fieldProducts.filter((product) => product.pdv_id === active.pdv_id) : [];
+  const history = visits.filter((visit) => visit.status !== "IN_PROGRESS");
+  const topError = error || (tab === "Rota" && routeState === "error" ? "" : loadError);
+  const gpsDetail = describeGps(gps).detail;
+  const finishLabel = visitPhase === "reading" ? "Lendo posição..." : visitPhase === "sending" ? "Enviando..." : "Finalizar Visita";
+
   return <div className="promoter-shell">
-    <header className="promoter-header"><a className="brand" href="#rota"><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a>
-      <div className="user-menu"><span className={`status-dot ${online ? "online" : "offline"}`} />{online ? "Online" : "Offline"}<button className="logout-button" onClick={onLogout}><LogOut size={16} /> Sair</button></div>
+    <header className="promoter-header"><a className="brand" href="#rota" onClick={(event) => { event.preventDefault(); setTab("Rota"); }}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a>
+      <div className="user-menu"><span className={`status-dot ${online ? "online" : "offline"}`} />{online ? "Online" : "Offline"}<button className="logout-button" type="button" onClick={() => void requestLogout()}><LogOut size={16} /> Sair</button></div>
     </header>
+    <StatusStrip gps={gps} pendingCount={outbox.count} onOpenPending={() => { setPendingNotice(""); setShowPending(true); }} />
     <main className="promoter-main"><p className="eyebrow">{user.companyName}</p>
       <h1>{tab === "Rota" ? `Olá, ${user.username}.` : tab}</h1>
-      <p className="lede">{tab === "Rota" ? "Veja seus PDVs e inicie a próxima Visita." : tab === "Jornada" ? "Registre o começo e o fim da sua atividade de campo." : tab === "Histórico" ? "Suas Visitas concluídas aparecem nesta lista." : "Seu acesso e estado da conexão."}</p>
-      <ErrorNotice error={error} />{cacheNotice ? <p className="form-note" role="status">{cacheNotice}</p> : null}
+      <p className="lede">{tab === "Rota" ? "Veja seus PDVs e inicie a próxima Visita." : tab === "Jornada" ? "Registre o começo e o fim da sua atividade de campo." : tab === "Histórico" ? "Suas Visitas dos últimos 7 dias aparecem nesta lista." : "Seu acesso e estado da conexão."}</p>
+      {!sessionVerified ? <p className="form-note offline-banner" role="status">Modo sem conexão: sua sessão ainda não foi conferida. Quando a conexão voltar, o app confere o acesso e atualiza a Rota.</p> : null}
+      <ErrorNotice error={topError} />{notice ? <p className="form-note" role="status">{notice}</p> : null}{cacheNotice ? <p className="form-note" role="status">{cacheNotice}</p> : null}
       {tab === "Rota" ? <>
-        {!journey ? <p className="form-note">Inicie a Jornada antes de abrir uma Visita.</p> : null}
-        <section className="promoter-list">{routes.length ? routes.map((row) => {
+        {active ? <InProgressBanner pdvName={active.pdv_name} onContinue={() => setTab("Jornada")} /> : null}
+        {staleNotice ? <p className="form-note" role="status">{staleNotice}</p> : null}
+        {startNote ? <p className="form-note" role="status">{startNote}{journeyKnown && !journey ? <> <button className="link-button inline" type="button" onClick={() => setTab("Jornada")}>Ir para a Jornada</button></> : null}</p> : null}
+        {journeyWarning ? <p className="form-note" role="status">{journeyWarning}</p> : null}
+        {routeState === "loading" ? <div className="screen-skeleton" role="status" aria-label="Carregando sua Rota"><span className="skeleton-block large"/></div> : null}
+        {routeState === "error" ? <section className="panel route-error" role="alert"><p className="eyebrow">Rota</p><h2>Não foi possível carregar sua Rota</h2><p>{loadError}</p><button className="primary-button" type="button" onClick={() => void refreshNow()} disabled={refreshing}>{refreshing ? "Tentando..." : "Tentar de novo"}</button></section> : null}
+        {routeState === "ready" || routeState === "empty" ? <div className="route-toolbar"><button className="ghost-button" type="button" onClick={() => void refreshNow()} disabled={refreshing || !online}>{refreshing ? "Atualizando..." : "Atualizar Rota"}</button></div> : null}
+        <section className="promoter-list">{routeState === "empty" ? <EmptyState title="Sem Rota hoje" description="Seu Admin ainda não montou uma Rota para hoje." /> : todaysRoutes.map((row) => {
           const done = doneIds.has(row.pdv_id);
+          const here = active?.pdv_id === row.pdv_id;
+          const retry = !done && !here && incompleteIds.has(row.pdv_id);
+          const pdv = pdvById.get(row.pdv_id);
+          const place = [pdv?.address, [pdv?.city, pdv?.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ");
           return <article className="route-card" key={row.pdv_id}><span className="order-badge">{row.order_index}</span><div className="route-card-body">
-            <p className="eyebrow">PDV {row.clifor}</p><h3>{row.pdv_name}</h3><p>{row.pdv_name}</p>
-            {done ? <span className="status-chip status-completed">Concluída</span> : <button className="primary-button" type="button" disabled={Boolean(active) || !online || !journey} onClick={() => start(row.pdv_id)}>Iniciar Visita</button>}
+            <p className="eyebrow">PDV {row.clifor}</p><h3>{row.pdv_name}</h3>
+            {place ? <p className="route-address"><MapPin size={14} aria-hidden="true" /> {place}</p> : null}
+            {done ? <span className="status-chip status-completed">Concluída</span> : here ? <><span className="status-chip">Em andamento</span> <button className="primary-button" type="button" onClick={() => setTab("Jornada")}>Continuar</button></> : <>
+              {retry ? <span className="status-chip">Incompleta hoje</span> : null}
+              <button className="primary-button" type="button" disabled={startBlocked} onClick={() => void start(row.pdv_id)}>{startingPdv === row.pdv_id ? "Iniciando..." : retry ? "Tentar de novo" : "Iniciar Visita"}</button></>}
           </div></article>;
-        }) : <EmptyState title="Sem Rota hoje" description="Seu Admin ainda não montou uma Rota para hoje." />}</section>
+        })}</section>
       </> : null}
       {tab === "Jornada" ? <section className="panel visit-panel">
         {active ? <><PanelHeading eyebrow="Visita em andamento" title={active.pdv_name} /><p>Início: {formatDate(active.started_at)}</p>
-          {journey ? <p className="form-note" role="status"><MapPin size={16} /> GPS: {gpsStatus}. O PWA tenta atualizar a posição durante a Jornada.</p> : null}
+          {journey ? <p className="form-note" role="status"><MapPin size={16} /> GPS: {gpsDetail}</p> : null}
           <section className="expected-products" aria-label="Produtos do PDV"><p className="eyebrow">Produtos vinculados</p>
             {activeProducts.length ? <ul>{activeProducts.map((product) => <li key={product.id}><strong>{product.name}</strong>{product.brand ? <span>{product.brand}</span> : null}</li>)}</ul> : <p className="form-note">Nenhum Produto vinculado a este PDV.</p>}
           </section>
-          <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando formulários"><span className="skeleton-block large"/></div>}><VisitForms key={active.id} visitId={active.id} products={activeProducts} fields={formFields} records={formRecords} online={online} onSaved={async()=>{setNoProducts(false);await load();}}/></Suspense>
-          <form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" value={boxes} onChange={(event) => setBoxes(event.target.value)} required /></label>
-            <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => setNoProducts(event.target.checked)} /> Não encontrei produtos</label>
+          <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando formulários"><span className="skeleton-block large"/></div>}><VisitForms key={active.id} visitId={active.id} userId={user.id} outbox={outbox} products={activeProducts} fields={formFields} records={formRecords} online={online} onSaved={async()=>{setNoProducts(false);await load({ allowCache: false });}} onRefresh={() => load({ allowCache: false })}/></Suspense>
+          {closingPending ? <div className="closing-pending" role="status"><p><strong>Encerramento guardado neste aparelho.</strong> {closingPending.rejected ? closingPending.error : "Ele será enviado quando houver conexão e sessão."}</p><button className="ghost-button" type="button" onClick={() => { setPendingNotice(""); setShowPending(true); }}>Ver envios</button></div> : null}
+          <form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" inputMode="numeric" value={boxes} onChange={(event) => { setBoxes(event.target.value); saveFinishDraft(browserStorage(), user.id, active.id, { boxes: event.target.value }); }} required /></label>
+            <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => { setNoProducts(event.target.checked); saveFinishDraft(browserStorage(), user.id, active.id, { noProducts: event.target.checked }); }} /> Não encontrei produtos</label>
             {formRecords.length>0?<p className="form-note">Já há Produtos registrados nesta Visita; mantenha essa opção desmarcada.</p>:null}
-            <button className="primary-button" type="submit" disabled={!online}><CheckCircle2 size={17} /> Finalizar Visita</button>
+            <ErrorNotice error={visitError} />
+            <button className="primary-button" type="submit" disabled={visitPhase !== null || Boolean(closingPending)}><CheckCircle2 size={17} />{finishLabel}</button>
           </form>
-          <button className="ghost-button" type="button" onClick={() => setShowIncomplete(true)}>Não consegui concluir</button>
+          <button className="ghost-button" type="button" disabled={visitPhase !== null || Boolean(closingPending)} onClick={() => setShowIncomplete(true)}>Não consegui concluir</button>
         </> : journey ? <>
           <PanelHeading eyebrow="Jornada ativa" title="Você está em campo" icon={CalendarDays} />
           <div className="institutional-content"><span>Início: {formatDate(journey.started_at)}</span><span>Data local: {journey.local_date}</span><span>Fuso: {journey.time_zone}</span></div>
-          <p className="form-note" role="status"><MapPin size={16} /> GPS: {gpsStatus}. O navegador pode limitar a localização em segundo plano.</p>
-          <button className="primary-button" type="button" onClick={() => void finishJourney()} disabled={!online || journeyBusy}><CheckCircle2 size={17} />{journeyBusy ? "Encerrando..." : "Encerrar Jornada"}</button>
+          <p className="form-note" role="status"><MapPin size={16} /> GPS: {gpsDetail}</p>
+          {journeyWarning ? <p className="form-note" role="status">{journeyWarning}</p> : null}
+          <button className="primary-button" type="button" onClick={() => void finishJourney()} disabled={!online || journeyPhase !== null}><CheckCircle2 size={17} />{journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Encerrando..." : "Encerrar Jornada"}</button>
         </> : <>
           <PanelHeading eyebrow="Jornada" title="Ainda não iniciada" icon={CalendarDays} />
+          {journeyWarning ? <p className="form-note" role="status">{journeyWarning}</p> : null}
           <p>Durante a Jornada, o app tenta enviar sua última posição enquanto está aberto. O navegador pode limitar esse envio quando o app fica em segundo plano; sem permissão de GPS, a Jornada continua sem posição.</p>
           <label className="check-row"><input type="checkbox" checked={gpsConsent} onChange={(event) => setGpsConsent(event.target.checked)} /> Li e entendi que o app tenta enviar minha última posição enquanto a Jornada estiver aberta.</label>
-          <button className="primary-button" type="button" onClick={() => void startJourney()} disabled={!online || journeyBusy || !gpsConsent}><CalendarDays size={17} />{journeyBusy ? "Iniciando..." : "Iniciar Jornada"}</button>
+          <button className="primary-button" type="button" onClick={() => void startJourney()} disabled={!online || journeyPhase !== null || !gpsConsent}><CalendarDays size={17} />{journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Iniciando..." : "Iniciar Jornada"}</button>
         </>}
       </section> : null}
-      {tab === "Histórico" ? <section className="panel data-panel"><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Data</th><th>Status</th><th>Caixas</th><th>Motivo</th></tr></thead><tbody>
-        {visits.filter((visit) => visit.status !== "IN_PROGRESS").map((visit) => <tr key={visit.id}><td>{visit.pdv_name}</td><td>{formatDate(visit.started_at)}</td><td>{visitStatusLabel(visit.status)}</td><td>{visit.boxes_generated ?? "—"}</td><td>{visit.incomplete_reason || "—"}</td></tr>)}
-      </tbody></table></div></section> : null}
+      {tab === "Histórico" ? (history.length ? <section className="panel data-panel"><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Data</th><th>Status</th><th>Caixas</th><th>Motivo</th></tr></thead><tbody>
+        {history.map((visit) => <tr key={visit.id}><td>{visit.pdv_name}</td><td>{formatDate(visit.started_at)}</td><td>{visitStatusLabel(visit.status)}</td><td>{visit.boxes_generated ?? "—"}</td><td>{visit.incomplete_reason || "—"}</td></tr>)}
+      </tbody></table></div></section> : <section className="panel single-panel"><EmptyState title={loading ? "Carregando..." : "Nenhuma Visita nos últimos 7 dias"} description={loading ? "Buscando seu histórico." : "As Visitas que você concluir ou encerrar como incompleta aparecem aqui."} /></section>) : null}
       {tab === "Perfil" ? <section className="panel profile-panel"><h2>{user.username}</h2><p>{roleLabels[user.role]} · {user.companyName}</p>
-        <p className="form-note">A Rota salva pode ser consultada sem conexão. Registrar Visitas ainda exige internet.</p>
+        <p className="form-note">A Rota salva pode ser consultada sem conexão. Registros e encerramentos feitos sem conexão ficam guardados e são enviados depois.</p>
+        {outbox.count > 0 ? <p className="form-note" role="status">{outbox.count} a enviar. <button className="link-button inline" type="button" onClick={() => { setPendingNotice(""); setShowPending(true); }}>Ver envios</button></p> : null}
         <p className="form-note" role="status">{persistentStorage === null ? "Verificando armazenamento do navegador..." : persistentStorage ? "Armazenamento persistente ativado." : "Armazenamento persistente não confirmado."}</p>
         <button className="primary-button" type="button" onClick={requestPersistentStorage}>Pedir armazenamento persistente</button>
       </section> : null}
     </main>
-    <nav className="bottom-nav" aria-label="Área do Promotor">{(["Rota", "Jornada", "Histórico", "Perfil"] as const).map((item) => <button className={tab === item ? "active" : ""} key={item} type="button" onClick={() => setTab(item)}>
+    <nav className="bottom-nav" aria-label="Área do Promotor">{(["Rota", "Jornada", "Histórico", "Perfil"] as const).map((item) => <button className={tab === item ? "active" : ""} key={item} type="button" aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>
       {item === "Rota" ? <Route size={18} /> : item === "Jornada" ? <CalendarDays size={18} /> : item === "Histórico" ? <FileText size={18} /> : <Users size={18} />}{item}
     </button>)}</nav>
-    {pendingPdv ? <div className="modal-backdrop"><section className="modal-card"><button className="modal-close" onClick={() => setPendingPdv(null)}><X size={18} /></button>
-      <p className="eyebrow">Quebra de sequência</p><h2>Explique antes de iniciar</h2><p>O sistema identificou que este não é o próximo PDV esperado. Informe o motivo para continuar.</p>
-      <textarea value={justification} onChange={(event) => setJustification(event.target.value)} minLength={10} maxLength={500} placeholder="Mínimo de 10 caracteres" />
-      <button className="primary-button full-width" disabled={!online || justification.trim().length < 10} onClick={() => start(pendingPdv, justification)}>Continuar Visita</button>
-    </section></div> : null}
-    {showIncomplete && active ? <div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="incomplete-title">
-      <button className="modal-close" type="button" aria-label="Fechar" onClick={() => setShowIncomplete(false)}><X size={18} /></button>
-      <p className="eyebrow">Encerrar Visita</p><h2 id="incomplete-title">O que impediu a conclusão?</h2>
-      <form className="record-form" onSubmit={finishIncomplete}><label>Motivo<textarea value={incompleteReason} onChange={(event) => setIncompleteReason(event.target.value)} minLength={1} maxLength={500} required /></label>
-        <button className="primary-button" type="submit" disabled={!online || !incompleteReason.trim()}>Encerrar como incompleta</button>
-      </form>
-    </section></div> : null}
+    {pendingPdv ? <JustificationDialog online={online} onClose={() => setPendingPdv(null)} onSubmit={(reason) => start(pendingPdv, reason)} /> : null}
+    {showIncomplete && active ? <IncompleteDialog initialReason={readFinishDraft(browserStorage(), user.id, active.id)?.incompleteReason ?? ""} onDraft={(reason) => { saveFinishDraft(browserStorage(), user.id, active.id, { incompleteReason: reason }); }} onClose={() => setShowIncomplete(false)} onSubmit={submitIncomplete} /> : null}
+    {showPending ? <PendingSheet items={outbox.items} resending={outbox.resending} online={online} notice={pendingNotice} onResend={() => void resendPending()} onDiscard={(item) => void discardPending(item)} onClose={() => setShowPending(false)} /> : null}
+    {dialog}
   </div>;
 }
+
+
 function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) { const allowed = user.role === "diretoria" ? navItems.filter((item) => ["Resumo", "Desempenho", "Auditoria"].includes(item.label)) : user.role === "supervisor" ? navItems.filter((item) => ["Resumo", "Visitas", "Revisão", "Desempenho"].includes(item.label)) : navItems.filter((item) => item.label !== "GPS" || roleIsAdmin(user.role)); const [screen, setScreen] = useState<Screen>(user.role === "supervisor" ? "Revisão" : "Resumo"); const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ "Visão geral": true, "Operação de campo": true, Cadastros: true, Indicadores: true, Configuração: false, Segurança: false }); const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]); function render() { if (screen === "Resumo") return user.role === "diretoria" || user.role === "supervisor" ? <section className="panel single-panel"><EmptyState title={user.role === "diretoria" ? "Painel agregado em preparação" : "Resumo regional em preparação"} description={user.role === "diretoria" ? "A visão da Diretoria será exibida quando os dados agregados por Empresa e Região estiverem disponíveis." : "O resumo da Região será exibido quando os indicadores regionais estiverem disponíveis."} /></section> : <SummaryScreen user={user} open={setScreen} />; if (screen === "Usuários") return <UsersScreen user={user} />; if (screen === "PDVs") return <PdvsScreen />; if (screen === "Regiões") return <RegionsScreen />; if (screen === "Produtos") return <><ProductsScreen /><ProductAssignments /></>; if (screen === "Rotas") return <RoutesScreenDetailed />; if (screen === "Checklist") return <ChecklistScreen />; if (screen === "Campos dos Formulários") return <FormFieldsScreen />; if (screen === "Desempenho") return <PerformanceScreen aggregateOnly={user.role === "diretoria"} />; if (screen === "Revisão") return <ReviewScreen />; if (screen === "Degustação") return <DegustationScreen companyId={user.companyId} canDecide={roleIsAdmin(user.role)} />; if (screen === "Visitas") return <VisitsScreen />; if (screen === "GPS" && roleIsAdmin(user.role)) return <GpsScreen />; return <section className="panel single-panel"><EmptyState title={`${screen} em preparação`} description="Esta área já está protegida por perfil e aparecerá na navegação quando a regra de negócio for implementada." /></section>; } return <div className="app-layout"><aside className="sidebar"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><p className="sidebar-system">Sistema de execução no PDV</p><div className="company-switch"><span>Empresa</span><strong>{user.companyName}</strong><small>{roleLabels[user.role]}</small></div><nav aria-label="Navegação principal">{groups.map((group) => <div className="nav-group" key={group}><button className="nav-group-title" type="button" onClick={() => setOpenGroups({ ...openGroups, [group]: !openGroups[group] })}>{group}<span>{openGroups[group] ? "−" : "+"}</span></button>{openGroups[group] ? allowed.filter((item) => item.group === group).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "nav-item active" : "nav-item"} key={item.label} onClick={() => setScreen(item.label)} type="button"><span><Icon size={16} /></span>{item.label}</button>; }) : null}</div>)}</nav><div className="sidebar-account"><span className="user-avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span><div><strong>{user.username}</strong><span>{user.email || "E-mail não cadastrado"}</span><small>{roleLabels[user.role]}</small></div></div><div className="sidebar-footer"><span className="status-dot online" />Sessão ativa<button className="logout-button" onClick={onLogout}>Sair do sistema</button></div><p className="sidebar-legal">© Primor · Uso interno</p></aside><main className="main-content">{user.support ? <div className="support-banner"><strong>Sessão de suporte Master ativa · {user.companyName}</strong><button className="ghost-button" type="button" onClick={async()=>{await requestJson("/api/master/support/end",{method:"POST"});window.location.reload();}}>Encerrar suporte e voltar à Central</button></div> : null}<header className="mobile-header"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><span className="mobile-user">{user.username}</span><button className="logout-button" onClick={onLogout}>Sair</button></header><Suspense fallback={<ScreenSkeleton/>}>{render()}</Suspense></main><nav className="bottom-nav admin-bottom-nav" aria-label="Navegação rápida">{allowed.filter((item) => ["Resumo", "Rotas", "Visitas", "GPS", "Usuários"].includes(item.label)).slice(0, 4).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "active" : ""} key={item.label} type="button" onClick={() => setScreen(item.label)}><Icon size={18} />{item.label}</button>; })}</nav></div>; }
 
 function App() {
-  const [auth,setAuth]=useState<{status:"loading"|"login"|"password"|"app"|"master-password"|"master";user?:User;master?:{id:string;username:string;email:string;mustChangePassword?:boolean}}>({status:"loading"});
+  const [auth,setAuth]=useState<{status:"loading"|"login"|"password"|"app"|"master-password"|"master";user?:User;master?:{id:string;username:string;email:string;mustChangePassword?:boolean};offlineStart?:boolean}>({status:"loading"});
   const [masterMode,setMasterMode]=useState(false);
-  useEffect(()=>{requestJson<{user:User}>("/api/me").then(({user})=>setAuth({status:user.mustChangePassword?"password":"app",user})).catch(async()=>{try{const result=await requestJson<{user:{id:string;username:string;email:string;mustChangePassword:boolean}}>("/api/master/me");setAuth({status:result.user.mustChangePassword?"master-password":"master",master:result.user});}catch{setAuth({status:"login"});}});},[]);
-  async function logout(){try{await requestJson("/api/logout",{method:"POST"});await requestJson("/api/master/logout",{method:"POST"});}catch{/* Clear local view even if server is unavailable. */}finally{setMasterMode(false);setAuth({status:"login"});}}
+  const [sessionNotice,setSessionNotice]=useState("");
+  const enterApp=(user:User)=>{if(roleIsPromoter(user.role))rememberPromoter(browserStorage(),user);setSessionNotice("");setAuth({status:user.mustChangePassword?"password":"app",user});};
+  useEffect(()=>{requestJson<{user:User}>("/api/me").then(({user})=>{if(roleIsPromoter(user.role))rememberPromoter(browserStorage(),user);setAuth({status:user.mustChangePassword?"password":"app",user});}).catch(async(cause)=>{
+    if(isNetworkFailure(cause)){
+      // Abertura a frio sem rede: um Promotor que já entrou antes vê a Rota salva; os demais precisam de conexão para entrar.
+      const offlineUser=await offlinePromoterSession(browserStorage(),async(id)=>Boolean(await readFieldPackage(id)));
+      if(offlineUser){setAuth({status:"app",user:offlineUser,offlineStart:true});return;}
+      setSessionNotice("Sem conexão. Conecte-se à internet para entrar.");setAuth({status:"login"});return;
+    }
+    try{const result=await requestJson<{user:{id:string;username:string;email:string;mustChangePassword:boolean}}>("/api/master/me");setAuth({status:result.user.mustChangePassword?"master-password":"master",master:result.user});}catch{setAuth({status:"login"});}});},[]);
+  // Sessão vencida no meio do uso: volta ao login. O que o Promotor digitou continua guardado no aparelho.
+  useEffect(()=>{
+    if(auth.status!=="app"&&auth.status!=="password")return;
+    const promoter=auth.user?roleIsPromoter(auth.user.role):false;
+    return onSessionExpired(()=>{setSessionNotice(promoter?SESSION_EXPIRED_MESSAGE:"Sua sessão expirou. Entre de novo para continuar.");setAuth({status:"login"});});
+  },[auth.status,auth.user?.role]);
+  async function logout(){
+    const leaving=auth.user;
+    try{await requestJson("/api/logout",{method:"POST"});await requestJson("/api/master/logout",{method:"POST"});}catch{/* Clear local view even if server is unavailable. */}
+    finally{
+      if(leaving&&roleIsPromoter(leaving.role)){forgetPromoter(browserStorage());clearFieldPackage(leaving.id).catch(()=>undefined);}
+      setMasterMode(false);setSessionNotice("");setAuth({status:"login"});
+    }
+  }
   if(auth.status==="loading")return <LoadingScreen/>;
-  if(auth.status==="login")return masterMode?<MasterLoginScreen onBack={()=>setMasterMode(false)} onAuthenticated={user=>setAuth({status:user.mustChangePassword?"master-password":"master",master:user})}/>:<LoginScreen onMaster={()=>setMasterMode(true)} onAuthenticated={user=>setAuth({status:user.mustChangePassword?"password":"app",user})}/>;
+  if(auth.status==="login")return <>{sessionNotice?<p className="session-banner" role="alert">{sessionNotice}</p>:null}{masterMode?<MasterLoginScreen onBack={()=>setMasterMode(false)} onAuthenticated={user=>setAuth({status:user.mustChangePassword?"master-password":"master",master:user})}/>:<LoginScreen onMaster={()=>setMasterMode(true)} onAuthenticated={enterApp}/>}</>;
   if(auth.status==="master-password")return <MasterChangePasswordScreen username={auth.master!.username} onChanged={()=>setAuth({status:"master",master:{...auth.master!,mustChangePassword:false}})}/>;
   if(auth.status==="master")return <Suspense fallback={<ScreenSkeleton/>}><MasterCenter id={auth.master!.id} username={auth.master!.username} onLogout={()=>{void logout();}}/></Suspense>;
-  if(auth.status==="password")return <ChangePasswordScreen user={auth.user!} onChanged={user=>setAuth({status:"app",user})}/>;
-  return roleIsPromoter(auth.user!.role)?<PromoterApp user={auth.user!} onLogout={()=>{void logout();}}/>:<AdminApp user={auth.user!} onLogout={()=>{void logout();}}/>;
+  if(auth.status==="password")return <ChangePasswordScreen user={auth.user!} onChanged={enterApp}/>;
+  return roleIsPromoter(auth.user!.role)?<PromoterApp user={auth.user!} offlineStart={auth.offlineStart} onLogout={()=>{void logout();}}/>:<AdminApp user={auth.user!} onLogout={()=>{void logout();}}/>;
 }
+
 function Root() {
   const match = window.location.pathname.match(/^\/solicitar-degustacao\/([0-9a-f-]{36})(\/minhas)?\/?$/i);
   return match ? <Suspense fallback={<LoadingScreen/>}><DegustationPublic companyId={match[1]} history={Boolean(match[2])}/></Suspense> : <App/>;
 }
 createRoot(document.getElementById("root")!).render(<StrictMode><Root /></StrictMode>);
+void registerServiceWorker(browserServiceWorkerHost());
