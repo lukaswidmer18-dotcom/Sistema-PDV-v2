@@ -2,7 +2,7 @@
 
 Nova versão do sistema de controle de promotores nos pontos de venda do Grupo Pluma (Bello, Levo, Pluma): PWA para Android e iPhone (promotores e supervisores), acessado por link e painel web (administração).
 
-**Estado:** implementação inicial em andamento. O app já tem login, cadastros básicos, Rotas e Visitas simples, além de uma prévia publicada em `workers.dev`. Ainda não atende à especificação completa nem está pronto para dados reais.
+**Estado (12/12/2026):** branch `feat/primor-real-test-readiness` com Degustação pública, Checklist publicável com fotos, Campos dos Formulários, Desempenho, Revisão, mapa de GPS e app do Promotor com PWA, tudo publicado só em homologação. Roteiro de teste e bloqueios para dados reais: `docs/runbooks/roteiro-teste-homologacao.md`. Antes disso: implementação inicial em andamento. O app já tem login, cadastros básicos, Rotas e Visitas simples, além de uma prévia publicada em `workers.dev`. Ainda não atende à especificação completa nem está pronto para dados reais.
 
 ## Onde está cada coisa
 
