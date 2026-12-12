@@ -23,6 +23,8 @@ import { parsePdvClass } from "./visit-frequency";
 import { createDeviceRoutes } from "./device-routes";
 import { syncOnlyVerdict } from "./device-binding";
 import { bindAfterPasswordChange, gateDeviceLogin, syncOnlyNotice } from "./device-service";
+import { scoreCompletedVisitSafely } from "./execution-score-storage";
+import { createScoreRoutes } from "./score-routes";
 import { D1PhotoStorage } from "./photo-storage";
 import { readCoordinatePayload } from "./pdv-coordinates";
 import { parseGpsFilters } from "./gps-filters";
@@ -1639,6 +1641,7 @@ app.patch("/visits/:id/finish", async (c) => {
     } catch {
       return c.json({ error: "Não foi possível concluir a Visita" }, 500);
     }
+    await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
     return c.json({ ok: true, localDate });
   }
 
@@ -1650,6 +1653,7 @@ app.patch("/visits/:id/finish", async (c) => {
       typeof body.accuracy === "number" ? body.accuracy : null,
       visit.id, actor.company_id, actor.id).run();
   if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+  await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true });
 });
 
@@ -1877,6 +1881,7 @@ app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: 
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));
 app.onError((error, c) => { if (error instanceof HTTPException) return error.getResponse(); console.error(JSON.stringify({ error: error.name, message: error.message, path: c.req.path })); return c.json({ error: "Erro interno" }, 500); });
