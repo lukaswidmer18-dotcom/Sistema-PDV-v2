@@ -18,6 +18,8 @@ import { describeMissingSchema, missingOperationalSchema } from "./operational-s
 import { parseDraftItems } from "./checklist-domain";
 import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "./checklist-storage";
 import { createPhotoRoutes } from "./photo-routes";
+import { createFrequencyRoutes } from "./frequency-routes";
+import { parsePdvClass } from "./visit-frequency";
 import { D1PhotoStorage } from "./photo-storage";
 import { readCoordinatePayload } from "./pdv-coordinates";
 import { parseGpsFilters } from "./gps-filters";
@@ -801,7 +803,7 @@ app.patch("/users/:id", async (c) => {
 app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
 app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,username,role,region_id FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
 
-app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
+app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.pdv_class,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
 app.post("/pdvs", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -818,6 +820,8 @@ app.post("/pdvs", async (c) => {
   if (!name || !clifor || !regionId) return bad(c, "Nome, Código Clifor e Região são obrigatórios");
   const coordinates = readCoordinatePayload(body);
   if (!coordinates.ok) return bad(c, coordinates.error, 422);
+  const pdvClass = body.pdvClass === undefined ? { ok: true as const, value: "C" as const } : parsePdvClass(body.pdvClass);
+  if (!pdvClass.ok) return bad(c, pdvClass.error, 422);
   const pdvCoordinates = coordinates.patch.kind === "set" ? coordinates.patch : { latitude: null, longitude: null };
   const region = await operationDatabase(c).prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
     .bind(regionId, actor.company_id).first();
@@ -825,11 +829,11 @@ app.post("/pdvs", async (c) => {
   try {
     const id = crypto.randomUUID();
     await operationDatabase(c).prepare(`INSERT INTO pdvs
-      (id,company_id,name,clifor,address,neighborhood,city,state,channel,network,latitude,longitude,region_id)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`)
+      (id,company_id,name,clifor,address,neighborhood,city,state,channel,network,latitude,longitude,region_id,pdv_class)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)`)
       .bind(id, actor.company_id, name, clifor, cleanText(body.address), cleanText(body.neighborhood),
         cleanText(body.city), cleanText(body.state, 2), cleanText(body.channel), cleanText(body.network),
-        pdvCoordinates.latitude, pdvCoordinates.longitude, regionId).run();
+        pdvCoordinates.latitude, pdvCoordinates.longitude, regionId, pdvClass.value).run();
     return c.json({ id }, 201);
   } catch {
     return bad(c, "Código Clifor já cadastrado", 409);
@@ -862,6 +866,8 @@ app.patch("/pdvs/:id", async (c) => {
   const coordinates = readCoordinatePayload(body);
   if (!coordinates.ok) return bad(c, coordinates.error, 422);
   const coordinatesUpdate = coordinates.patch.kind === "set" ? coordinates.patch : null;
+  const pdvClass = body.pdvClass === undefined ? null : parsePdvClass(body.pdvClass);
+  if (pdvClass && !pdvClass.ok) return bad(c, pdvClass.error, 422);
   const pdv = await operationDatabase(c).prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2")
     .bind(c.req.param("id"), actor.company_id).first<{ id: string }>();
   if (!pdv) return c.json({ error: "PDV não encontrado" }, 404);
@@ -894,7 +900,8 @@ app.patch("/pdvs/:id", async (c) => {
   const updatePdv = operationDatabase(c).prepare(`UPDATE pdvs SET
     name=COALESCE(?1,name),address=COALESCE(?2,address),city=COALESCE(?3,city),state=COALESCE(?4,state),
     active=COALESCE(?5,active),region_id=CASE WHEN ?6=1 THEN ?7 ELSE region_id END,
-    latitude=CASE WHEN ?10=1 THEN ?11 ELSE latitude END,longitude=CASE WHEN ?10=1 THEN ?12 ELSE longitude END
+    latitude=CASE WHEN ?10=1 THEN ?11 ELSE latitude END,longitude=CASE WHEN ?10=1 THEN ?12 ELSE longitude END,
+    pdv_class=COALESCE(?13,pdv_class),activated_at=CASE WHEN ?5=1 AND active=0 THEN datetime('now') ELSE activated_at END
     WHERE id=?8 AND company_id=?9`)
     .bind(body.name ? cleanText(body.name) : null,
       body.address === undefined ? null : cleanText(body.address),
@@ -902,7 +909,8 @@ app.patch("/pdvs/:id", async (c) => {
       body.state === undefined ? null : cleanText(body.state, 2),
       body.active === undefined ? null : body.active ? 1 : 0,
       hasRegionUpdate ? 1 : 0, regionId, pdv.id, actor.company_id,
-      coordinatesUpdate ? 1 : 0, coordinatesUpdate?.latitude ?? null, coordinatesUpdate?.longitude ?? null);
+      coordinatesUpdate ? 1 : 0, coordinatesUpdate?.latitude ?? null, coordinatesUpdate?.longitude ?? null,
+      pdvClass?.ok ? pdvClass.value : null);
   await operationDatabase(c).batch([
     ...routeStops.map((stop) => operationDatabase(c).prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?3,removed_order_index=order_index,order_index=-order_index WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?4) AND removed_at IS NULL").bind(stop.route_stop_id, actor.id, "region_transfer", actor.company_id)),
     updatePdv,
@@ -1857,6 +1865,8 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
   return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
+
+app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));
 app.onError((error, c) => { if (error instanceof HTTPException) return error.getResponse(); console.error(JSON.stringify({ error: error.name, message: error.message, path: c.req.path })); return c.json({ error: "Erro interno" }, 500); });

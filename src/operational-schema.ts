@@ -8,7 +8,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   companies: ["id", "name"],
   users: ["id", "company_id", "username", "username_key", "email", "role", "region_id", "active", "password_hash", "must_change_password", "temporary_password_expires_at", "first_access_at", "created_at"],
   regions: ["id", "company_id", "name", "time_zone", "active"],
-  pdvs: ["id", "company_id", "name", "clifor", "address", "neighborhood", "city", "state", "channel", "network", "latitude", "longitude", "active", "region_id"],
+  pdvs: ["id", "company_id", "name", "clifor", "address", "neighborhood", "city", "state", "channel", "network", "latitude", "longitude", "active", "region_id", "pdv_class", "activated_at"],
   products: ["id", "company_id", "name", "brand", "sku", "suggested_price", "active"],
   product_pdvs: ["product_id", "pdv_id"],
   routes: ["id", "company_id", "promoter_id", "route_date", "created_by"],
@@ -30,6 +30,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   checklist_items: ["id", "company_id", "checklist_version_id", "position", "label", "answer_type", "required", "min_photos", "max_photos", "choices_json", "photo_required", "active"],
   visit_review_flags: ["id", "company_id", "visit_id", "reason", "audience", "active", "created_at", "resolved_at", "resolved_by", "resolution_note", "resolved_support_session_id"],
   degustation_requests: ["id", "company_id", "receipt_hash", "status", "decision_note", "decided_by", "decided_support_session_id", "decided_at", "pdf_filename", "pdf_size", "pdf_chunks", "pdf_sha256", "created_at", "submission_id", "pdf_purged_at"],
+  frequency_settings: ["company_id", "class_a_days", "class_b_days", "class_c_days", "updated_by", "updated_at"],
   degustation_pdf_chunks: ["request_id", "chunk_index", "data_base64"],
 };
 
