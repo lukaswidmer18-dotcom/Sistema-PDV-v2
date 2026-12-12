@@ -1,3 +1,5 @@
+import type { FormField, FormKind } from "./form-fields-model";
+
 export type FieldRoute = {
   id: string;
   route_date: string;
@@ -37,6 +39,12 @@ export type FieldPackage = {
   routes: FieldRoute[];
   pdvs: Array<{ id: string; name: string; clifor: string; address: string; city: string; state: string }>;
   products: Array<{ pdv_id: string; id: string; name: string; brand: string; sku: string }>;
+  formFields: Record<FormKind,FormField[]>;
+  formRecords: Array<{
+    id:string;event_id:string;kind:FormKind;product_id:string;product_name:string|null;expiration_date:string|null;quantity:number|null;
+    observation:string|null;observed_price:number|null;competitor_name:string|null;competitor_price:number|null;created_at:string;
+    extras:Array<{key:string;label:string;value:string|number|boolean}>;
+  }>;
   checklist: { id: string; version: number; items: unknown[] } | null;
   visits: FieldVisit[];
 };

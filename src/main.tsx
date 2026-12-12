@@ -5,12 +5,14 @@ import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, SlidersHorizontal
 import brandMark from "../design/marca/primor-tecla.svg";
 import "./styles.css";
 import { readFieldPackage, saveFieldPackage, type FieldPackage } from "./field-package";
+import { coreFields, formSections } from "./form-fields-model";
 import { useSystemConfirm } from "./system-dialog";
 import { requestJson as sharedRequestJson } from "./api-client";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
 const ChecklistScreen = lazy(() => import("./checklist-screen").then((module) => ({ default: module.ChecklistScreen })));
 const FormFieldsScreen = lazy(() => import("./form-fields-screen").then((module) => ({ default: module.FormFieldsScreen })));
+const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
 const MasterCenter = lazy(() => import("./master-center").then((module) => ({ default: module.MasterCenter })));
 
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -359,6 +361,10 @@ function VisitsScreen() {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selected,setSelected] = useState<Visit|null>(null);
+  const [records,setRecords] = useState<FieldPackage["formRecords"]>([]);
+  const [detailLoading,setDetailLoading] = useState(false);
+  const [detailError,setDetailError] = useState("");
   useEffect(() => {
     let current = true;
     setLoading(true);
@@ -368,9 +374,28 @@ function VisitsScreen() {
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [page]);
+  useEffect(() => {
+    if(!selected){setRecords([]);setDetailError("");return;}
+    let current=true;setDetailLoading(true);setDetailError("");
+    requestJson<{records:FieldPackage["formRecords"]}>(`/api/visits/${selected.id}/form-records`)
+      .then((data)=>{if(current)setRecords(data.records);})
+      .catch((cause)=>{if(current)setDetailError(cause instanceof Error?cause.message:"Não foi possível carregar os registros");})
+      .finally(()=>{if(current)setDetailLoading(false);});
+    return()=>{current=false;};
+  },[selected?.id]);
   return <section className="panel data-panel"><PanelHeading eyebrow="Operação de campo" title="Visitas" /><ErrorNotice error={error} />
-    <div className="table-wrap">{loading && !rows.length ? <div className="visits-table-skeleton" aria-label="Carregando visitas"><span className="skeleton-line"/><span className="skeleton-line"/><span className="skeleton-line"/><span className="skeleton-line"/></div> : <table><thead><tr><th>Promotor</th><th>PDV</th><th>Início</th><th>Fim</th><th>Status</th><th>Caixas</th><th>Motivo</th><th>Posição final</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.promoter_name}</td><td>{row.pdv_name}<small>{row.clifor}</small></td><td>{formatDate(row.started_at)}</td><td>{formatDate(row.completed_at)}</td><td><span className={`status-chip status-${row.status.toLowerCase()}`}>{visitStatusLabel(row.status)}</span></td><td>{row.boxes_generated ?? "—"}</td><td>{row.incomplete_reason || "—"}</td><td>{row.end_latitude != null && row.end_longitude != null ? row.end_latitude.toFixed(5) + ", " + row.end_longitude.toFixed(5) + (row.end_accuracy == null ? "" : " (±" + Math.round(row.end_accuracy) + " m)") : "—"}</td></tr>)}</tbody></table>}{!loading && !rows.length ? <EmptyState title="Nenhuma visita" description="As visitas dos promotores aparecerão aqui." /> : null}</div>
+    <div className="table-wrap">{loading && !rows.length ? <div className="visits-table-skeleton" aria-label="Carregando visitas"><span className="skeleton-line"/><span className="skeleton-line"/><span className="skeleton-line"/><span className="skeleton-line"/></div> : <table><thead><tr><th>Promotor</th><th>PDV</th><th>Início</th><th>Fim</th><th>Status</th><th>Caixas</th><th>Motivo</th><th>Posição final</th><th>Ações</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.promoter_name}</td><td>{row.pdv_name}<small>{row.clifor}</small></td><td>{formatDate(row.started_at)}</td><td>{formatDate(row.completed_at)}</td><td><span className={`status-chip status-${row.status.toLowerCase()}`}>{visitStatusLabel(row.status)}</span></td><td>{row.boxes_generated ?? "—"}</td><td>{row.incomplete_reason || "—"}</td><td>{row.end_latitude != null && row.end_longitude != null ? row.end_latitude.toFixed(5) + ", " + row.end_longitude.toFixed(5) + (row.end_accuracy == null ? "" : " (±" + Math.round(row.end_accuracy) + " m)") : "—"}</td><td><button className="ghost-button" type="button" onClick={() => setSelected(row)}>Detalhes</button></td></tr>)}</tbody></table>}{!loading && !rows.length ? <EmptyState title="Nenhuma visita" description="As visitas dos promotores aparecerão aqui." /> : null}</div>
     <nav className="pagination-controls" aria-label="Páginas de visitas"><button className="ghost-button" type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page === 1 || loading}>Anterior</button><span>Página {page}</span><button className="ghost-button" type="button" onClick={() => setPage((current) => current + 1)} disabled={!hasMore || loading}>Próxima</button></nav>
+    {selected?<section className="visit-detail" aria-label={`Registros da visita em ${selected.pdv_name}`}>
+      <div className="visit-detail-head"><div><p className="eyebrow">Registros da visita</p><h3>{selected.pdv_name}</h3><p>{selected.promoter_name} · {formatDate(selected.started_at)}</p></div><button className="ghost-button" type="button" onClick={()=>setSelected(null)}>Fechar</button></div>
+      {detailLoading?<div className="visits-table-skeleton" aria-label="Carregando registros"><span className="skeleton-line"/><span className="skeleton-line"/></div>:null}
+      {detailError?<p className="form-error" role="alert">{detailError}</p>:null}
+      {!detailLoading&&!detailError?(records.length?<div className="visit-detail-list">{records.map((record)=><article key={record.id}>
+        <div><span className="visit-detail-kind">{formSections.find((section)=>section.kind===record.kind)?.title??record.kind}</span><strong>{record.product_name??"Produto"}</strong><small>{formatDate(record.created_at)}</small></div>
+        <p>{record.kind==="validity"?`Validade ${record.expiration_date?.split("-").reverse().join("/")??"—"} · ${record.quantity} unidade(s)`:record.kind==="stockout"?(record.observation||"Ruptura registrada"):`Preço observado ${formatCurrency(record.observed_price)}${record.competitor_name?` · ${record.competitor_name}: ${formatCurrency(record.competitor_price)}`:""}`}</p>
+        {record.extras.length?<dl>{record.extras.map((answer)=><div key={answer.key}><dt>{answer.label}</dt><dd>{typeof answer.value==="boolean"?(answer.value?"Sim":"Não"):String(answer.value)}</dd></div>)}</dl>:null}
+      </article>)}</div>:<p className="form-note">Nenhum formulário registrado nesta Visita.</p>):null}
+    </section>:null}
   </section>;
 }
 
@@ -429,6 +454,8 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [routes, setRoutes] = useState<RouteRow[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
   const [fieldProducts, setFieldProducts] = useState<FieldPackage["products"]>([]);
+  const [formFields,setFormFields] = useState<FieldPackage["formFields"]>(coreFields);
+  const [formRecords,setFormRecords] = useState<FieldPackage["formRecords"]>([]);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [journeyBusy, setJourneyBusy] = useState(false);
   const [gpsConsent, setGpsConsent] = useState(false);
@@ -445,10 +472,14 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [cacheNotice, setCacheNotice] = useState("");
   const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null);
 
+  useEffect(() => { setBoxes("0"); setNoProducts(false); }, [active?.id]);
+
   function applyPackage(data: FieldPackage) {
     setRoutes(data.routes.filter((route) => route.route_date === data.promoter.localDate));
     setVisits(data.visits);
     setFieldProducts(data.products);
+    setFormFields(data.formFields??coreFields);
+    setFormRecords(data.formRecords??[]);
     setActive(data.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null);
   }
 
@@ -607,8 +638,10 @@ function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
           <section className="expected-products" aria-label="Produtos do PDV"><p className="eyebrow">Produtos vinculados</p>
             {activeProducts.length ? <ul>{activeProducts.map((product) => <li key={product.id}><strong>{product.name}</strong>{product.brand ? <span>{product.brand}</span> : null}</li>)}</ul> : <p className="form-note">Nenhum Produto vinculado a este PDV.</p>}
           </section>
+          <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando formulários"><span className="skeleton-block large"/></div>}><VisitForms key={active.id} visitId={active.id} products={activeProducts} fields={formFields} records={formRecords} online={online} onSaved={async()=>{setNoProducts(false);await load();}}/></Suspense>
           <form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" value={boxes} onChange={(event) => setBoxes(event.target.value)} required /></label>
-            <label className="check-row"><input type="checkbox" checked={noProducts} onChange={(event) => setNoProducts(event.target.checked)} /> Não encontrei produtos</label>
+            <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => setNoProducts(event.target.checked)} /> Não encontrei produtos</label>
+            {formRecords.length>0?<p className="form-note">Já há Produtos registrados nesta Visita; mantenha essa opção desmarcada.</p>:null}
             <button className="primary-button" type="submit" disabled={!online}><CheckCircle2 size={17} /> Finalizar Visita</button>
           </form>
           <button className="ghost-button" type="button" onClick={() => setShowIncomplete(true)}>Não consegui concluir</button>

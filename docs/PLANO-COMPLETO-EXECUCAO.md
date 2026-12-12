@@ -40,6 +40,12 @@ Também foram integrados captura opcional de GPS no início/fim da Jornada e da 
 
 Foi criado o Worker `sistema-pdv-v2-staging` e o D1 `sistema-pdv-v2-staging`, com as nove migrações aplicadas. A base contém somente dados fictícios: uma Empresa, Admin e Promotor de teste, uma Região, um PDV, um Produto e Rotas para 11 e 12/12/2026. A leitura do pacote de campo retornou Rota, PDV e Produto; iniciar Visita sem Jornada foi corretamente recusado com HTTP 409. Nenhuma Jornada, Visita ou amostra GPS foi criada. `npm test` passou com 11 testes; `npm run typecheck` passou.
 
+### Formulários de campo — 11/12/2026
+
+A prévia de homologação agora oferece configuração por Empresa para Validade, Ruptura e Pesquisa de Preço. Campos essenciais mantêm tipo e obrigatoriedade protegidos; campos extras ativos são incluídos no pacote do Promotor. Durante uma Visita em andamento, o Promotor registra cada formulário por Produto. Os dados centrais e as respostas extras são gravados com evento da Visita, e o Admin ou Supervisor pode consultá-los em **Visitas → Detalhes**. Concluir a Visita exige uma Validade quando produtos foram encontrados e impede marcar “Não encontrei produtos” se há registros.
+
+Permanecem pendentes captura e armazenamento de fotos, publicação do Checklist, fila offline, indicadores de Desempenho e testes em aparelhos reais. A migração `0018_visit_form_extra_answers.sql` foi aplicada nos bancos de homologação; produção ainda precisa da migração antes de receber esta versão.
+
 ## 2. Registro das validações
 
 Você confirmou na conversa que está tudo validado. Vou tratar isso como confirmação do dono do produto e não planejar repetição automática dos testes já aprovados.

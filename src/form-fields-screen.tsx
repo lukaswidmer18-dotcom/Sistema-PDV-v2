@@ -73,6 +73,6 @@ export function FormFieldsScreen() {
       <div className="form-fields-card-foot"><small>{dirty[kind]?"Alterações ainda não salvas":"Campos salvos ou no modelo inicial"}</small><button className="form-fields-save" type="button" disabled={!dirty[kind]||saving!==null} onClick={() => save(kind)}><Check size={18}/>{saving===kind?"Salvando...":"Salvar campos"}</button></div>
     </section>)}
     {error?<p className="form-error" role="alert">{error}</p>:null}{notice?<p className="success-banner" role="status">{notice}</p>:null}
-    <p className="form-fields-note">Os campos extras ficam configurados para esta Empresa. A captura das respostas pelo Promotor será conectada à visita em uma próxima etapa.</p>
+    <p className="form-fields-note">Os campos extras ativos aparecem nos formulários da visita do Promotor. As respostas salvas podem ser consultadas em Visitas → Detalhes.</p>
   </section>;
 }

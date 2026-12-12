@@ -1,8 +1,9 @@
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validateVisitCompletion } from "./visit-domain";
+import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validatePriceCheck, validateStockout, validateValidity, validateVisitCompletion } from "./visit-domain";
 import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormField, type FormKind } from "./form-fields-model";
+import { validateExtraAnswers } from "./form-fields-domain";
 
 type Bindings = { DB: D1Database; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -423,11 +424,9 @@ app.put("/checklist/draft", async (c) => {
   return c.json({ draftId:id, itemCount:items.length });
 });
 
-app.get("/form-fields/config", async (c) => {
-  const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401);
-  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
-  const rows = await operationDatabase(c).prepare("SELECT form_kind,field_key,label,answer_type,required,active FROM form_field_configs WHERE company_id=?1 ORDER BY form_kind,position")
-    .bind(actor.company_id).all<{form_kind:FormKind;field_key:string;label:string;answer_type:AnswerType;required:number;active:number}>();
+async function companyFormFields(db:D1Database,companyId:string):Promise<Record<FormKind,FormField[]>> {
+  const rows = await db.prepare("SELECT form_kind,field_key,label,answer_type,required,active FROM form_field_configs WHERE company_id=?1 ORDER BY form_kind,position")
+    .bind(companyId).all<{form_kind:FormKind;field_key:string;label:string;answer_type:AnswerType;required:number;active:number}>();
   const forms = Object.fromEntries(formSections.map(({kind}) => {
     const stored = rows.results.filter((row) => row.form_kind === kind);
     const fields:FormField[] = stored.length ? stored.map((row) => ({
@@ -436,7 +435,42 @@ app.get("/form-fields/config", async (c) => {
     })) : coreFields[kind].map((field) => ({...field}));
     return [kind,fields];
   })) as Record<FormKind,FormField[]>;
-  return c.json({forms});
+  return forms;
+}
+
+async function loadVisitFormRecords(db:D1Database,companyId:string,visitId:string){
+  const [records,extraRows]=await Promise.all([db.prepare(`
+    SELECT v.id,v.event_id,'validity' AS kind,v.product_id,p.name AS product_name,v.expiration_date,v.quantity,
+      NULL AS observation,NULL AS observed_price,NULL AS competitor_name,NULL AS competitor_price,v.created_at AS created_at
+    FROM visit_validities v LEFT JOIN products p ON p.id=v.product_id AND p.company_id=v.company_id
+    WHERE v.company_id=?1 AND v.visit_id=?2
+    UNION ALL
+    SELECT s.id,s.event_id,'stockout',s.product_id,p.name,NULL,NULL,s.observation,NULL,NULL,NULL,s.created_at
+    FROM visit_stockouts s LEFT JOIN products p ON p.id=s.product_id AND p.company_id=s.company_id
+    WHERE s.company_id=?1 AND s.visit_id=?2
+    UNION ALL
+    SELECT pc.id,pc.event_id,'price',pc.product_id,p.name,NULL,NULL,NULL,pc.observed_price,pc.competitor_name,pc.competitor_price,pc.created_at
+    FROM visit_price_checks pc LEFT JOIN products p ON p.id=pc.product_id AND p.company_id=pc.company_id
+    WHERE pc.company_id=?1 AND pc.visit_id=?2
+    ORDER BY created_at DESC`)
+    .bind(companyId,visitId).all<{id:string;event_id:string;kind:FormKind;product_id:string;product_name:string|null;expiration_date:string|null;quantity:number|null;observation:string|null;observed_price:number|null;competitor_name:string|null;competitor_price:number|null;created_at:string}>(),
+    db.prepare("SELECT event_id,field_key,label_snapshot,answer_json FROM visit_form_extra_answers WHERE company_id=?1 AND visit_id=?2 ORDER BY created_at")
+      .bind(companyId,visitId).all<{event_id:string;field_key:string;label_snapshot:string;answer_json:string}>(),
+  ]);
+  const extrasByEvent=new Map<string,Array<{key:string;label:string;value:string|number|boolean}>>();
+  for(const row of extraRows.results){
+    let value:unknown;try{value=JSON.parse(row.answer_json);}catch{continue;}
+    if(typeof value!=="string"&&typeof value!=="number"&&typeof value!=="boolean")continue;
+    const existing=extrasByEvent.get(row.event_id)??[];
+    existing.push({key:row.field_key,label:row.label_snapshot,value});extrasByEvent.set(row.event_id,existing);
+  }
+  return records.results.map((record)=>({...record,extras:extrasByEvent.get(record.event_id)??[]}));
+}
+
+app.get("/form-fields/config", async (c) => {
+  const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  return c.json({forms:await companyFormFields(operationDatabase(c),actor.company_id)});
 });
 
 app.put("/form-fields/:kind", async (c) => {
@@ -504,7 +538,7 @@ app.get("/field/package", async (c) => {
   const throughDate = shiftCalendarDate(localDate, 1);
   const visitFromDate = shiftCalendarDate(localDate, -6);
 
-  const [routeRows, pdvRows, productRows, checklistVersion, visits] = await Promise.all([
+  const [routeRows, pdvRows, productRows, checklistVersion, visits, formFields] = await Promise.all([
     operationDatabase(c).prepare(`SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index
       FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id
       JOIN pdvs p ON p.id=rs.pdv_id
@@ -529,6 +563,7 @@ app.get("/field/package", async (c) => {
       WHERE v.company_id=?1 AND v.promoter_id=?2 AND v.started_at>=datetime('now','-10 days')
       ORDER BY v.started_at DESC LIMIT 500`)
       .bind(actor.company_id, actor.id, actor.username).all(),
+    companyFormFields(operationDatabase(c),actor.company_id),
   ]);
   const checklistItems = checklistVersion
     ? await operationDatabase(c).prepare(`SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required
@@ -540,6 +575,8 @@ app.get("/field/package", async (c) => {
       ?? localDateInTimeZone((visit as { started_at: string }).started_at, region.time_zone);
     return Boolean(date && date >= visitFromDate && date <= localDate);
   });
+  const activeVisit = recentVisits.find((visit) => (visit as {status:string}).status === "IN_PROGRESS") as {id:string}|undefined;
+  const formRecords=activeVisit?await loadVisitFormRecords(operationDatabase(c),actor.company_id,activeVisit.id):[];
   return c.json({
     generatedAt: new Date().toISOString(),
     validUntil: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -548,6 +585,8 @@ app.get("/field/package", async (c) => {
     routes: routeRows.results,
     pdvs: pdvRows.results,
     products: productRows.results,
+    formFields,
+    formRecords,
     checklist: checklistVersion ? { id: checklistVersion.id, version: checklistVersion.version_number, items: checklistItems.results } : null,
     visits: recentVisits,
   });
@@ -1206,6 +1245,24 @@ app.get("/visits", async (c) => {
   });
   return c.json({ visits, ...(page === null ? {} : { page, pageSize, hasMore }) });
 });
+app.get("/visits/:id/form-records", async (c) => {
+  const actor=await requireUser(c);
+  if(!actor)return c.json({error:"Não autenticado"},401);
+  if(!roleIsAdmin(actor.role)&&actor.role!=="supervisor"&&!roleIsPromoter(actor.role))return c.json({error:"Sem permissão"},403);
+  const visit=await operationDatabase(c).prepare(`SELECT v.id,v.promoter_id,COALESCE(j.region_id,u.region_id) AS region_id
+    FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
+    LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
+    WHERE v.id=?1 AND v.company_id=?2`)
+    .bind(c.req.param("id"),actor.company_id).first<{id:string;promoter_id:string;region_id:string|null}>();
+  if(!visit)return c.json({error:"Visita não encontrada"},404);
+  if(roleIsPromoter(actor.role)&&visit.promoter_id!==actor.id)return c.json({error:"Sem permissão"},403);
+  if(actor.role==="supervisor"){
+    const region=await operationDatabase(c).prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1")
+      .bind(actor.id,actor.company_id).first<{region_id:string|null}>();
+    if(!region?.region_id||region.region_id!==visit.region_id)return c.json({error:"Sem permissão"},403);
+  }
+  return c.json({records:await loadVisitFormRecords(operationDatabase(c),actor.company_id,visit.id)});
+});
 app.post("/visits", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1257,6 +1314,66 @@ app.post("/visits", async (c) => {
     .bind(id, actor.company_id, actor.id, pdvId, route?.route_stop_id ?? null, journey.id, today, journey.time_zone, justification || null).run();
   return c.json({ id, status: "IN_PROGRESS" }, 201);
 });
+app.post("/visits/:id/form-records", async (c) => {
+  const actor=await requireUser(c);
+  if(!actor)return c.json({error:"Não autenticado"},401);
+  if(!roleIsPromoter(actor.role))return c.json({error:"Somente Promotores registram formulários"},403);
+  let body:Record<string,unknown>;
+  try {body=await c.req.json<Record<string,unknown>>();}catch{return bad(c,"Corpo da requisição inválido");}
+  const kind=body.kind;
+  if(kind!=="validity"&&kind!=="stockout"&&kind!=="price")return bad(c,"Formulário inválido");
+  const productId=typeof body.productId==="string"?body.productId.trim():"";
+  if(!productId)return bad(c,"Selecione um Produto");
+  const db=operationDatabase(c);
+  const visit=await db.prepare("SELECT id,pdv_id FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'")
+    .bind(c.req.param("id"),actor.company_id,actor.id).first<{id:string;pdv_id:string}>();
+  if(!visit)return c.json({error:"Visita não encontrada ou encerrada"},404);
+  const product=await db.prepare("SELECT 1 AS ok FROM product_pdvs pp JOIN products p ON p.id=pp.product_id AND p.company_id=?3 AND p.active=1 WHERE pp.pdv_id=?1 AND pp.product_id=?2")
+    .bind(visit.pdv_id,productId,actor.company_id).first();
+  if(!product)return bad(c,"Produto não vinculado a este PDV",422);
+  const formFields=await companyFormFields(db,actor.company_id);
+  const {answers,errors:extraErrors}=validateExtraAnswers(formFields[kind].filter((field)=>!field.locked),body.extras??{});
+  if(extraErrors.length)return c.json({error:extraErrors.join("; ")},422);
+
+  const recordId=crypto.randomUUID();const eventId=crypto.randomUUID();
+  const eventType=kind==="validity"?"validity_recorded":kind==="stockout"?"stockout_recorded":"price_recorded";
+  let coreStatement:D1PreparedStatement;let corePayload:Record<string,unknown>;
+  if(kind==="validity"){
+    const expirationDate=typeof body.expirationDate==="string"?body.expirationDate:"";
+    const quantity=typeof body.quantity==="number"?body.quantity:NaN;
+    const errors=validateValidity({productBelongsToPdv:true,expirationDate,quantity});
+    if(errors.length)return c.json({error:errors.join("; ")},422);
+    coreStatement=db.prepare("INSERT INTO visit_validities (id,company_id,visit_id,event_id,product_id,pdv_id,expiration_date,quantity) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)")
+      .bind(recordId,actor.company_id,visit.id,eventId,productId,visit.pdv_id,expirationDate,quantity);
+    corePayload={expirationDate,quantity};
+  }else if(kind==="stockout"){
+    if(body.observation!==undefined&&typeof body.observation!=="string")return bad(c,"Observação inválida");
+    const observation=typeof body.observation==="string"?body.observation.trim():"";
+    const errors=validateStockout({productIds:[productId],linkedProductIds:new Set([productId]),observation});
+    if(errors.length)return c.json({error:errors.join("; ")},422);
+    coreStatement=db.prepare("INSERT INTO visit_stockouts (id,company_id,visit_id,event_id,product_id,pdv_id,observation) VALUES (?1,?2,?3,?4,?5,?6,?7)")
+      .bind(recordId,actor.company_id,visit.id,eventId,productId,visit.pdv_id,observation);
+    corePayload={observation};
+  }else{
+    const observedPrice=typeof body.observedPrice==="number"?body.observedPrice:NaN;
+    const competitorName=typeof body.competitorName==="string"?body.competitorName.trim():null;
+    const competitorPrice=body.competitorPrice===undefined||body.competitorPrice===null?null:typeof body.competitorPrice==="number"?body.competitorPrice:NaN;
+    const errors=validatePriceCheck({productBelongsToPdv:true,observedPrice,competitorName,competitorPrice});
+    if(errors.length)return c.json({error:errors.join("; ")},422);
+    coreStatement=db.prepare("INSERT INTO visit_price_checks (id,company_id,visit_id,event_id,product_id,pdv_id,observed_price,competitor_name,competitor_price) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)")
+      .bind(recordId,actor.company_id,visit.id,eventId,productId,visit.pdv_id,observedPrice,competitorName,competitorPrice);
+    corePayload={observedPrice,competitorName,competitorPrice};
+  }
+  const happenedAt=new Date().toISOString();
+  const event=db.prepare(`INSERT INTO visit_events (id,company_id,visit_id,sequence_number,event_type,happened_at,format_version,payload_json)
+    VALUES (?1,?2,?3,COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1),?4,?5,1,?6)`)
+    .bind(eventId,actor.company_id,visit.id,eventType,happenedAt,JSON.stringify({productId,...corePayload,extras:Object.fromEntries(answers.map((answer)=>[answer.key,answer.value]))}));
+  const extraStatements=answers.map((answer)=>db.prepare("INSERT INTO visit_form_extra_answers (id,company_id,visit_id,event_id,form_kind,field_key,label_snapshot,answer_type,answer_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)")
+    .bind(crypto.randomUUID(),actor.company_id,visit.id,eventId,kind,answer.key,answer.label,answer.answerType,JSON.stringify(answer.value)));
+  try {await db.batch([event,coreStatement,...extraStatements]);}
+  catch(cause){if(String(cause).includes("UNIQUE constraint failed"))return c.json({error:"Este Produto já foi registrado neste formulário ou houve envio simultâneo"},409);throw cause;}
+  return c.json({id:recordId,eventId},201);
+});
 app.patch("/visits/:id/finish", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1303,20 +1420,24 @@ app.patch("/visits/:id/finish", async (c) => {
   if (coordinates.length) return c.json({ error: coordinates[0] }, 422);
   if (!validAccuracy(body.accuracy)) return c.json({ error: "Precisão de localização inválida" }, 422);
 
+  const formCounts=await operationDatabase(c).prepare(`SELECT
+    (SELECT COUNT(*) FROM visit_validities WHERE company_id=?1 AND visit_id=?2) AS validity_count,
+    (SELECT COUNT(*) FROM visit_stockouts WHERE company_id=?1 AND visit_id=?2) AS stockout_count,
+    (SELECT COUNT(*) FROM visit_price_checks WHERE company_id=?1 AND visit_id=?2) AS price_count`)
+    .bind(actor.company_id,visit.id).first<{validity_count:number;stockout_count:number;price_count:number}>();
+  if(body.noProductsFound && (Number(formCounts?.validity_count??0)+Number(formCounts?.stockout_count??0)+Number(formCounts?.price_count??0)>0))
+    return bad(c,"Há registros de produtos nesta Visita. Desmarque 'Não encontrei produtos' para concluir",422);
+  if(!body.noProductsFound && Number(formCounts?.validity_count??0)<1)
+    return bad(c,"Registre ao menos uma Validade ou confirme que não encontrou produtos",422);
+
   // Keep the online demo completable until photo and checklist capture are wired to strict completion.
   if (visit.checklist_version_id) {
     if (!visit.time_zone) return bad(c, "Fuso da Região não definido para esta Visita", 409);
     const localDate = localDateInTimeZone(visit.started_at, visit.time_zone);
     if (!localDate) return bad(c, "Fuso da Região inválido para esta Visita", 409);
 
-    const [facade, validity, stockouts, prices, items] = await Promise.all([
+    const [facade, items] = await Promise.all([
       operationDatabase(c).prepare("SELECT COUNT(*) AS count FROM visit_photos WHERE company_id=?1 AND visit_id=?2 AND photo_type='facade' AND upload_state IN ('WAITING','RECEIVED')")
-        .bind(actor.company_id, visit.id).first<{ count: number }>(),
-      operationDatabase(c).prepare("SELECT COUNT(*) AS count FROM visit_validities WHERE company_id=?1 AND visit_id=?2")
-        .bind(actor.company_id, visit.id).first<{ count: number }>(),
-      operationDatabase(c).prepare("SELECT COUNT(*) AS count FROM visit_stockouts WHERE company_id=?1 AND visit_id=?2")
-        .bind(actor.company_id, visit.id).first<{ count: number }>(),
-      operationDatabase(c).prepare("SELECT COUNT(*) AS count FROM visit_price_checks WHERE company_id=?1 AND visit_id=?2")
         .bind(actor.company_id, visit.id).first<{ count: number }>(),
       operationDatabase(c).prepare(`SELECT i.id,i.label,i.answer_type,i.required,i.min_photos,i.max_photos,i.choices_json,i.photo_required,a.answer_json,
           (SELECT COUNT(*) FROM visit_photos p WHERE p.company_id=i.company_id AND p.visit_id=?3 AND p.checklist_item_id=i.id AND p.upload_state IN ('WAITING','RECEIVED')) AS photo_count
@@ -1372,13 +1493,13 @@ app.patch("/visits/:id/finish", async (c) => {
 
     const validationErrors = validateVisitCompletion({
       facadePhotoCount: Number(facade?.count ?? 0),
-      validityCount: Number(validity?.count ?? 0),
+      validityCount: Number(formCounts?.validity_count ?? 0),
       noProductsFound: body.noProductsFound,
       boxesGenerated: Number(boxes),
       requiredChecklistCount: items.results.filter((item) => Boolean(item.required)).length,
       completedRequiredChecklistCount,
-      stockoutCount: Number(stockouts?.count ?? 0),
-      priceCheckCount: Number(prices?.count ?? 0),
+      stockoutCount: Number(formCounts?.stockout_count ?? 0),
+      priceCheckCount: Number(formCounts?.price_count ?? 0),
     });
     if (checklistErrors.length) validationErrors.push(`Checklist obrigatório incompleto: ${checklistErrors.join(", ")}`);
     if (validationErrors.length) return c.json({ error: "A Visita ainda não pode ser concluída", details: validationErrors }, 422);
