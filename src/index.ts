@@ -18,6 +18,10 @@ import { parseDraftItems } from "./checklist-domain";
 import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "./checklist-storage";
 import { createPhotoRoutes } from "./photo-routes";
 import { D1PhotoStorage } from "./photo-storage";
+import { readCoordinatePayload } from "./pdv-coordinates";
+import { parseGpsFilters } from "./gps-filters";
+import { accessContext, listLocationAccess, parseAccessContext, purgeExpiredLocationData, recordLocationAccess } from "./gps-access";
+import { queryGpsHistory, queryLiveLocations } from "./gps-storage";
 
 type Bindings = { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -796,7 +800,7 @@ app.patch("/users/:id", async (c) => {
 app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
 app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,username,role,region_id FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
 
-app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
+app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
 app.post("/pdvs", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -811,6 +815,9 @@ app.post("/pdvs", async (c) => {
   const clifor = cleanText(body.clifor, 60);
   const regionId = typeof body.regionId === "string" ? cleanText(body.regionId, 80) : "";
   if (!name || !clifor || !regionId) return bad(c, "Nome, Código Clifor e Região são obrigatórios");
+  const coordinates = readCoordinatePayload(body);
+  if (!coordinates.ok) return bad(c, coordinates.error, 422);
+  const pdvCoordinates = coordinates.patch.kind === "set" ? coordinates.patch : { latitude: null, longitude: null };
   const region = await operationDatabase(c).prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
     .bind(regionId, actor.company_id).first();
   if (!region) return bad(c, "Região não encontrada ou inativa", 404);
@@ -821,8 +828,7 @@ app.post("/pdvs", async (c) => {
       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`)
       .bind(id, actor.company_id, name, clifor, cleanText(body.address), cleanText(body.neighborhood),
         cleanText(body.city), cleanText(body.state, 2), cleanText(body.channel), cleanText(body.network),
-        typeof body.latitude === "number" ? body.latitude : null,
-        typeof body.longitude === "number" ? body.longitude : null, regionId).run();
+        pdvCoordinates.latitude, pdvCoordinates.longitude, regionId).run();
     return c.json({ id }, 201);
   } catch {
     return bad(c, "Código Clifor já cadastrado", 409);
@@ -852,6 +858,9 @@ app.patch("/pdvs/:id", async (c) => {
     return bad(c, "Corpo da requisição inválido");
   }
   if (body.active !== undefined && typeof body.active !== "boolean") return bad(c, "Estado ativo inválido");
+  const coordinates = readCoordinatePayload(body);
+  if (!coordinates.ok) return bad(c, coordinates.error, 422);
+  const coordinatesUpdate = coordinates.patch.kind === "set" ? coordinates.patch : null;
   const pdv = await operationDatabase(c).prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2")
     .bind(c.req.param("id"), actor.company_id).first<{ id: string }>();
   if (!pdv) return c.json({ error: "PDV não encontrado" }, 404);
@@ -883,14 +892,16 @@ app.patch("/pdvs/:id", async (c) => {
   }
   const updatePdv = operationDatabase(c).prepare(`UPDATE pdvs SET
     name=COALESCE(?1,name),address=COALESCE(?2,address),city=COALESCE(?3,city),state=COALESCE(?4,state),
-    active=COALESCE(?5,active),region_id=CASE WHEN ?6=1 THEN ?7 ELSE region_id END
+    active=COALESCE(?5,active),region_id=CASE WHEN ?6=1 THEN ?7 ELSE region_id END,
+    latitude=CASE WHEN ?10=1 THEN ?11 ELSE latitude END,longitude=CASE WHEN ?10=1 THEN ?12 ELSE longitude END
     WHERE id=?8 AND company_id=?9`)
     .bind(body.name ? cleanText(body.name) : null,
       body.address === undefined ? null : cleanText(body.address),
       body.city === undefined ? null : cleanText(body.city),
       body.state === undefined ? null : cleanText(body.state, 2),
       body.active === undefined ? null : body.active ? 1 : 0,
-      hasRegionUpdate ? 1 : 0, regionId, pdv.id, actor.company_id);
+      hasRegionUpdate ? 1 : 0, regionId, pdv.id, actor.company_id,
+      coordinatesUpdate ? 1 : 0, coordinatesUpdate?.latitude ?? null, coordinatesUpdate?.longitude ?? null);
   await operationDatabase(c).batch([
     ...routeStops.map((stop) => operationDatabase(c).prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?3,removed_order_index=order_index,order_index=-order_index WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?4) AND removed_at IS NULL").bind(stop.route_stop_id, actor.id, "region_transfer", actor.company_id)),
     updatePdv,
@@ -1069,6 +1080,8 @@ app.patch("/journeys/:id/finish", async (c) => {
   if (Number(result.meta.changes) !== 1) return c.json({ error: "Jornada não encontrada ou já encerrada" }, 404);
   await operationDatabase(c).prepare("DELETE FROM live_locations WHERE user_id=?1 AND journey_id=?2")
     .bind(actor.id, c.req.param("id")).run();
+  // Retenção de 12 meses das coordenadas (lote limitado); nunca bloqueia o encerramento do Promotor.
+  try { await purgeExpiredLocationData(operationDatabase(c), actor.company_id); } catch (error) { console.error("Falha na limpeza de coordenadas vencidas", error instanceof Error ? error.message : "erro desconhecido"); }
   return c.json({ ok: true, endedAt });
 });
 
@@ -1101,62 +1114,64 @@ app.post("/journeys/location", async (c) => {
   return c.json({ ok: true, receivedAt: new Date().toISOString() });
 });
 
+// Posições individuais: só Admin. A consulta é registrada SEMPRE no servidor (um registro por consultor, Promotor e dia, só dos
+// Promotores devolvidos); se o registro falhar, as posições não são devolvidas. GET nunca apaga nada (retenção em /journeys/:id/finish).
+async function auditLocationAccess(c: AuthContext, actor: UserRow, subjectIds: string[]) {
+  try {
+    await recordLocationAccess(operationDatabase(c), { companyId: actor.company_id, viewerId: actor.id, subjectIds, context: accessContext(actor.support_master_id) });
+    return true;
+  } catch (error) {
+    console.error("Falha ao registrar o acesso às posições", error instanceof Error ? error.message : "erro desconhecido");
+    return false;
+  }
+}
+const GPS_AUDIT_FAILURE = "Não foi possível registrar a consulta de localização. Tente novamente.";
+
 app.get("/gps/live", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
-  const rows = await operationDatabase(c).prepare(`SELECT l.user_id,u.username,l.latitude,l.longitude,l.accuracy,l.received_at,
-      j.started_at AS journey_started_at FROM live_locations l
-    JOIN users u ON u.id=l.user_id AND u.company_id=l.company_id
-    JOIN journeys j ON j.id=l.journey_id AND j.company_id=l.company_id
-    WHERE l.company_id=?1 AND u.active=1 AND j.ended_at IS NULL ORDER BY u.username`)
-    .bind(actor.company_id).all();
-  if (c.req.query("audit") === "1" && rows.results.length) {
-    await operationDatabase(c).batch(rows.results.map((row) => operationDatabase(c).prepare(`INSERT INTO location_access_log
-      (id,company_id,viewer_id,subject_id) VALUES (?1,?2,?3,?4)`)
-      .bind(crypto.randomUUID(), actor.company_id, actor.id, (row as { user_id: string }).user_id)));
-  }
-  return c.json({ locations: rows.results });
+  const filters = parseGpsFilters((name) => c.req.query(name), { now: new Date(), withRange: false });
+  if (!filters.ok) return bad(c, filters.error);
+  const { rows, truncated } = await queryLiveLocations(operationDatabase(c), actor.company_id, filters.value);
+  if (!await auditLocationAccess(c, actor, rows.map((row) => row.user_id))) return bad(c, GPS_AUDIT_FAILURE, 500);
+  return c.json({ locations: rows, truncated, limit: filters.value.limit });
 });
 
 app.get("/gps/history", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
-  if (c.req.query("audit") === "1") {
-    await operationDatabase(c).batch([
-      operationDatabase(c).prepare(`UPDATE journeys SET started_latitude=NULL,started_longitude=NULL,started_accuracy=NULL,
-        ended_latitude=NULL,ended_longitude=NULL,ended_accuracy=NULL WHERE company_id=?1 AND started_at < datetime('now','-12 months')`)
-        .bind(actor.company_id),
-      operationDatabase(c).prepare(`UPDATE visits SET start_latitude=NULL,start_longitude=NULL,start_accuracy=NULL,
-        end_latitude=NULL,end_longitude=NULL,end_accuracy=NULL WHERE company_id=?1 AND started_at < datetime('now','-12 months')`)
-        .bind(actor.company_id),
-      operationDatabase(c).prepare("DELETE FROM location_access_log WHERE company_id=?1 AND accessed_at < datetime('now','-12 months')")
-        .bind(actor.company_id),
-    ]);
-    await operationDatabase(c).prepare(`INSERT INTO location_access_log (id,company_id,viewer_id,subject_id)
-      SELECT lower(hex(randomblob(16))),?1,?2,promoter_id FROM (
-        SELECT promoter_id FROM journeys WHERE company_id=?1
-          AND (started_latitude IS NOT NULL OR ended_latitude IS NOT NULL)
-        UNION SELECT promoter_id FROM visits WHERE company_id=?1 AND end_latitude IS NOT NULL
-        ORDER BY promoter_id LIMIT 100)`)
-      .bind(actor.company_id, actor.id).run();
+  const filters = parseGpsFilters((name) => c.req.query(name), { now: new Date(), withRange: true });
+  if (!filters.ok) return bad(c, filters.error);
+  const { rows, truncated } = await queryGpsHistory(operationDatabase(c), actor.company_id, filters.value);
+  if (!await auditLocationAccess(c, actor, rows.map((row) => row.user_id))) return bad(c, GPS_AUDIT_FAILURE, 500);
+  return c.json({ locations: rows, truncated, limit: filters.value.limit, from: filters.value.from, to: filters.value.to });
+});
+
+app.get("/gps/access-log", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const page = Number(c.req.query("page") ?? 1);
+  const pageSize = Number(c.req.query("pageSize") ?? 25);
+  if (!Number.isInteger(page) || page < 1 || page > 100_000) return bad(c, "Página inválida");
+  if (!Number.isInteger(pageSize) || pageSize < 10 || pageSize > 100) return bad(c, "Tamanho da página deve ficar entre 10 e 100");
+  const { items, hasMore } = await listLocationAccess(operationDatabase(c), actor.company_id, { page, pageSize });
+  // Sessão de suporte: mostra o usuário do Master (base de controle) em vez do Admin cujo id a sessão usa.
+  const masterIds = [...new Set(items.map((item) => parseAccessContext(item.context).supportMasterId).filter((id): id is string => Boolean(id)))];
+  const masters = new Map<string, string>();
+  if (masterIds.length) {
+    const rows = await c.env.DB.prepare(`SELECT id,username FROM master_users WHERE id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(masterIds)).all<{ id: string; username: string }>();
+    for (const row of rows.results) masters.set(row.id, row.username);
   }
-  const rows = await operationDatabase(c).prepare(`SELECT * FROM (
-      SELECT j.id || ':start' AS id,j.promoter_id AS user_id,u.username,'Início da Jornada' AS event,
-        j.started_at AS captured_at,j.started_latitude AS latitude,j.started_longitude AS longitude,j.started_accuracy AS accuracy
-      FROM journeys j JOIN users u ON u.id=j.promoter_id AND u.company_id=j.company_id
-      WHERE j.company_id=?1 AND j.started_latitude IS NOT NULL
-      UNION ALL
-      SELECT j.id || ':end',j.promoter_id,u.username,'Fim da Jornada',j.ended_at,j.ended_latitude,j.ended_longitude,j.ended_accuracy
-      FROM journeys j JOIN users u ON u.id=j.promoter_id AND u.company_id=j.company_id
-      WHERE j.company_id=?1 AND j.ended_at IS NOT NULL AND j.ended_latitude IS NOT NULL
-      UNION ALL
-      SELECT v.id || ':end',v.promoter_id,u.username,'Fim da Visita',v.completed_at,v.end_latitude,v.end_longitude,v.end_accuracy
-      FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
-      WHERE v.company_id=?1 AND v.completed_at IS NOT NULL AND v.end_latitude IS NOT NULL
-    ) ORDER BY captured_at DESC LIMIT 100`).bind(actor.company_id).all();
-  return c.json({ locations: rows.results });
+  return c.json({
+    items: items.map(({ context, ...item }) => {
+      const parsed = parseAccessContext(context);
+      return { ...item, context, via_support: Boolean(parsed.supportMasterId), support_master_id: parsed.supportMasterId, support_master_name: parsed.supportMasterId ? masters.get(parsed.supportMasterId) ?? null : null };
+    }),
+    page, pageSize, hasMore,
+  });
 });
 
 app.post("/routes", async (c) => {
