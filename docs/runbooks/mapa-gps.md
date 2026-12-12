@@ -21,7 +21,7 @@ Não existe CSP hoje; quando o ticket 23 criar, liberar `img-src` para o host do
 
 - Cada consulta de `/api/gps/live` e `/api/gps/history` grava no servidor uma linha em `location_access_log` por Admin, Promotor e dia (UTC), só para Promotores realmente retornados. `context` = `gps` ou `gps:suporte:<id do Master>` (sessão de suporte). Falha ao gravar a auditoria bloqueia a resposta (fail-closed).
 - `GET /api/gps/access-log` (Admin, paginado) alimenta a tabela "Registro de acessos".
-- Retenção provisória de 12 meses. A limpeza roda ao finalizar Jornada (lote limitado, `purgeExpiredLocationData`), nunca em GET. Empresa sem finalização de Jornada não é limpa até haver uma; para cobrir, chamar a função num cron futuro.
+- Retenção provisória de 12 meses. A limpeza roda ao finalizar Jornada (lote limitado, `purgeExpiredLocationData`), nunca em GET. Para cobrir a Empresa sem finalização de Jornada, o Cron Trigger da homologação também chama a função a cada hora (ver `docs/runbooks/rotinas-agendadas.md`).
 
 ## Risco a revisar
 
