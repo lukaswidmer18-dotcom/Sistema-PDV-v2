@@ -32,6 +32,9 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   degustation_requests: ["id", "company_id", "receipt_hash", "status", "decision_note", "decided_by", "decided_support_session_id", "decided_at", "pdf_filename", "pdf_size", "pdf_chunks", "pdf_sha256", "created_at", "submission_id", "pdf_purged_at"],
   frequency_settings: ["company_id", "class_a_days", "class_b_days", "class_c_days", "updated_by", "updated_at"],
   degustation_pdf_chunks: ["request_id", "chunk_index", "data_base64"],
+  user_devices: ["id", "company_id", "user_id", "device_hash", "label", "status", "bound_at", "last_seen_at", "retired_at", "retired_reason", "sync_until"],
+  device_release_requests: ["id", "company_id", "user_id", "device_hash", "label", "status", "attempts", "requested_at", "last_attempt_at", "decided_at", "decided_by", "decided_by_label"],
+  device_events: ["id", "company_id", "user_id", "event_type", "device_label", "actor_id", "actor_label", "detail", "created_at"],
 };
 
 export type SchemaSpec = Readonly<Record<string, readonly string[]>>;
