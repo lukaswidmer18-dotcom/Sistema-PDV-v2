@@ -1,13 +1,103 @@
 const inFlightGets = new Map<string, Promise<unknown>>();
 
-export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+export type ApiErrorKind = "auth" | "network" | "timeout" | "invalid_response" | "server" | "client";
+
+export const NETWORK_MESSAGE = "Sem conexão. Seus dados continuam na tela; tente de novo.";
+export const TIMEOUT_MESSAGE = "A conexão está lenta e o servidor não respondeu a tempo. Seus dados continuam na tela; tente de novo.";
+export const SESSION_EXPIRED_MESSAGE = "Sua sessão expirou. Entre de novo; seus dados digitados foram guardados.";
+export const INVALID_RESPONSE_MESSAGE = "O servidor respondeu de um jeito inesperado. Tente de novo em instantes.";
+export const SERVER_UNAVAILABLE_MESSAGE = "O servidor está indisponível no momento. Tente de novo em instantes.";
+const DEFAULT_ERROR_MESSAGE = "Não foi possível concluir a operação";
+const GET_TIMEOUT_MS = 30_000;
+const MUTATION_TIMEOUT_MS = 20_000;
+// Endpoints em que 401 significa "credencial errada" ou "ainda sem sessão", não "sessão vencida no meio do uso".
+const SESSION_EXEMPT_PREFIXES = ["/api/login", "/api/me", "/api/logout", "/api/master/", "/api/public/", "/api/setup-status"];
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly kind: ApiErrorKind;
+  readonly details: Record<string, unknown> | null;
+  readonly code: string | null;
+
+  constructor(message: string, options: { status?: number; kind: ApiErrorKind; details?: Record<string, unknown> | null; cause?: unknown }) {
+    super(message, options.cause === undefined ? undefined : { cause: options.cause });
+    this.name = "ApiError";
+    this.status = options.status ?? 0;
+    this.kind = options.kind;
+    this.details = options.details ?? null;
+    this.code = typeof options.details?.code === "string" ? options.details.code : null;
+  }
+}
+
+export const isApiError = (cause: unknown): cause is ApiError => cause instanceof ApiError;
+/** Falha sem resposta utilizável do servidor: sem rede, lenta demais ou fetch quebrado. O pedido pode ou não ter chegado ao servidor. */
+export const isNetworkFailure = (cause: unknown): boolean => cause instanceof TypeError || (cause instanceof ApiError && (cause.kind === "network" || cause.kind === "timeout"));
+export const isAuthError = (cause: unknown): boolean => cause instanceof ApiError && cause.kind === "auth";
+/** Vale guardar o que a pessoa digitou para reenviar depois: a rede caiu ou a sessão venceu. */
+export const isRetryableLater = (cause: unknown): boolean => isNetworkFailure(cause) || isAuthError(cause);
+export const errorMessage = (cause: unknown, fallback: string): string => cause instanceof ApiError ? cause.message : cause instanceof TypeError ? NETWORK_MESSAGE : cause instanceof Error && cause.message ? cause.message : fallback;
+
+type SessionListener = () => void;
+const sessionListeners = new Set<SessionListener>();
+/** O App assina para voltar ao login quando qualquer chamada autenticada recebe 401. Retorna a função que cancela a assinatura. */
+export function onSessionExpired(listener: SessionListener): () => void {
+  sessionListeners.add(listener);
+  return () => { sessionListeners.delete(listener); };
+}
+const notifySessionExpired = () => { for (const listener of [...sessionListeners]) listener(); };
+
+function pathOf(url: string) {
+  try { return new URL(url, "http://primor.local").pathname; } catch { return url; }
+}
+const countsAsSessionExpiry = (url: string) => !SESSION_EXEMPT_PREFIXES.some((prefix) => pathOf(url).startsWith(prefix));
+
+function statusMessage(status: number, serverMessage: string | undefined, url: string): string {
+  if (status === 401 && countsAsSessionExpiry(url)) return SESSION_EXPIRED_MESSAGE;
+  if (serverMessage) return serverMessage;
+  if (status === 429) return "Muitas tentativas seguidas. Aguarde um instante e tente de novo.";
+  if (status === 502 || status === 503 || status === 504) return SERVER_UNAVAILABLE_MESSAGE;
+  if (status >= 500) return "O servidor teve um problema. Tente de novo em instantes.";
+  return DEFAULT_ERROR_MESSAGE;
+}
+
+function withTimeout(callerSignal: AbortSignal | null | undefined, timeoutMs: number) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs) : undefined;
+  const forwardAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort();
+    else callerSignal.addEventListener("abort", forwardAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    dispose: () => { if (timer !== undefined) clearTimeout(timer); callerSignal?.removeEventListener("abort", forwardAbort); },
+  };
+}
+
+const isAbort = (cause: unknown) => typeof cause === "object" && cause !== null && ((cause as { name?: string }).name === "AbortError" || (cause as { name?: string }).name === "TimeoutError");
+
+type RequestOptions = RequestInit & { timeoutMs?: number };
+
+export async function requestJson<T>(url: string, init?: RequestOptions): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = new Headers({ "Content-Type": "application/json", ...Object.fromEntries(new Headers(init?.headers).entries()) });
+  const { timeoutMs: requestedTimeout, ...fetchInit } = init ?? {};
+  const timeoutMs = requestedTimeout ?? (method === "GET" ? GET_TIMEOUT_MS : MUTATION_TIMEOUT_MS);
   const run = async () => {
-    const response = await fetch(url, { ...init, method, headers });
-    const payload = await response.json() as T & { error?: string };
-    if (!response.ok) throw new Error(payload.error ?? "Não foi possível concluir a operação");
-    return payload;
+    const guard = withTimeout(init?.signal, timeoutMs);
+    try {
+      let response: Response;
+      try {
+        response = await fetch(url, { ...fetchInit, method, headers, signal: guard.signal });
+      } catch (cause) {
+        throw describeFetchFailure(cause, guard, init?.signal);
+      }
+      return await readResponse<T>(response, url, guard, init?.signal);
+    } finally {
+      guard.dispose();
+    }
   };
 
   // Share only identical, in-flight GETs. Mutations and requests with AbortSignals
@@ -24,4 +114,44 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   } finally {
     if (inFlightGets.get(key) === pending) inFlightGets.delete(key);
   }
+}
+
+function describeFetchFailure(cause: unknown, guard: ReturnType<typeof withTimeout>, callerSignal: AbortSignal | null | undefined): unknown {
+  if (isAbort(cause)) {
+    // Quem cancelou foi o próprio chamador: devolve o erro original para ele decidir.
+    if (!guard.timedOut() && callerSignal?.aborted) return cause;
+    return new ApiError(TIMEOUT_MESSAGE, { kind: "timeout", cause });
+  }
+  if (cause instanceof TypeError) return new ApiError(NETWORK_MESSAGE, { kind: "network", cause });
+  return cause;
+}
+
+async function readResponse<T>(response: Response, url: string, guard: ReturnType<typeof withTimeout>, callerSignal: AbortSignal | null | undefined): Promise<T> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (cause) {
+    const failure = describeFetchFailure(cause, guard, callerSignal);
+    throw failure instanceof ApiError || isAbort(failure) ? failure : new ApiError(NETWORK_MESSAGE, { kind: "network", cause });
+  }
+  let payload: unknown = null;
+  let parsed = true;
+  if (text.trim()) {
+    try { payload = JSON.parse(text); } catch { parsed = false; }
+  }
+  const details = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
+
+  if (!response.ok) {
+    const serverMessage = typeof details?.error === "string" && details.error ? details.error : undefined;
+    const status = response.status;
+    const sessionExpired = status === 401 && countsAsSessionExpiry(url);
+    if (sessionExpired) notifySessionExpired();
+    throw new ApiError(statusMessage(status, parsed ? serverMessage : undefined, url), {
+      status,
+      kind: status === 401 ? "auth" : status >= 500 ? "server" : "client",
+      details,
+    });
+  }
+  if (!parsed) throw new ApiError(INVALID_RESPONSE_MESSAGE, { status: response.status, kind: "invalid_response" });
+  return (payload ?? {}) as T;
 }

@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import type { FieldRoute, FieldVisit } from "../src/field-package";
+import {
+  completedPdvIds, formatDayMonth, pendingChipLabel, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason, visitLocalDate,
+} from "../src/promoter-logic";
+
+const TZ = "America/Sao_Paulo";
+const visit = (overrides: Partial<FieldVisit>): FieldVisit => ({
+  id: "v", pdv_id: "p1", status: "COMPLETED", started_at: "2026-12-12 14:00:00", completed_at: "2026-12-12 15:00:00",
+  promoter_name: "Ana", pdv_name: "Loja", clifor: "1", boxes_generated: 0, sequence_justification: null, ...overrides,
+});
+
+describe("completedPdvIds", () => {
+  it("não conta como concluída hoje a Visita concluída ontem (o pacote traz 7 dias)", () => {
+    const done = completedPdvIds([visit({ pdv_id: "ontem", local_date: "2026-12-11" }), visit({ pdv_id: "hoje", local_date: "2026-12-12" })], "2026-12-12", TZ);
+    expect([...done]).toEqual(["hoje"]);
+  });
+
+  it("ignora Visitas incompletas, em andamento e anuladas", () => {
+    const done = completedPdvIds([
+      visit({ pdv_id: "a", status: "INCOMPLETE", local_date: "2026-12-12" }),
+      visit({ pdv_id: "b", status: "IN_PROGRESS", local_date: "2026-12-12" }),
+      visit({ pdv_id: "c", local_date: "2026-12-12", annulled_at: "2026-12-12 16:00:00" }),
+      visit({ pdv_id: "d", local_date: "2026-12-12" }),
+    ], "2026-12-12", TZ);
+    expect([...done]).toEqual(["d"]);
+  });
+
+  it("calcula o dia pelo fuso da Região quando a Visita antiga não tem local_date", () => {
+    // 02:30 UTC de 12/12 ainda é 11/12 às 23:30 em São Paulo.
+    const done = completedPdvIds([
+      visit({ pdv_id: "madrugada", started_at: "2026-12-12 02:30:00", local_date: null }),
+      visit({ pdv_id: "tarde", started_at: "2026-12-12 17:00:00" }),
+    ], "2026-12-12", TZ);
+    expect([...done]).toEqual(["tarde"]);
+  });
+
+  it("não marca nada como concluído quando não dá para saber o dia", () => {
+    expect(completedPdvIds([visit({ local_date: null })], "2026-12-12", undefined).size).toBe(0);
+  });
+});
+
+describe("visitLocalDate e promoterToday", () => {
+  it("prefere o local_date do servidor", () => {
+    expect(visitLocalDate(visit({ local_date: "2026-12-10", started_at: "2026-12-12 17:00:00" }), TZ)).toBe("2026-12-10");
+  });
+
+  it("usa o relógio do aparelho no fuso da Região, não a data de download do pacote", () => {
+    const now = new Date("2026-12-12T15:00:00Z");
+    expect(promoterToday(TZ, "2026-12-11", now)).toBe("2026-12-12");
+    expect(promoterToday("Fuso/Invalido", "2026-12-11", now)).toBe("2026-12-11");
+    expect(promoterToday(undefined, "2026-12-11", now)).toBe("2026-12-11");
+  });
+});
+
+describe("routesForDay e aviso de pacote antigo", () => {
+  it("filtra a Rota do dia", () => {
+    const route = (date: string): FieldRoute => ({ id: date, route_date: date, promoter_id: "u", promoter_name: "Ana", pdv_id: "p", pdv_name: "L", clifor: "1", order_index: 1 });
+    expect(routesForDay([route("2026-12-11"), route("2026-12-12")], "2026-12-12").map((item) => item.route_date)).toEqual(["2026-12-12"]);
+  });
+
+  it("avisa só quando o pacote é de outro dia", () => {
+    expect(stalePackageNotice("2026-12-11", "2026-12-12")).toBe("Rota de 11/12, desatualizada: conecte para atualizar.");
+    expect(stalePackageNotice("2026-12-12", "2026-12-12")).toBe("");
+    expect(stalePackageNotice(null, "2026-12-12")).toBe("");
+    expect(formatDayMonth("2026-12-12")).toBe("12/12");
+  });
+});
+
+describe("startBlockReason", () => {
+  const base = { online: true, activeVisitPdvName: null, journeyKnown: true, hasJourney: true };
+  it("explica por que Iniciar Visita está desabilitado, na ordem de gravidade", () => {
+    expect(startBlockReason(base)).toBe("");
+    expect(startBlockReason({ ...base, activeVisitPdvName: "Mercado Sol", online: false })).toMatch(/Mercado Sol/);
+    expect(startBlockReason({ ...base, online: false })).toMatch(/Sem conexão/);
+    expect(startBlockReason({ ...base, hasJourney: false })).toMatch(/Inicie a Jornada/);
+  });
+
+  it("não bloqueia quando ainda não se sabe se a Jornada está aberta (a consulta falhou)", () => {
+    expect(startBlockReason({ ...base, journeyKnown: false, hasJourney: false })).toBe("");
+  });
+});
+
+describe("routeLoadState", () => {
+  it("não confunde carregando nem erro com 'Sem Rota hoje'", () => {
+    expect(routeLoadState({ loading: true, loadError: "", routeCount: 0 })).toBe("loading");
+    expect(routeLoadState({ loading: false, loadError: "Sem conexão", routeCount: 0 })).toBe("error");
+    expect(routeLoadState({ loading: false, loadError: "", routeCount: 0 })).toBe("empty");
+    expect(routeLoadState({ loading: true, loadError: "", routeCount: 2 })).toBe("ready");
+  });
+  it("formata a pastilha de pendências", () => expect(pendingChipLabel(3)).toBe("3 a enviar"));
+});
