@@ -104,7 +104,7 @@ export function createFrequencyRoutes<E extends FrequencyEnv>(deps: FrequencyRou
     if (promoterParam) {
       if (promoterParam.length > ID_MAX) return fail(c, 400, "Promotor inválido");
       const promoter = await db.prepare(`SELECT u.id,r.time_zone FROM users u LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id
-        WHERE u.id=?1 AND u.company_id=?2 AND u.role IN ('promotor','promotor_terceiro')`).bind(promoterParam, actor.company_id).first<{ id: string; time_zone: string | null }>();
+        WHERE u.id=?1 AND u.company_id=?2 AND u.role IN ('promotor','promotor_terceiro') AND (?3 IS NULL OR u.region_id=?3)`).bind(promoterParam, actor.company_id, filters.regionId && supervisor ? filters.regionId : null).first<{ id: string; time_zone: string | null }>();
       if (!promoter) return fail(c, 404, "Promotor não encontrado");
       filters.promoterId = promoter.id;
       filters.promoterToday = (promoter.time_zone ? localDateInTimeZone(nowOf(), promoter.time_zone) : null) ?? nowOf().toISOString().slice(0, 10);

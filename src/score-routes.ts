@@ -57,7 +57,7 @@ export function createScoreRoutes<E extends ScoreEnv>(deps: ScoreRouteDeps<E>): 
     if (!visit || (isPromoter(actor.role) && visit.promoter_id !== actor.id)) return { error: c.json({ error: "Visita não encontrada" }, 404) };
     if (actor.role === "supervisor") {
       const region = await db.prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1").bind(actor.id, actor.company_id).first<{ region_id: string | null }>();
-      if (!region?.region_id || region.region_id !== visit.region_id) return { error: c.json({ error: "Sem permissão" }, 403) };
+      if (!region?.region_id || region.region_id !== visit.region_id) return { error: c.json({ error: "Visita não encontrada" }, 404) };
     }
     return { visit };
   }

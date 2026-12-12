@@ -3,10 +3,11 @@
  * Todo SQL é parametrizado e filtrado por `company_id`. Aqui só há leitura e escrita; a regra está em `device-binding.ts`.
  */
 import { SYNC_GRACE_DAYS } from "./device-binding";
+import { deviceShortCode } from "./device-binding";
 
 export type Actor = { id: string | null; label: string };
 export type ActiveDevice = { id: string; hash: string; label: string; boundAt: string; lastSeenAt: string | null };
-export type PendingRequest = { id: string; label: string; requestedAt: string; lastAttemptAt: string; attempts: number };
+export type PendingRequest = { id: string; label: string; code: string; requestedAt: string; lastAttemptAt: string; attempts: number };
 export type DeviceEvent = { id: string; type: string; deviceLabel: string | null; actorLabel: string; detail: string | null; createdAt: string };
 export type PromoterDeviceRow = {
   userId: string; username: string; role: string; regionName: string | null;
@@ -49,18 +50,36 @@ export async function bindDevice(db: D1Database, companyId: string, userId: stri
   ]);
 }
 
-/** Cria (ou atualiza) o pedido de Liberação pendente do usuário. Só o primeiro pedido vira evento no histórico, para tentativas repetidas não o inundarem. */
+/**
+ * Repete a tentativa no pedido pendente SÓ quando é o mesmo Aparelho. Um pedido pendente nunca troca de Aparelho (senão alguém com a senha
+ * poderia trocar o Aparelho do pedido antes de o Admin clicar em Liberar): o Admin vê o código curto e confere com a pessoa.
+ */
+async function touchPendingRequest(db: D1Database, companyId: string, pending: { id: string; device_hash: string }, hash: string, label: string): Promise<void> {
+  if (pending.device_hash !== hash) return;
+  await db.prepare("UPDATE device_release_requests SET label=?1,attempts=attempts+1,last_attempt_at=datetime('now') WHERE id=?2 AND company_id=?3").bind(label, pending.id, companyId).run();
+}
+
+/** Há registro desvinculado (qualquer Aparelho) e nenhum vínculo ativo? Então um Aparelho novo precisa de Liberação. */
+export async function hasRetiredDevice(db: D1Database, companyId: string, userId: string): Promise<boolean> {
+  const row = await db.prepare("SELECT 1 AS one FROM user_devices WHERE company_id=?1 AND user_id=?2 AND status='retired' LIMIT 1").bind(companyId, userId).first<{ one: number }>();
+  return Boolean(row);
+}
+
+/** Cria (ou repete) o pedido de Liberação pendente do usuário. Só o primeiro pedido vira evento no histórico, para tentativas repetidas não o inundarem. */
 export async function recordReleaseRequest(db: D1Database, companyId: string, userId: string, hash: string, label: string): Promise<void> {
   const pending = await db.prepare("SELECT id,device_hash FROM device_release_requests WHERE company_id=?1 AND user_id=?2 AND status='pending'").bind(companyId, userId).first<{ id: string; device_hash: string }>();
-  if (pending) {
-    await db.prepare("UPDATE device_release_requests SET device_hash=?1,label=?2,attempts=CASE WHEN device_hash=?1 THEN attempts+1 ELSE 1 END,last_attempt_at=datetime('now') WHERE id=?3 AND company_id=?4")
-      .bind(hash, label, pending.id, companyId).run();
-    return;
+  if (pending) { await touchPendingRequest(db, companyId, pending, hash, label); return; }
+  try {
+    await db.batch([
+      db.prepare("INSERT INTO device_release_requests (id,company_id,user_id,device_hash,label) VALUES (?1,?2,?3,?4,?5)").bind(crypto.randomUUID(), companyId, userId, hash, label),
+      eventInsert(db, companyId, userId, "release_requested", label, { id: userId, label: "Próprio usuário" }, null),
+    ]);
+  } catch (error) {
+    // Corrida: outra tentativa criou o pedido pendente entre o SELECT e o INSERT (índice único parcial). Reaproveita-o.
+    const created = await db.prepare("SELECT id,device_hash FROM device_release_requests WHERE company_id=?1 AND user_id=?2 AND status='pending'").bind(companyId, userId).first<{ id: string; device_hash: string }>();
+    if (!created) throw error;
+    await touchPendingRequest(db, companyId, created, hash, label);
   }
-  await db.batch([
-    db.prepare("INSERT INTO device_release_requests (id,company_id,user_id,device_hash,label) VALUES (?1,?2,?3,?4,?5)").bind(crypto.randomUUID(), companyId, userId, hash, label),
-    eventInsert(db, companyId, userId, "release_requested", label, { id: userId, label: "Próprio usuário" }, null),
-  ]);
 }
 
 export async function findPendingRequest(db: D1Database, companyId: string, requestId: string): Promise<{ id: string; userId: string; hash: string; label: string } | null> {
@@ -107,8 +126,8 @@ export async function listPromoterDevices(db: D1Database, companyId: string, bou
   const marks = boundRoles.map((_, index) => `?${index + 2}`).join(",");
   const users = await db.prepare(`SELECT u.id,u.username,u.role,r.name AS region_name FROM users u LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id
     WHERE u.company_id=?1 AND u.active=1 AND u.role IN (${marks}) ORDER BY u.username`).bind(companyId, ...boundRoles).all<{ id: string; username: string; role: string; region_name: string | null }>();
-  const devices = await db.prepare("SELECT id,user_id,label,bound_at,last_seen_at FROM user_devices WHERE company_id=?1 AND status='active'").bind(companyId).all<{ id: string; user_id: string; label: string; bound_at: string; last_seen_at: string | null }>();
-  const requests = await db.prepare("SELECT id,user_id,label,requested_at,last_attempt_at,attempts FROM device_release_requests WHERE company_id=?1 AND status='pending'").bind(companyId).all<{ id: string; user_id: string; label: string; requested_at: string; last_attempt_at: string; attempts: number }>();
+  const devices = await db.prepare("SELECT id,user_id,label,bound_at,last_seen_at FROM user_devices WHERE company_id=?1 AND status='active'").bind(companyId).all<{ id: string; user_id: string; device_hash: string; label: string; bound_at: string; last_seen_at: string | null }>();
+  const requests = await db.prepare("SELECT id,user_id,device_hash,label,requested_at,last_attempt_at,attempts FROM device_release_requests WHERE company_id=?1 AND status='pending'").bind(companyId).all<{ id: string; user_id: string; device_hash: string; label: string; requested_at: string; last_attempt_at: string; attempts: number }>();
   const grace = await db.prepare("SELECT user_id,MAX(sync_until) AS until FROM user_devices WHERE company_id=?1 AND status='retired' AND sync_until>datetime('now') GROUP BY user_id").bind(companyId).all<{ user_id: string; until: string }>();
   const deviceByUser = new Map(devices.results.map((row) => [row.user_id, row]));
   const requestByUser = new Map(requests.results.map((row) => [row.user_id, row]));
@@ -119,7 +138,7 @@ export async function listPromoterDevices(db: D1Database, companyId: string, bou
     return {
       userId: user.id, username: user.username, role: user.role, regionName: user.region_name,
       device: device ? { id: device.id, label: device.label, boundAt: device.bound_at, lastSeenAt: device.last_seen_at } : null,
-      pendingRequest: request ? { id: request.id, label: request.label, requestedAt: request.requested_at, lastAttemptAt: request.last_attempt_at, attempts: request.attempts } : null,
+      pendingRequest: request ? { id: request.id, label: request.label, code: deviceShortCode(request.device_hash), requestedAt: request.requested_at, lastAttemptAt: request.last_attempt_at, attempts: request.attempts } : null,
       syncUntil: graceByUser.get(user.id) ?? null,
     };
   });

@@ -3,8 +3,8 @@
  * Lê o estado no banco da Empresa, aplica a regra pura (`device-binding.ts`) e devolve o que o login deve fazer.
  * As sessões vivem no banco de controle; por isso este módulo recebe os dois bancos.
  */
-import { DEVICE_MESSAGES, decideDeviceLogin, describeDevice, formatSyncDeadline, hashInstallId, isDeviceBoundRole, parseInstallId, type DeviceBlockReason } from "./device-binding";
-import { bindDevice, findActiveDevice, findRetiredDevice, isHashActiveForOtherUser, recordReleaseRequest, touchDevice } from "./device-storage";
+import { DEVICE_MESSAGES, decideDeviceLogin, describeDevice, deviceShortCode, formatSyncDeadline, hashInstallId, isDeviceBoundRole, parseInstallId, type DeviceBlockReason } from "./device-binding";
+import { bindDevice, findActiveDevice, findRetiredDevice, hasRetiredDevice, isHashActiveForOtherUser, recordReleaseRequest, touchDevice } from "./device-storage";
 import { d1Timestamp } from "./password-policy";
 
 export type DeviceUser = { id: string; company_id: string; role: string };
@@ -32,12 +32,13 @@ export async function gateDeviceLogin(input: GateInput): Promise<DeviceGate> {
     role: user.role, installHash: hash, own: own ? { hash: own.hash } : null,
     hashHeldByOtherUser: hash ? await isHashActiveForOtherUser(db, user.company_id, user.id, hash) : false,
     retired: hash ? await findRetiredDevice(db, user.company_id, user.id, hash) : null,
+    hadRetiredDevice: own ? false : await hasRetiredDevice(db, user.company_id, user.id),
     passwordChangePending: input.passwordChangePending, now: d1Timestamp(input.now ?? new Date()),
   });
   if (decision.kind === "id_required") return refused(400, DEVICE_MESSAGES.id_required, "device_id_required");
   if (decision.kind === "blocked") {
     await recordReleaseRequest(db, user.company_id, user.id, hash as string, label);
-    return refused(403, blockMessage(decision.reason), "device_not_authorized", true);
+    return refused(403, `${blockMessage(decision.reason)} Código deste Aparelho: ${deviceShortCode(hash as string)}.`, "device_not_authorized", true);
   }
   if (decision.kind === "sync_only") return { kind: "proceed", deviceHash: hash, syncOnlyUntil: decision.until, state: "sync_only" };
   if (decision.bind) {

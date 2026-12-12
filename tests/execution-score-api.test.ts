@@ -135,7 +135,7 @@ describe("GET /api/visits/:id/score: permissões", () => {
     expect((await scoreOf(supR1, id)).status).toBe(200);
     expect((await scoreOf(ana, id)).status).toBe(200);
     expect((await scoreOf(bia, id)).status).toBe(404);
-    expect((await scoreOf(supR2, id)).status).toBe(403);
+    expect((await scoreOf(supR2, id)).status).toBe(404);
     expect((await scoreOf(diretoria, id)).status).toBe(403);
     expect((await h.request(`/api/visits/${id}/score`)).status).toBe(401);
     expect((await scoreOf(admin, "nao-e-uuid")).status).toBe(404);

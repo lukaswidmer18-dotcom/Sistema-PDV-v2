@@ -4,7 +4,7 @@ import { requestJson } from "./api-client";
 import { useSystemConfirm } from "./system-dialog";
 import "./device-screen.css";
 
-type PendingRequest = { id: string; label: string; requestedAt: string; lastAttemptAt: string; attempts: number };
+type PendingRequest = { id: string; label: string; code: string; requestedAt: string; lastAttemptAt: string; attempts: number };
 type PromoterDevice = { userId: string; username: string; regionName: string | null; device: { label: string; boundAt: string; lastSeenAt: string | null } | null; pendingRequest: PendingRequest | null; syncUntil: string | null };
 type DeviceEvent = { id: string; type: string; deviceLabel: string | null; actorLabel: string; detail: string | null; createdAt: string };
 
@@ -47,7 +47,7 @@ export function DeviceScreen() {
     await act(async () => { await requestJson(`/api/devices/requests/${request.id}/dismiss`, { method: "POST" }); return "Pedido recusado. O vínculo continua como estava."; });
   }
   async function unbind(row: PromoterDevice) {
-    const accepted = await confirm({ title: `Desvincular Aparelho: ${row.username}`, description: cutSync ? "O Aparelho perde o acesso agora e não poderá enviar registros pendentes. O próximo Aparelho em que a pessoa entrar fica vinculado." : "O Aparelho perde o acesso agora e só envia registros pendentes por 7 dias. O próximo Aparelho em que a pessoa entrar fica vinculado.", confirmLabel: "Desvincular", destructive: true });
+    const accepted = await confirm({ title: `Desvincular Aparelho: ${row.username}`, description: cutSync ? "O Aparelho perde o acesso agora e não poderá enviar registros pendentes. Um novo Aparelho só entra com a sua Liberação." : "O Aparelho perde o acesso agora e só envia registros pendentes por 7 dias. Um novo Aparelho só entra com a sua Liberação.", confirmLabel: "Desvincular", destructive: true });
     if (accepted) await act(async () => { await requestJson(`/api/devices/users/${row.userId}/unbind`, { method: "POST", body: JSON.stringify({ keepPendingSync: !cutSync }) }); return `Aparelho de ${row.username} desvinculado.`; });
   }
   async function showHistory(row: PromoterDevice) {
@@ -68,8 +68,8 @@ export function DeviceScreen() {
     {rows.length ? <div className="device-table-wrap"><table><thead><tr><th>Promotor</th><th>Aparelho vinculado</th><th>Pedido de Liberação</th><th>Ações</th></tr></thead><tbody>
       {rows.map((row) => <tr key={row.userId}>
         <td><strong>{row.username}</strong><small>{row.regionName ?? "Sem Região"}</small></td>
-        <td>{row.device ? <><strong>{row.device.label}</strong><small>Vinculado em {dateTime(row.device.boundAt)} · último acesso {dateTime(row.device.lastSeenAt)}</small></> : <small>Nenhum Aparelho vinculado: o próximo login vincula.</small>}{row.syncUntil ? <small>Aparelho anterior envia pendências até {dateTime(row.syncUntil)}</small> : null}</td>
-        <td>{row.pendingRequest ? <><strong>{row.pendingRequest.label}</strong><small>Pedido em {dateTime(row.pendingRequest.requestedAt)} · {row.pendingRequest.attempts} tentativa(s)</small></> : <small>—</small>}</td>
+        <td>{row.device ? <><strong>{row.device.label}</strong><small>Vinculado em {dateTime(row.device.boundAt)} · último acesso {dateTime(row.device.lastSeenAt)}</small></> : <small>Nenhum Aparelho vinculado: o primeiro login vincula; depois de um desvínculo, só com Liberação.</small>}{row.syncUntil ? <small>Aparelho anterior envia pendências até {dateTime(row.syncUntil)}</small> : null}</td>
+        <td>{row.pendingRequest ? <><strong>{row.pendingRequest.label}</strong><small>Código {row.pendingRequest.code}: confira com a pessoa antes de liberar</small><small>Pedido em {dateTime(row.pendingRequest.requestedAt)} · {row.pendingRequest.attempts} tentativa(s)</small></> : <small>—</small>}</td>
         <td className="device-actions">
           {row.pendingRequest ? <><button className="primary-button" type="button" disabled={busy} onClick={() => void grant(row)}>Liberar</button><button className="ghost-button" type="button" disabled={busy} onClick={() => void dismiss(row)}>Recusar</button></> : null}
           {row.device ? <button className="ghost-button" type="button" disabled={busy} onClick={() => void unbind(row)}><Unlink size={15} /> Desvincular</button> : null}

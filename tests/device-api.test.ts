@@ -219,7 +219,7 @@ describe("Admin: Liberação, desvínculo e histórico", () => {
     expect((await h.request(`/api/devices/requests/${requestId}/grant`, { method: "POST", token: admin.token })).status).toBe(200);
   });
 
-  it("Desvincular sem pedido mantém o envio de pendências por padrão e o próximo Aparelho vincula sozinho", async () => {
+  it("Desvincular mantém o envio de pendências por padrão, e um Aparelho novo só entra com Liberação (sem auto-vínculo)", async () => {
     const admin = h.addUser({ role: "admin", username: "Admin Um" });
     const user = promoter();
     const session = await login(user.username, DEVICE_A);
@@ -228,10 +228,29 @@ describe("Admin: Liberação, desvínculo e histórico", () => {
     expect(unbound.json.syncUntil).toBeTruthy();
     expect((await h.request("/api/visits", { method: "POST", token: session.token, body: {} })).json.code).toBe("device_sync_only");
     expect((await h.request(`/api/devices/users/${user.id}/unbind`, { method: "POST", token: admin.token })).status).toBe(409);
-    // o Aparelho desvinculado não revincula sozinho; outro Aparelho vincula
+    // o Aparelho desvinculado não revincula sozinho, e outro Aparelho também precisa de Liberação do Admin
     expect((await login(user.username, DEVICE_A)).json.device.state).toBe("sync_only");
+    const other = await login(user.username, DEVICE_C);
+    expect(other.status).toBe(403);
+    expect(other.json.code).toBe("device_not_authorized");
+    expect(other.json.error).toContain("Código deste Aparelho:");
+    expect(rows("SELECT device_hash FROM user_devices WHERE status='active'")).toEqual([]);
+    const requestId = rows("SELECT id FROM device_release_requests WHERE status='pending'")[0].id as string;
+    expect((await h.request(`/api/devices/requests/${requestId}/grant`, { method: "POST", token: admin.token })).status).toBe(200);
     expect((await login(user.username, DEVICE_C)).json.device.state).toBe("bound");
     expect(rows("SELECT device_hash FROM user_devices WHERE status='active'")).toEqual([{ device_hash: sha(DEVICE_C) }]);
+  });
+
+  it("Pedido de Liberação pendente não troca de Aparelho: o primeiro fica, o código curto aparece para o Admin conferir", async () => {
+    const admin = h.addUser({ role: "admin", username: "Admin Um" });
+    const user = promoter();
+    await login(user.username, DEVICE_A);
+    expect((await login(user.username, DEVICE_B)).status).toBe(403);
+    expect((await login(user.username, DEVICE_C)).status).toBe(403);
+    const pending = rows("SELECT device_hash,attempts FROM device_release_requests WHERE status='pending'");
+    expect(pending).toEqual([{ device_hash: sha(DEVICE_B), attempts: 1 }]);
+    const list = await h.request("/api/devices", { token: admin.token });
+    expect(list.json.promoters.find((row: { userId: string }) => row.userId === user.id).pendingRequest.code).toBe(sha(DEVICE_B).slice(0, 6).toUpperCase());
   });
 
   it("Desvincular cortando o envio derruba as sessões na hora e bloqueia o Aparelho antigo", async () => {

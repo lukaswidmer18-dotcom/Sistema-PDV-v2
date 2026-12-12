@@ -188,6 +188,9 @@ describe("GET /api/frequency/overdue", () => {
     expect(own.json.activeTotal).toBe(3);
     expect((await h.request("/api/frequency/overdue", { token: supervisor.token, query: { regionId: "r2" } })).status).toBe(403);
     expect((await h.request("/api/frequency/overdue", { token: supervisor.token, query: { regionId: "r1" } })).status).toBe(200);
+    // Promotor de outra Região não pode ser usado como filtro (nem revela se existe): 404, igual a um Promotor inexistente
+    expect((await h.request("/api/frequency/overdue", { token: supervisor.token, query: { promoterId: "bia" } })).status).toBe(404);
+    expect((await h.request("/api/frequency/overdue", { token: supervisor.token, query: { promoterId: "ana" } })).status).toBe(200);
     const noRegion = h.addUser({ role: "supervisor", username: "Sup Sem Região" });
     expect((await h.request("/api/frequency/overdue", { token: noRegion.token })).status).toBe(403);
   });

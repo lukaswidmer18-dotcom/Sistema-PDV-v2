@@ -24,7 +24,7 @@ CREATE INDEX IF NOT EXISTS user_devices_user_idx ON user_devices(company_id,user
 CREATE TABLE IF NOT EXISTS device_release_requests (
   id TEXT PRIMARY KEY,
   company_id TEXT NOT NULL REFERENCES companies(id),
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL /* sem FK: o histórico sobrevive à exclusão do usuário */,
   device_hash TEXT NOT NULL,
   label TEXT NOT NULL DEFAULT 'Aparelho não identificado',
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','granted','dismissed')),
@@ -41,7 +41,7 @@ CREATE INDEX IF NOT EXISTS device_release_requests_company_idx ON device_release
 CREATE TABLE IF NOT EXISTS device_events (
   id TEXT PRIMARY KEY,
   company_id TEXT NOT NULL REFERENCES companies(id),
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL /* sem FK: o histórico sobrevive à exclusão do usuário */,
   event_type TEXT NOT NULL CHECK (event_type IN ('bound','release_requested','released','unbound','request_dismissed')),
   device_label TEXT,
   actor_id TEXT,

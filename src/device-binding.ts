@@ -22,6 +22,9 @@ export function parseInstallId(value: unknown): string | null {
   return typeof value === "string" && UUID_PATTERN.test(value) ? value.toLowerCase() : null;
 }
 
+/** Código curto (6 caracteres) para conferir por telefone qual Aparelho pediu a Liberação. Derivado do hash; não revela o UUID. */
+export function deviceShortCode(hash: string): string { return hash.slice(0, 6).toUpperCase(); }
+
 /** SHA-256 em hexadecimal do identificador da instalação. O UUID em si nunca é guardado. */
 export async function hashInstallId(installId: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(installId));
@@ -52,6 +55,8 @@ export type DeviceLoginInput = {
   hashHeldByOtherUser: boolean;
   /** Registro desvinculado deste usuário com este mesmo Aparelho, se houver. */
   retired: RetiredDevice | null;
+  /** O usuário já teve Aparelho vinculado e hoje não tem nenhum (desvinculado): novo Aparelho só com Liberação. */
+  hadRetiredDevice?: boolean;
   /** Ainda é a senha provisória: o vínculo espera a troca da senha (ticket 15, comentário de 08/12). */
   passwordChangePending: boolean;
   /** Mesmo formato do `datetime('now')` do D1. */
@@ -71,6 +76,7 @@ export function decideDeviceLogin(input: DeviceLoginInput): DeviceLoginDecision 
   if (input.own?.hash === input.installHash) return { kind: "allow", bind: false };
   if (input.retired) return input.retired.syncUntil && input.retired.syncUntil > input.now ? { kind: "sync_only", until: input.retired.syncUntil } : { kind: "blocked", reason: "retired" };
   if (input.own) return { kind: "blocked", reason: "other_device" };
+  if (input.hadRetiredDevice) return { kind: "blocked", reason: "retired" };
   if (input.hashHeldByOtherUser) return { kind: "blocked", reason: "device_in_use" };
   return { kind: "allow", bind: !input.passwordChangePending };
 }

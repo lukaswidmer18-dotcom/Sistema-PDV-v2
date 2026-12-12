@@ -25,7 +25,7 @@ Endpoints (`src/device-routes.ts`, só Admin e Admin Terceiro, escopados à Empr
 | `POST /api/devices/requests/:id/dismiss` | Recusa o pedido |
 | `POST /api/devices/users/:userId/unbind` | Desvincula; `{ "keepPendingSync": false }` corta o envio de pendências (perda ou roubo) |
 
-Depois de desvincular, o próximo Aparelho em que a pessoa entrar se vincula sozinho. O Aparelho desvinculado não revincula sozinho: precisa de Liberação. Ações do suporte Master aparecem no histórico como "Suporte Primor".
+Depois de desvincular, qualquer Aparelho novo (inclusive o desvinculado) precisa de Liberação do Admin; só quem nunca teve Aparelho vincula no primeiro login. Cada pedido de Liberação mostra um código curto de 6 caracteres, que a pessoa também vê na mensagem de recusa: confira o código com ela antes de liberar. Um pedido pendente nunca troca de Aparelho; se o código não for o do Aparelho da pessoa, recuse o pedido. Ações do suporte Master aparecem no histórico como "Suporte Primor".
 
 ## Aparelho antigo: 7 dias só para enviar pendências
 
