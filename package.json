@@ -8,11 +8,12 @@
     "build": "cf build",
     "preview": "cf dev --mode production",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --config vitest.config.ts",
     "reset:admin": "node scripts/reset-admin-password.mjs"
   },
   "dependencies": {
     "hono": "^5.0.0",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.89.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -20,6 +21,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.1",
     "@cloudflare/workers-types": "^5.20261208.1",
+    "@types/leaflet": "^1.9.23",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.3.1",

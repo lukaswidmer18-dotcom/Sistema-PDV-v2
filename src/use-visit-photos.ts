@@ -1,0 +1,195 @@
+/**
+ * Estado das fotos de uma Visita em andamento, do ponto de vista do Promotor: o que o servidor já confirmou, o que está
+ * na fila local esperando envio e o que fazer com cada foto (tirar, reenviar, descartar, remover).
+ * A tela só desenha; as regras de envio estão em `photo-upload.ts` e a conta do que falta em `visit-photos-model.ts`.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { describeApiError, isNetworkFailure, requestJson } from "./api-client";
+import { PhotoCaptureError, prepareCapturedPhoto } from "./photo-capture";
+import { createOutboxStore, newOutboxEntry, type OutboxEntry } from "./photo-outbox";
+import { flushOutbox, OFFLINE_MESSAGE, SESSION_MESSAGE } from "./photo-upload";
+import { buildProgress, type PendingPhoto, type StepProgress, type VisitPhotosSnapshot, type VisitProgress } from "./visit-photos-model";
+
+export type LocalPhoto = PendingPhoto & { previewUrl: string };
+
+export type VisitPhotosApi = {
+  snapshot: VisitPhotosSnapshot | null;
+  progress: VisitProgress | null;
+  pending: LocalPhoto[];
+  fromCache: boolean;
+  loadError: string;
+  notice: string;
+  /** O aparelho não guarda a fila em disco; a foto se perde se a aba fechar. */
+  volatileQueue: boolean;
+  busyKeys: ReadonlySet<string>;
+  errors: Readonly<Record<string, string>>;
+  reload: () => Promise<void>;
+  capture: (step: StepProgress, file: File) => Promise<void>;
+  retryAll: () => Promise<void>;
+  discard: (clientId: string) => Promise<void>;
+  removeUploaded: (photoId: string) => Promise<boolean>;
+};
+
+const NO_CONNECTION_REMOVE = "Sem conexão com a internet. Conecte-se para remover a foto.";
+
+function localState(entry: OutboxEntry): PendingPhoto["state"] {
+  if (entry.permanent) return "rejected";
+  return entry.lastError ? "failed" : "queued";
+}
+
+export function useVisitPhotos(visitId: string, online: boolean): VisitPhotosApi {
+  const store = useMemo(() => createOutboxStore(), []);
+  const [snapshot, setSnapshot] = useState<VisitPhotosSnapshot | null>(null);
+  const [fromCache, setFromCache] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [pending, setPending] = useState<LocalPhoto[]>([]);
+  const [notice, setNotice] = useState("");
+  const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const flushing = useRef(false);
+  const rerun = useRef(false);
+  const urls = useRef(new Map<string, string>());
+
+  const setBusy = useCallback((key: string, busy: boolean) => setBusyKeys((current) => {
+    const next = new Set(current);
+    if (busy) next.add(key); else next.delete(key);
+    return next;
+  }), []);
+  const setError = useCallback((key: string, message: string) => setErrors((current) => {
+    if (!message) { const { [key]: _removed, ...rest } = current; return rest; }
+    return { ...current, [key]: message };
+  }), []);
+
+  const previewFor = useCallback((entry: OutboxEntry) => {
+    const known = urls.current.get(entry.clientId);
+    if (known) return known;
+    const created = URL.createObjectURL(new Blob([entry.bytes], { type: "image/jpeg" }));
+    urls.current.set(entry.clientId, created);
+    return created;
+  }, []);
+  const forgetPreview = useCallback((clientId: string) => {
+    const url = urls.current.get(clientId);
+    if (url) URL.revokeObjectURL(url);
+    urls.current.delete(clientId);
+  }, []);
+  const toLocal = useCallback((entry: OutboxEntry): LocalPhoto => ({
+    clientId: entry.clientId, kind: entry.kind, checklistItemId: entry.checklistItemId, state: localState(entry), message: entry.lastError, previewUrl: previewFor(entry),
+  }), [previewFor]);
+
+  const loadQueue = useCallback(async () => {
+    try {
+      setPending((await store.list(visitId)).map(toLocal));
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "Não foi possível ler as fotos guardadas neste aparelho.");
+    }
+  }, [store, visitId, toLocal]);
+
+  const reload = useCallback(async () => {
+    try {
+      const fresh = await requestJson<VisitPhotosSnapshot>(`/api/visits/${visitId}/photos`);
+      setSnapshot(fresh);
+      setFromCache(false);
+      setLoadError("");
+      // Cópia para abrir sem rede; se não gravar, a tela continua funcionando e só perde a abertura offline.
+      store.putSnapshot(fresh).catch(() => undefined);
+    } catch (cause) {
+      const cached = await store.getSnapshot(visitId).catch(() => null);
+      if (cached) { setSnapshot(cached); setFromCache(true); setLoadError(""); }
+      else setLoadError(describeApiError(cause, "Não foi possível carregar as etapas da Visita."));
+    }
+  }, [store, visitId]);
+
+  const flush = useCallback(async () => {
+    // Foto tirada durante um envio em curso não estava na lista desta rodada: pede outra rodada ao terminar.
+    if (flushing.current) { rerun.current = true; return; }
+    flushing.current = true;
+    try {
+      do {
+        rerun.current = false;
+        setNotice("");
+        const summary = await flushOutbox(store, visitId, requestJson, {
+          onProgress: (entry) => setPending((current) => current.map((photo) => photo.clientId === entry.clientId ? { ...photo, state: "uploading", message: null } : photo)),
+          onSent: (entry, photo) => {
+            forgetPreview(entry.clientId);
+            setPending((current) => current.filter((candidate) => candidate.clientId !== entry.clientId));
+            setSnapshot((current) => current ? { ...current, photos: [...current.photos.filter((known) => known.id !== photo.id), photo] } : current);
+          },
+        });
+        if (summary.stoppedBy === "session") setNotice(SESSION_MESSAGE);
+        if (summary.stoppedBy === "offline") setNotice(OFFLINE_MESSAGE);
+        await loadQueue();
+        if (summary.sent > 0) await reload();
+      } while (rerun.current);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "Não foi possível enviar as fotos.");
+    } finally {
+      flushing.current = false;
+    }
+  }, [store, visitId, forgetPreview, loadQueue, reload]);
+
+  useEffect(() => {
+    void loadQueue();
+    const known = urls.current;
+    return () => { known.forEach((url) => URL.revokeObjectURL(url)); known.clear(); };
+  }, [visitId]);
+
+  // Ao abrir a Visita e a cada mudança de conexão: atualiza as etapas (ou usa a cópia local) e, com sinal, envia a fila.
+  useEffect(() => {
+    void reload().then(() => (online ? flush() : undefined));
+  }, [visitId, online]);
+
+  const capture = useCallback(async (step: StepProgress, file: File) => {
+    setBusy(step.key, true);
+    setError(step.key, "");
+    try {
+      const prepared = await prepareCapturedPhoto(file);
+      const entry = newOutboxEntry({
+        clientId: crypto.randomUUID(), visitId, kind: step.kind, checklistItemId: step.checklistItemId,
+        bytes: prepared.bytes, sha256: prepared.sha256, byteSize: prepared.byteSize, capturedAtClient: prepared.capturedAtClient,
+      });
+      try {
+        await store.put(entry);
+      } catch (cause) {
+        throw new PhotoCaptureError("encode_failed", cause instanceof Error ? cause.message : "Não foi possível guardar a foto neste aparelho. Libere espaço e tire de novo.");
+      }
+      setPending((current) => [...current, toLocal(entry)]);
+    } catch (cause) {
+      setError(step.key, cause instanceof Error ? cause.message : "Não foi possível processar a foto. Tire de novo.");
+      return;
+    } finally {
+      setBusy(step.key, false);
+    }
+    await flush();
+  }, [store, visitId, setBusy, setError, toLocal, flush]);
+
+  const discard = useCallback(async (clientId: string) => {
+    setBusy(clientId, true);
+    try {
+      await store.remove(clientId);
+      forgetPreview(clientId);
+      setPending((current) => current.filter((photo) => photo.clientId !== clientId));
+    } catch (cause) {
+      setError(clientId, cause instanceof Error ? cause.message : "Não foi possível descartar a foto.");
+    } finally {
+      setBusy(clientId, false);
+    }
+  }, [store, forgetPreview, setBusy, setError]);
+
+  const removeUploaded = useCallback(async (photoId: string) => {
+    setBusy(photoId, true);
+    setError(photoId, "");
+    try {
+      await requestJson(`/api/visits/${visitId}/photos/${photoId}`, { method: "DELETE" });
+      await reload();
+      return true;
+    } catch (cause) {
+      setError(photoId, isNetworkFailure(cause) ? NO_CONNECTION_REMOVE : describeApiError(cause, "Não foi possível remover a foto."));
+      return false;
+    } finally {
+      setBusy(photoId, false);
+    }
+  }, [visitId, reload, setBusy, setError]);
+
+  const progress = useMemo(() => snapshot ? buildProgress(snapshot, pending) : null, [snapshot, pending]);
+  return { snapshot, progress, pending, fromCache, loadError, notice, volatileQueue: !store.persistent, busyKeys, errors, reload, capture, retryAll: flush, discard, removeUploaded };
+}

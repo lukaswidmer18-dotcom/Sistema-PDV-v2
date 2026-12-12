@@ -4,6 +4,10 @@ Type: grilling
 Status: resolved
 Map: ../map.md
 
+## Atualização aplicada depois da decisão
+
+Em 10/12/2026, o dono do produto aprovou experimentar o visual suave da tela de login no sistema inteiro, mantendo os botões de ação com sombra 3D e resposta ao toque. A direção neobrutalista descrita abaixo deixa de ser a referência visual atual. O experimento foi aplicado nos PRs [#2](https://github.com/lukaswidmer18-dotcom/Sistema-PDV-v2/pull/2), [#3](https://github.com/lukaswidmer18-dotcom/Sistema-PDV-v2/pull/3) e [#4](https://github.com/lukaswidmer18-dotcom/Sistema-PDV-v2/pull/4). O app atual em `src/styles.css` é a referência implementada até uma revisão visual futura.
+
 ## Question
 
 Qual é a identidade visual da v2 e como as telas do app do Promotor, do painel web e do portal público de Degustação seguem um mesmo padrão: marca (nome, símbolo, cor e tipografia), tema claro e escuro, acessibilidade e uso em campo, estilo e densidade de cada superfície, biblioteca de componentes e ícones, e como a escolha visual é feita (protótipo para reagir, não descrição).

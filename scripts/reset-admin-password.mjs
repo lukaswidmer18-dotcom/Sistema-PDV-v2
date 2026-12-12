@@ -11,16 +11,22 @@ const configPath = resolve(root, "cloudflare.config.ts");
 const cliPath = resolve(root, "node_modules/cf/bin/cf");
 const passwordIterations = 100_000;
 const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+const modeArgument = process.argv.indexOf("--mode");
+const mode = modeArgument < 0 ? "production" : process.argv[modeArgument + 1];
+if (modeArgument < 0 || (mode !== "production" && mode !== "staging")) {
+  throw new Error("Informe --mode staging ou --mode production.");
+}
 
-function readDatabaseId() {
+function readDatabaseId(selectedMode) {
   const config = readFileSync(configPath, "utf8");
-  const match = config.match(/DB:\s*bindings\.d1\(\s*\{\s*id:\s*["']([0-9a-f-]{36})["']/is);
-  if (!match) throw new Error("Não encontrei um binding D1 único chamado DB em cloudflare.config.ts.");
+  const databaseConstant = selectedMode === "staging" ? "stagingDatabase" : "productionDatabase";
+  const match = config.match(new RegExp(`const\\s+${databaseConstant}\\s*=\\s*\\{\\s*id:\\s*["']([0-9a-f-]{36})["']`, "i"));
+  if (!match) throw new Error("D1 do ambiente selecionado não encontrado em cloudflare.config.ts.");
   return match[1];
 }
 
 function runD1(args) {
-  const result = spawnSync(process.execPath, [cliPath, "d1", "query", readDatabaseId(), ...args], {
+  const result = spawnSync(process.execPath, [cliPath, "d1", "query", readDatabaseId(mode), ...args], {
     cwd: root,
     encoding: "utf8",
     windowsHide: true,
@@ -73,6 +79,7 @@ function requireResetCli() {
 
 async function main() {
   requireResetCli();
+  console.log(`Ambiente: ${mode}`);
   const readline = createInterface({ input: stdin, output: stdout });
 
   try {

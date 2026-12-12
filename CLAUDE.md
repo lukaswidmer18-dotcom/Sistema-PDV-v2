@@ -9,12 +9,14 @@ tickets em português).
 
 ## Estado atual
 
-Fase de planejamento com o `wayfinder` (skills do Matt Pocock). Ainda não há código.
+A implementação inicial existe e está publicada como prévia em `workers.dev`. Login, cadastros básicos, Rotas e Visitas simples funcionam; PWA offline, isolamento por banco de Empresa, segurança prevista, relatórios e outros fluxos ainda faltam. A prévia não está pronta para dados reais.
 
-- Mapa: `.scratch/v2/map.md` (destino, premissas, decisões, pendências, fora de escopo).
-- Tickets de decisão: `.scratch/v2/issues/` (`Status:`, `Type:`, `Blocked by:` no topo).
+- Mapa e status do produto: `.scratch/v2/map.md`.
+- Tickets de decisão: `.scratch/v2/issues/` (`Status:`, `Type:` e `Blocked by:` no topo). `resolved` registra uma decisão; não significa código entregue.
 - Vocabulário: `GLOSSARY.md`. Decisões de arquitetura: `docs/adr/`.
-- Para continuar: rode o `wayfinder` no modo "work through the map" com `.scratch/v2/map.md`, um ticket de conversa por sessão. Quando o mapa limpar: `/to-spec` e `/to-tickets`.
+- Antes de implementar, confira tickets e ADRs relacionados. Decisões posteriores prevalecem quando revisam decisões anteriores; registre a revisão no mapa e na ADR afetada.
+- A especificação de produto está mapeada, mas falta convertê-la em especificação técnica e tarefas de implementação.
+- Main deve receber mudanças por PR. O pipeline previsto no ticket 26 ainda não existe; não trate a ausência de checks como aprovação de testes.
 
 ## Agent skills
 

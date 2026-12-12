@@ -1,0 +1,19 @@
+.pdv-coord-field{display:grid;flex:2 1 280px;gap:6px}
+.pdv-coord-field small,.pdv-coord-edit small{color:var(--pdv-ink-soft);font-size:.76rem;font-weight:500;line-height:1.45}
+.pdv-coord-field small .pdv-coord-link,.pdv-coord-view .pdv-coord-link{color:var(--pdv-link);font-weight:800;text-decoration:underline}
+.pdv-coord-field small.pdv-coord-error,.pdv-coord-edit small.pdv-coord-error{color:var(--pdv-danger-text);font-weight:700}
+.pdv-coord-view{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.pdv-coord-view .link-button,.pdv-coord-edit .link-button{display:inline;margin:0}
+.pdv-coord-value{font-variant-numeric:tabular-nums}
+.pdv-coord-missing{background:var(--pdv-accent-soft)}
+.pdv-coord-edit{display:grid;gap:6px;min-width:230px}
+.pdv-coord-edit input{min-height:40px;padding:6px 8px;border:2px solid var(--pdv-line);color:var(--pdv-ink);background:var(--pdv-card);font:inherit}
+.pdv-coord-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pdv-coord-actions .ghost-button{min-height:36px}
+@media(max-width:680px){
+  .table-wrap.pdv-table td[data-label]::before{content:attr(data-label)}
+  .table-wrap.pdv-table td{align-items:center;text-align:right}
+  .table-wrap.pdv-table td::before{text-align:left}
+  .pdv-coord-view{justify-content:flex-end}
+  .pdv-coord-edit{min-width:0;width:100%}
+}

@@ -1,0 +1,31 @@
+.gps-map-wrap{margin-top:16px;border:var(--pdv-bw) solid var(--pdv-line);border-radius:12px;background:var(--pdv-card);box-shadow:5px 5px 0 var(--pdv-shadow);overflow:hidden}
+.gps-map-canvas{height:60vh;min-height:320px;max-height:720px;background:#e9edf5;z-index:0}
+.gps-map-canvas:focus-visible{outline:3px solid var(--pdv-focus);outline-offset:-3px}
+.gps-map-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-top:var(--pdv-bw) solid var(--pdv-line)}
+.gps-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:0;list-style:none;color:var(--pdv-ink);font-size:.76rem}
+.gps-legend li{display:inline-flex;align-items:center;gap:7px}
+.gps-pin-holder{background:transparent;border:0}
+.gps-pin{display:grid;place-items:center;box-sizing:border-box;color:var(--pdv-accent-ink);font:800 .68rem/1 var(--pdv-font,system-ui);letter-spacing:0}
+.gps-pin-live{width:30px;height:30px;border:2.5px solid #0B1230;border-radius:50%;box-shadow:2px 2px 0 rgb(11 18 48 / 55%)}
+.gps-pin-live.is-fresh{background:#F97316;color:#0B1230}
+.gps-pin-live.is-stale{background:#C7CBDA;color:#0B1230}
+.gps-pin-pdv{width:14px;height:14px;border:2px solid #fff;border-radius:2px;background:#0B1230;box-shadow:0 0 0 1.5px #0B1230}
+.gps-pin-pdv.is-linked{width:20px;height:20px;border-radius:3px}
+.gps-legend-pin.gps-pin-live{width:20px;height:20px;border-width:2px;font-size:.56rem;box-shadow:none}
+.gps-legend-pin.gps-pin-pdv{width:12px;height:12px}
+.gps-legend-dot{display:inline-block;width:12px;height:12px;border:2px solid #0B1230;border-radius:50%}
+.gps-legend-ring{display:inline-block;width:14px;height:14px;border:1px solid #1E3A8A;border-radius:50%;background:rgb(30 58 138 / 12%)}
+.gps-legend-dash{display:inline-block;width:18px;border-top:2px dashed #0B1230}
+.gps-popup{min-width:200px;color:#0B1230;font:inherit}
+.gps-popup strong{display:block;margin-bottom:6px;font-size:.95rem}
+.gps-popup dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font-size:.78rem}
+.gps-popup dt{color:#3A4573;font-weight:700}
+.gps-popup dd{margin:0;overflow-wrap:anywhere}
+.gps-map-canvas .leaflet-control-attribution{font-size:.7rem}
+.gps-map-canvas .leaflet-control-attribution a{color:#1E3A8A}
+@media(max-width:680px){
+  .gps-map-wrap{box-shadow:3px 3px 0 var(--pdv-shadow)}
+  .gps-map-canvas{height:60vh;min-height:300px}
+  .gps-map-toolbar{flex-direction:column;align-items:stretch}
+  .gps-map-toolbar .ghost-button{width:100%}
+}

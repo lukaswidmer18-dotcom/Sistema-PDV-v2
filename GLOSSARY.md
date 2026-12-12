@@ -8,6 +8,14 @@ Gestão da execução no ponto de venda: o escritório planeja onde os promotore
 Unidade de negócio do grupo (ex.: Bello, Levo, Pluma) dona dos seus PDVs, Produtos, Checklists, Promotores, Rotas, Visitas e relatórios. Nada é compartilhado entre Empresas.
 _Avoid_: Cliente, tenant, marca
 
+**Cliente do Primor**:
+Organização que contrata o Primor e pode reunir uma ou mais Empresas. Cada Empresa pertence a um Cliente do Primor.
+_Avoid_: Cliente sem contexto, tenant
+
+**Master da plataforma**:
+Pessoa da equipe Primor que administra Clientes, Empresas, cobranças manuais e contas da equipe. Pode acessar a operação de uma Empresa por uma sessão de suporte temporária e auditada; não é um perfil operacional da Empresa.
+_Avoid_: Diretoria, super admin
+
 **Admin**:
 Usuário do escritório que configura e acompanha toda a operação de uma Empresa.
 _Avoid_: Backoffice, gestor
@@ -185,4 +193,4 @@ _Avoid_: Prova, laudo, relatório da Visita
 Ação promocional em um PDV, pedida por um Vendedor e aprovada ou reprovada pelo Admin. Fica pendente, aprovada, reprovada ou cancelada. Não é Visita nem entra na Rota, na Cobertura ou no Ranking.
 
 **Código de acompanhamento**:
-Código entregue ao Vendedor ao pedir uma Degustação, que permite consultar ou cancelar só aquele pedido. Não expira nem se recupera: se for perdido, só o Admin acha o pedido.
+Código entregue ao Vendedor ao pedir uma Degustação, que permite consultar só aquele pedido (o cancelamento pelo Código ainda não existe). Tem 20 letras e números aleatórios, em grupos de cinco (sem 0, 1, I e O). Não expira nem se recupera: se for perdido, só o Admin acha o pedido.

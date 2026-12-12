@@ -1,0 +1,55 @@
+import { aggregatePerformanceQueries, performanceQueries } from "./performance-queries";
+import { localDateInTimeZone } from "./visit-domain";
+import { routeDayCutoffs, summarizeAggregatePerformance, summarizePerformance, type DailyRow, type PlannedRow, type RegionPlannedRow, type RegionVisitRow, type VisitRow } from "./performance-domain";
+
+/**
+ * `company` e `region` leem por Promotor (Admin e Supervisor). `aggregate` é o caminho da Diretoria: as consultas dele
+ * não selecionam Promotor, então o servidor nem carrega linha individual para depois esconder.
+ */
+export type PerformanceScope = { companyId: string; from: string; to: string } & ({ kind: "company" | "aggregate" } | { kind: "region"; regionId: string });
+
+async function routeDayCutoffsFor(db: D1Database, companyId: string, now: Date, regionId?: string) {
+  const regions = await db.prepare("SELECT id,time_zone FROM regions WHERE company_id=?1").bind(companyId).all<{ id: string; time_zone: string }>();
+  const wanted = regionId ? regions.results.filter((region) => region.id === regionId) : regions.results;
+  return JSON.stringify(routeDayCutoffs(wanted, now));
+}
+
+export async function loadPerformance(db: D1Database, scope: PerformanceScope, now: Date = new Date()) {
+  const { companyId, from, to } = scope;
+  const period = { from, to };
+  if (scope.kind === "aggregate") {
+    const queries = aggregatePerformanceQueries();
+    const cutoffs = await routeDayCutoffsFor(db, companyId, now);
+    const base = [companyId, from, to];
+    const [planned, visits, daily, promoters] = await Promise.all([
+      db.prepare(queries.planned).bind(...base, cutoffs).all<RegionPlannedRow>(),
+      db.prepare(queries.visits).bind(...base).all<RegionVisitRow>(),
+      db.prepare(queries.daily).bind(...base).all<DailyRow>(),
+      db.prepare(queries.promoters).bind(...base).first<{ promoters: number }>(),
+    ]);
+    return { from, to, promoters: [] as never[], ...summarizeAggregatePerformance(planned.results, visits.results, daily.results, Number(promoters?.promoters ?? 0), period) };
+  }
+  const regionId = scope.kind === "region" ? scope.regionId : undefined;
+  const queries = performanceQueries(Boolean(regionId));
+  const cutoffs = await routeDayCutoffsFor(db, companyId, now, regionId);
+  const visitParams = regionId ? [companyId, from, to, regionId] : [companyId, from, to];
+  const plannedParams = regionId ? [companyId, from, to, cutoffs, regionId] : [companyId, from, to, cutoffs];
+  const [planned, visits, daily] = await Promise.all([
+    db.prepare(queries.planned).bind(...plannedParams).all<PlannedRow>(),
+    db.prepare(queries.visits).bind(...visitParams).all<VisitRow>(),
+    db.prepare(queries.daily).bind(...visitParams).all<DailyRow>(),
+  ]);
+  const summary = summarizePerformance(planned.results, visits.results, daily.results, period);
+  return { from, to, totals: summary.totals, daily: summary.daily, promoters: summary.promoters };
+}
+
+/**
+ * "Hoje" do Resumo: a data local do fuso da Região com mais usuários ativos (empate: ordem do nome), em vez de UTC.
+ * Uma Empresa com Regiões em fusos diferentes tem um "hoje" por Região; o Resumo mostra o da Região principal.
+ * Sem Região válida, cai para UTC.
+ */
+export async function companyLocalDate(db: D1Database, companyId: string, now: Date = new Date()): Promise<string> {
+  const row = await db.prepare(`SELECT r.time_zone FROM regions r LEFT JOIN users u ON u.region_id=r.id AND u.company_id=r.company_id AND u.active=1
+    WHERE r.company_id=?1 AND r.active=1 GROUP BY r.id,r.time_zone ORDER BY COUNT(u.id) DESC,r.name LIMIT 1`).bind(companyId).first<{ time_zone: string }>();
+  return (row ? localDateInTimeZone(now, row.time_zone) : null) ?? now.toISOString().slice(0, 10);
+}
