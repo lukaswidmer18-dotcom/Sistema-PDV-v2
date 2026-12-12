@@ -193,4 +193,4 @@ _Avoid_: Prova, laudo, relatório da Visita
 Ação promocional em um PDV, pedida por um Vendedor e aprovada ou reprovada pelo Admin. Fica pendente, aprovada, reprovada ou cancelada. Não é Visita nem entra na Rota, na Cobertura ou no Ranking.
 
 **Código de acompanhamento**:
-Código entregue ao Vendedor ao pedir uma Degustação, que permite consultar ou cancelar só aquele pedido. Não expira nem se recupera: se for perdido, só o Admin acha o pedido.
+Código entregue ao Vendedor ao pedir uma Degustação, que permite consultar só aquele pedido (o cancelamento pelo Código ainda não existe). Tem 20 letras e números aleatórios, em grupos de cinco (sem 0, 1, I e O). Não expira nem se recupera: se for perdido, só o Admin acha o pedido.

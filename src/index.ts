@@ -6,8 +6,8 @@ import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormF
 import { validateExtraAnswers } from "./form-fields-domain";
 import { companyLocalDate, loadPerformance } from "./performance-service";
 import { listReviewFlags, resolveReviewFlag, supervisorRegion } from "./review-queue";
-import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, generateReceiptCode, isPdfBytes, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
-import { decideDegustation, degustationUsage, findDegustationByReceipt, insertDegustationRequest, listDegustationRequests, readDegustationPdf } from "./degustation-storage";
+import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, deriveReceiptCode, hasActivePdfContent, isPdfBytes, isUuid, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
+import { decideDegustation, degustationUsage, findDegustationByReceipt, findDegustationBySubmission, insertDegustationRequest, listDegustationRequests, purgeDegustationPdf, readDegustationPdf } from "./degustation-storage";
 import { verifyTurnstile } from "./turnstile";
 import { HTTPException } from "hono/http-exception";
 import { canAssignRole, canResetPasswordFor } from "./access-policy";
@@ -1746,7 +1746,18 @@ app.post("/public/degustation/:companyId", async (c) => {
   const company = await publicDegustationCompany(c, c.req.param("companyId"));
   if (!company) return c.json({ error: "Link indisponível" }, 404);
   if (!c.env.TURNSTILE_SECRET || !c.env.TURNSTILE_SITE_KEY) return bad(c, "Solicitações temporariamente indisponíveis", 503);
-  if (Number(c.req.header("content-length") || 0) > DEGUSTATION_MAX_PDF_BYTES + 256 * 1024) return bad(c, "O PDF deve ter até 5 MB", 413);
+  // Tamanho, formulário e verificação humana são conferidos ANTES de ler o corpo: um robô não gasta CPU nem memória do Worker.
+  const declaredLength = Number(c.req.header("content-length"));
+  if (!Number.isFinite(declaredLength) || declaredLength <= 0) return bad(c, "Envio inválido. Atualize a página e tente de novo.", 411);
+  if (declaredLength > DEGUSTATION_MAX_PDF_BYTES + 256 * 1024) return bad(c, "O PDF deve ter até 5 MB", 413);
+  const submissionId = c.req.header("x-submission-id");
+  if (!isUuid(submissionId)) return bad(c, "Envio inválido. Atualize a página e tente de novo.");
+  const db = await companyDatabase(c, company.id);
+  const receipt = await deriveReceiptCode(c.env.TURNSTILE_SECRET, company.id, submissionId);
+  // Reenvio do mesmo formulário (a resposta se perdeu na rede móvel): devolve o mesmo código, sem criar outro pedido.
+  if (await findDegustationBySubmission(db, company.id, submissionId)) return c.json({ receipt });
+  const human = await verifyTurnstile({ secret: c.env.TURNSTILE_SECRET, token: c.req.header("x-turnstile-token"), remoteIp: c.req.header("CF-Connecting-IP"), expectedAction: "degustation_request", expectedHostname: new URL(c.req.url).hostname });
+  if (!human.ok) return bad(c, human.reason === "unavailable" ? "Não foi possível conferir a verificação de segurança. Tente novamente." : "Conclua a verificação de segurança e envie de novo", human.reason === "unavailable" ? 503 : 403);
   const body = await c.req.raw.formData().catch(() => null);
   if (!body) return bad(c, "Formulário inválido");
   const parsed = validateDegustationInput(Object.fromEntries(Array.from(body.entries()).filter(([, value]) => typeof value === "string")));
@@ -1755,22 +1766,27 @@ app.post("/public/degustation/:companyId", async (c) => {
   if (!(pdf instanceof File) || pdf.size === 0) return bad(c, "Anexe o PDF dos pedidos ao PDV");
   if (pdf.size > DEGUSTATION_MAX_PDF_BYTES) return bad(c, "O PDF deve ter até 5 MB", 413);
   const bytes = new Uint8Array(await pdf.arrayBuffer());
-  if (!pdf.name.toLowerCase().endsWith(".pdf") || !isPdfBytes(bytes)) return bad(c, "O anexo precisa ser um arquivo PDF válido");
-  const human = await verifyTurnstile({ secret: c.env.TURNSTILE_SECRET, token: body.get("cf-turnstile-response"), remoteIp: c.req.header("CF-Connecting-IP"), expectedAction: "degustation_request", expectedHostname: new URL(c.req.url).hostname });
-  if (!human.ok) return bad(c, human.reason === "unavailable" ? "Não foi possível conferir a verificação de segurança. Tente novamente." : "Conclua a verificação de segurança e envie de novo", human.reason === "unavailable" ? 503 : 403);
-  const db = await companyDatabase(c, company.id);
+  if (!isPdfBytes(bytes)) return bad(c, "O anexo precisa ser um arquivo PDF válido");
+  if (hasActivePdfContent(bytes)) return bad(c, "O PDF contém script ou arquivo embutido e não pode ser aceito. Gere o PDF de novo, sem anexos.");
   const gate = checkDegustationCapacity(await degustationUsage(db, company.id), bytes.length);
-  if (!gate.ok) return bad(c, gate.error, 503);
-  const receipt = generateReceiptCode();
-  await insertDegustationRequest(db, { id: crypto.randomUUID(), companyId: company.id, receiptHash: await hashToken(receipt), input: parsed.value, pdf: { filename: safePdfFilename(pdf.name), bytes } });
+  if (!gate.ok) return bad(c, gate.error, gate.status);
+  try {
+    await insertDegustationRequest(db, { id: crypto.randomUUID(), companyId: company.id, receiptHash: await hashToken(receipt), submissionId, input: parsed.value, pdf: { filename: safePdfFilename(pdf.name), bytes } });
+  } catch (error) {
+    // Dois envios simultâneos do mesmo formulário: o segundo bate no índice único e recebe o mesmo código.
+    if (await findDegustationBySubmission(db, company.id, submissionId)) return c.json({ receipt });
+    throw error;
+  }
   return c.json({ receipt, status: "PENDING" }, 201);
 });
 
-app.get("/public/degustation/:companyId/status", async (c) => {
+// POST (e não GET) para o código de acompanhamento não ficar na URL, em histórico do navegador ou em log.
+app.post("/public/degustation/:companyId/status", async (c) => {
   publicNoStore(c);
   const company = await publicDegustationCompany(c, c.req.param("companyId"));
   if (!company) return c.json({ error: "Link indisponível" }, 404);
-  const receipt = normalizeReceiptCode(c.req.query("receipt"));
+  const body = await readJsonObject<{ receipt?: unknown }>(c.req);
+  const receipt = normalizeReceiptCode(typeof body?.receipt === "string" ? body.receipt : undefined);
   if (!receipt) return bad(c, "Código inválido. Confira os 20 caracteres.");
   const row = await findDegustationByReceipt(await companyDatabase(c, company.id), company.id, await hashToken(receipt));
   return row ? c.json({ request: row }) : c.json({ error: "Solicitação não encontrada" }, 404);
@@ -1787,19 +1803,27 @@ app.get("/degustation/requests", async (c) => {
 app.get("/degustation/requests/:id/pdf", async (c) => {
   const auth = await requireDegustationAdmin(c); if (!auth.actor) return auth.error;
   const id = c.req.param("id");
-  const pdf = /^[0-9a-f-]{36}$/i.test(id) ? await readDegustationPdf(operationDatabase(c), auth.actor.company_id, id) : { status: "missing" as const };
+  const pdf = isUuid(id) ? await readDegustationPdf(operationDatabase(c), auth.actor.company_id, id) : { status: "missing" as const };
   if (pdf.status === "missing") return c.json({ error: "PDF não encontrado" }, 404);
+  if (pdf.status === "purged") return c.json({ error: "O anexo foi excluído depois da análise." }, 410);
   if (pdf.status === "corrupt") { console.error(JSON.stringify({ error: "degustation_pdf_corrupt", request: id })); return c.json({ error: "O anexo está incompleto. Peça ao vendedor para enviar a solicitação de novo." }, 500); }
   return new Response(pdf.bytes, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${safePdfFilename(pdf.filename)}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
 });
 
 app.patch("/degustation/requests/:id/decision", async (c) => {
   const auth = await requireDegustationAdmin(c); if (!auth.actor) return auth.error;
-  const body = await c.req.json<{ status?: unknown; note?: unknown }>().catch(() => ({} as { status?: unknown; note?: unknown }));
-  const decision = validateDecision(body);
+  const decision = validateDecision(await readJsonObject<{ status?: unknown; note?: unknown }>(c.req) ?? {});
   if (!decision.status || !decision.note) return bad(c, decision.error || "Decisão inválida");
   const saved = await decideDegustation(operationDatabase(c), { id: c.req.param("id"), companyId: auth.actor.company_id, actorId: auth.actor.id, supportSessionId: auth.actor.support_session_id ?? null, status: decision.status, note: decision.note });
   return saved ? c.json({ ok: true }) : c.json({ error: "Solicitação já analisada ou não encontrada" }, 409);
+});
+
+// Depois da decisão o PDF (dado de terceiros) pode ser apagado; o registro e a decisão ficam.
+app.delete("/degustation/requests/:id/pdf", async (c) => {
+  const auth = await requireDegustationAdmin(c); if (!auth.actor) return auth.error;
+  const id = c.req.param("id");
+  const purged = isUuid(id) && await purgeDegustationPdf(operationDatabase(c), auth.actor.company_id, id);
+  return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
 
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));

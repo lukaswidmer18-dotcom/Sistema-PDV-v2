@@ -43,3 +43,13 @@ O R2 não está habilitado na conta, então o PDF fica em partes de ~700 KB na D
 - 5 MB por PDF; 300 pedidos pendentes e 150 MB de PDFs por Empresa. Ao chegar no limite o envio é recusado com mensagem clara; nunca se grava truncado.
 - É adequado para homologação e piloto com poucos pedidos por mês. Em volume de produção, habilite o R2, guarde o PDF lá e mantenha só a chave na D1 (a leitura passa por `readDegustationPdf` em `src/degustation-storage.ts`, único ponto a trocar).
 - A retenção de 12 meses do ticket 14 (apagar anexo e nome do Vendedor) ainda não está automatizada.
+
+## Proteções do envio público e descarte do anexo
+
+- O servidor confere, nesta ordem, antes de ler o corpo: `Content-Length` (411 se faltar, 413 se passar de 5 MB + 256 KB), identificador do formulário (`x-submission-id`, UUID) e o token do Turnstile (`x-turnstile-token`). Só depois lê o formulário e o PDF.
+- Reenvio idempotente: o código de acompanhamento é derivado (HMAC-SHA-256) do segredo do Turnstile, da Empresa e do `x-submission-id`. Se a resposta se perder na rede móvel e a pessoa reenviar o mesmo formulário, o servidor devolve o mesmo código sem criar outro pedido. Trocar o segredo do Turnstile só muda o código de reenvios que estavam em andamento; códigos já emitidos continuam valendo porque o banco guarda apenas o hash deles.
+- Limites por Empresa: 60 envios por hora e 300 pedidos pendentes (HTTP 429), 150 MB de PDFs guardados (HTTP 507). Não há limite por IP (sem WAF nem Durable Object); se houver abuso, ligue uma regra de rate limiting da Cloudflare no caminho `/api/public/degustation/*`.
+- Triagem do PDF: recusa arquivo sem cabeçalho `%PDF-` e PDF com `/JavaScript`, `/Launch` ou `/EmbeddedFile`. É triagem simples: objetos comprimidos escapam e não substitui antivírus. A tela do Admin avisa que o arquivo vem de fora da empresa.
+- Texto: caracteres de controle e de direção de texto são removidos, quebras de linha são normalizadas e o tamanho é contado em caracteres reais.
+- Descarte: depois da decisão, o Admin pode excluir o PDF (`DELETE /api/degustation/requests/:id/pdf`). As partes são apagadas, o registro e a decisão ficam e o espaço volta a contar como livre. Serve de base para a retenção de 12 meses do ticket 14, que ainda não roda sozinha.
+- O código de acompanhamento é consultado por `POST` com corpo JSON, para não ficar na URL nem em log de acesso.
