@@ -381,6 +381,47 @@ app.post("/change-password", async (c) => { const user = await requireUser(c); i
 app.get("/me", async (c) => { const user = await requireUser(c); return user ? c.json({ user: publicUser(user) }) : c.json({ error: "Não autenticado" }, 401); });
 app.post("/logout", async (c) => { const token = getCookie(c, sessionCookieName(c)); if (token) await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash=?1").bind(await hashToken(token)).run(); clearPrivateCookie(c, sessionCookieName(c)); return c.json({ ok: true }); });
 
+app.get("/checklist/config", async (c) => {
+  const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const versions = await operationDatabase(c).prepare("SELECT id,version_number,state FROM checklist_versions WHERE company_id=?1 AND (state='DRAFT' OR is_current=1) ORDER BY CASE state WHEN 'DRAFT' THEN 0 ELSE 1 END,version_number DESC").bind(actor.company_id).all<{ id:string; version_number:number; state:string }>();
+  const draft = versions.results.find((row) => row.state === "DRAFT") ?? null;
+  const current = versions.results.find((row) => row.state === "PUBLISHED") ?? null;
+  const selected = draft ?? current;
+  const items = selected ? await operationDatabase(c).prepare("SELECT id,position,label,required,max_photos FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type='photo' ORDER BY position").bind(actor.company_id,selected.id).all() : { results: [] };
+  return c.json({ draft, current, items: items.results });
+});
+app.put("/checklist/draft", async (c) => {
+  const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const body = await c.req.json<{ items?: unknown }>();
+  if (!Array.isArray(body.items) || body.items.length > 50) return bad(c,"Informe até 50 itens de foto");
+  const items: Array<{ label:string; required:boolean; maxPhotos:number }> = [];
+  for (const raw of body.items) {
+    if (!raw || typeof raw !== "object") return bad(c,"Item inválido");
+    const item = raw as Record<string,unknown>;
+    const label = typeof item.label === "string" ? item.label.trim() : "";
+    const maxPhotos = item.maxPhotos;
+    if (!label || label.length > 240 || typeof item.required !== "boolean" || !Number.isInteger(maxPhotos) || Number(maxPhotos) < 1 || Number(maxPhotos) > 30) return bad(c,"Informe rótulo, obrigatoriedade e máximo de 1 a 30 fotos");
+    items.push({ label, required:item.required, maxPhotos:Number(maxPhotos) });
+  }
+  const db = operationDatabase(c);
+  const existing = await db.prepare("SELECT id FROM checklist_versions WHERE company_id=?1 AND state='DRAFT' ORDER BY version_number DESC LIMIT 1").bind(actor.company_id).first<{id:string}>();
+  if (existing) {
+    const otherTypes = await db.prepare("SELECT COUNT(*) AS count FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type<>'photo'").bind(actor.company_id,existing.id).first<{count:number}>();
+    if (Number(otherTypes?.count??0)>0) return bad(c,"Este rascunho contém respostas de outros tipos e precisa ser revisado antes da edição",409);
+  }
+  const id = existing?.id ?? crypto.randomUUID();
+  const statements = [];
+  if (!existing) {
+    const latest = await db.prepare("SELECT COALESCE(MAX(version_number),0) AS value FROM checklist_versions WHERE company_id=?1").bind(actor.company_id).first<{value:number}>();
+    statements.push(db.prepare("INSERT INTO checklist_versions (id,company_id,version_number,state,created_by) VALUES (?1,?2,?3,'DRAFT',?4)").bind(id,actor.company_id,Number(latest?.value??0)+1,actor.id));
+  } else statements.push(db.prepare("DELETE FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2").bind(actor.company_id,id));
+  items.forEach((item,index) => statements.push(db.prepare("INSERT INTO checklist_items (id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos,photo_required) VALUES (?1,?2,?3,?4,?5,'photo',?6,?7,?8,0)").bind(crypto.randomUUID(),actor.company_id,id,index+1,item.label,item.required?1:0,item.required?1:0,item.maxPhotos)));
+  await db.batch(statements);
+  return c.json({ draftId:id, itemCount:items.length });
+});
+
 app.get("/regions", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
