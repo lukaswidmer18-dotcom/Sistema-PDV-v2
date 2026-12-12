@@ -29,6 +29,8 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   checklist_versions: ["id", "company_id", "version_number", "state", "is_current", "created_by", "published_at"],
   checklist_items: ["id", "company_id", "checklist_version_id", "position", "label", "answer_type", "required", "min_photos", "max_photos", "choices_json", "photo_required", "active"],
   visit_review_flags: ["id", "company_id", "visit_id", "reason", "audience", "active", "created_at", "resolved_at", "resolved_by", "resolution_note", "resolved_support_session_id"],
+  score_configs: ["id", "company_id", "version_number", "config_json", "is_current", "created_by", "created_at"],
+  visit_scores: ["visit_id", "company_id", "score", "no_score_reason", "rules_version", "config_id", "config_version", "config_json", "linked_products_json", "pillars_json", "computed_at", "recomputed_at"],
   degustation_requests: ["id", "company_id", "receipt_hash", "status", "decision_note", "decided_by", "decided_support_session_id", "decided_at", "pdf_filename", "pdf_size", "pdf_chunks", "pdf_sha256", "created_at", "submission_id", "pdf_purged_at"],
   degustation_pdf_chunks: ["request_id", "chunk_index", "data_base64"],
 };

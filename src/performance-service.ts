@@ -1,4 +1,5 @@
 import { aggregatePerformanceQueries, performanceQueries } from "./performance-queries";
+import { figuresFromSums, loadRegionScoreSums, loadScoreSummary } from "./execution-score-queries";
 import { localDateInTimeZone } from "./visit-domain";
 import { routeDayCutoffs, summarizeAggregatePerformance, summarizePerformance, type DailyRow, type PlannedRow, type RegionPlannedRow, type RegionVisitRow, type VisitRow } from "./performance-domain";
 
@@ -27,7 +28,16 @@ export async function loadPerformance(db: D1Database, scope: PerformanceScope, n
       db.prepare(queries.daily).bind(...base).all<DailyRow>(),
       db.prepare(queries.promoters).bind(...base).first<{ promoters: number }>(),
     ]);
-    return { from, to, promoters: [] as never[], ...summarizeAggregatePerformance(planned.results, visits.results, daily.results, Number(promoters?.promoters ?? 0), period) };
+    const summary = summarizeAggregatePerformance(planned.results, visits.results, daily.results, Number(promoters?.promoters ?? 0), period);
+    // Nota média só por Região e da Empresa: Região pequena fica no "Outras Regiões", como o resto dos números (ticket 12, item 19; ticket 20).
+    const sums = await loadRegionScoreSums(db, companyId, from, to);
+    const visibleIds = new Set(summary.regions.map((region) => region.id));
+    return {
+      from, to, promoters: [] as never[], ...summary,
+      totals: { ...summary.totals, ...figuresFromSums([sums.total]) },
+      regions: summary.regions.map((region) => ({ ...region, ...figuresFromSums(sums.regions.filter((row) => row.id === region.id)) })),
+      otherRegions: summary.otherRegions ? { ...summary.otherRegions, ...figuresFromSums(sums.regions.filter((row) => !visibleIds.has(row.id))) } : null,
+    };
   }
   const regionId = scope.kind === "region" ? scope.regionId : undefined;
   const queries = performanceQueries(Boolean(regionId));
@@ -40,7 +50,13 @@ export async function loadPerformance(db: D1Database, scope: PerformanceScope, n
     db.prepare(queries.daily).bind(...visitParams).all<DailyRow>(),
   ]);
   const summary = summarizePerformance(planned.results, visits.results, daily.results, period);
-  return { from, to, totals: summary.totals, daily: summary.daily, promoters: summary.promoters };
+  const scores = await loadScoreSummary(db, companyId, from, to, regionId);
+  const scoreByPromoter = new Map(scores.promoters.map((row) => [row.id, row]));
+  return {
+    from, to, totals: { ...summary.totals, ...scores.total }, daily: summary.daily,
+    promoters: summary.promoters.map((row) => ({ ...row, score: scoreByPromoter.get(row.id)?.score ?? null, scoredVisits: scoreByPromoter.get(row.id)?.scoredVisits ?? 0 })),
+    scoreByPdv: scores.pdvs, scoreByRegion: scores.regions,
+  };
 }
 
 /**
