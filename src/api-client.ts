@@ -10,23 +10,53 @@ export const SERVER_UNAVAILABLE_MESSAGE = "O servidor está indisponível no mom
 const DEFAULT_ERROR_MESSAGE = "Não foi possível concluir a operação";
 const GET_TIMEOUT_MS = 30_000;
 const MUTATION_TIMEOUT_MS = 20_000;
+const UPLOAD_TIMEOUT_MS = 90_000; // fotos sobem em rede móvel lenta; o limite de mutação cortaria o envio no meio
 // Endpoints em que 401 significa "credencial errada" ou "ainda sem sessão", não "sessão vencida no meio do uso".
 const SESSION_EXEMPT_PREFIXES = ["/api/login", "/api/me", "/api/logout", "/api/master/", "/api/public/", "/api/setup-status"];
 
+export type ApiErrorOptions = { status?: number; kind: ApiErrorKind; payload?: Record<string, unknown> | null; details?: string[]; code?: string | null; cause?: unknown };
+
+function kindForStatus(status: number): ApiErrorKind {
+  return status === 401 ? "auth" : status >= 500 ? "server" : "client";
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "") : [];
+}
+
+/**
+ * Erro de uma chamada à API. Continua sendo um `Error`, então quem só lê `message` não muda.
+ * Aceita a forma curta `new ApiError(mensagem, status, detalhes?, código?)` e a forma com opções (`kind`, `payload`, `cause`).
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly kind: ApiErrorKind;
-  readonly details: Record<string, unknown> | null;
+  /** Motivos detalhados enviados pelo servidor (por exemplo, o que falta para encerrar a Visita). */
+  readonly details: string[];
+  /** Corpo JSON completo da recusa, quando houve. */
+  readonly payload: Record<string, unknown> | null;
+  /** Código estável da recusa, quando o servidor envia um. */
   readonly code: string | null;
 
-  constructor(message: string, options: { status?: number; kind: ApiErrorKind; details?: Record<string, unknown> | null; cause?: unknown }) {
+  constructor(message: string, status: number, details?: string[], code?: string);
+  constructor(message: string, options: ApiErrorOptions);
+  constructor(message: string, second: number | ApiErrorOptions, details: string[] = [], code?: string) {
+    const options: ApiErrorOptions = typeof second === "number" ? { status: second, kind: kindForStatus(second), details, code } : second;
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "ApiError";
     this.status = options.status ?? 0;
     this.kind = options.kind;
-    this.details = options.details ?? null;
-    this.code = typeof options.details?.code === "string" ? options.details.code : null;
+    this.payload = options.payload ?? null;
+    this.details = options.details ?? stringList(options.payload?.details);
+    this.code = options.code ?? (typeof options.payload?.code === "string" ? options.payload.code : null);
   }
+}
+
+/** Mensagem completa para a tela: o erro e, se houver, o que falta ("Erro: a; b"). */
+export function describeApiError(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) return fallback;
+  const details = error instanceof ApiError ? error.details : [];
+  return details.length ? `${error.message}: ${details.join("; ")}` : error.message || fallback;
 }
 
 export const isApiError = (cause: unknown): cause is ApiError => cause instanceof ApiError;
@@ -35,7 +65,7 @@ export const isNetworkFailure = (cause: unknown): boolean => cause instanceof Ty
 export const isAuthError = (cause: unknown): boolean => cause instanceof ApiError && cause.kind === "auth";
 /** Vale guardar o que a pessoa digitou para reenviar depois: a rede caiu ou a sessão venceu. */
 export const isRetryableLater = (cause: unknown): boolean => isNetworkFailure(cause) || isAuthError(cause);
-export const errorMessage = (cause: unknown, fallback: string): string => cause instanceof ApiError ? cause.message : cause instanceof TypeError ? NETWORK_MESSAGE : cause instanceof Error && cause.message ? cause.message : fallback;
+export const errorMessage = (cause: unknown, fallback: string): string => cause instanceof ApiError ? describeApiError(cause, fallback) : cause instanceof TypeError ? NETWORK_MESSAGE : cause instanceof Error && cause.message ? cause.message : fallback;
 
 type SessionListener = () => void;
 const sessionListeners = new Set<SessionListener>();
@@ -54,6 +84,7 @@ const countsAsSessionExpiry = (url: string) => !SESSION_EXEMPT_PREFIXES.some((pr
 function statusMessage(status: number, serverMessage: string | undefined, url: string): string {
   if (status === 401 && countsAsSessionExpiry(url)) return SESSION_EXPIRED_MESSAGE;
   if (serverMessage) return serverMessage;
+  if (status === 413) return "O arquivo é grande demais para enviar";
   if (status === 429) return "Muitas tentativas seguidas. Aguarde um instante e tente de novo.";
   if (status === 502 || status === 503 || status === 504) return SERVER_UNAVAILABLE_MESSAGE;
   if (status >= 500) return "O servidor teve um problema. Tente de novo em instantes.";
@@ -82,9 +113,11 @@ type RequestOptions = RequestInit & { timeoutMs?: number };
 
 export async function requestJson<T>(url: string, init?: RequestOptions): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
-  const headers = new Headers({ "Content-Type": "application/json", ...Object.fromEntries(new Headers(init?.headers).entries()) });
+  const isForm = typeof FormData !== "undefined" && init?.body instanceof FormData;
+  // Com FormData o navegador define o Content-Type com o boundary; só o JSON leva o cabeçalho padrão.
+  const headers = new Headers({ ...(isForm ? {} : { "Content-Type": "application/json" }), ...Object.fromEntries(new Headers(init?.headers).entries()) });
   const { timeoutMs: requestedTimeout, ...fetchInit } = init ?? {};
-  const timeoutMs = requestedTimeout ?? (method === "GET" ? GET_TIMEOUT_MS : MUTATION_TIMEOUT_MS);
+  const timeoutMs = requestedTimeout ?? (isForm ? UPLOAD_TIMEOUT_MS : method === "GET" ? GET_TIMEOUT_MS : MUTATION_TIMEOUT_MS);
   const run = async () => {
     const guard = withTimeout(init?.signal, timeoutMs);
     try {
@@ -139,17 +172,17 @@ async function readResponse<T>(response: Response, url: string, guard: ReturnTyp
   if (text.trim()) {
     try { payload = JSON.parse(text); } catch { parsed = false; }
   }
-  const details = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
+  const body = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
 
   if (!response.ok) {
-    const serverMessage = typeof details?.error === "string" && details.error ? details.error : undefined;
+    const serverMessage = typeof body?.error === "string" && body.error ? body.error : undefined;
     const status = response.status;
     const sessionExpired = status === 401 && countsAsSessionExpiry(url);
     if (sessionExpired) notifySessionExpired();
     throw new ApiError(statusMessage(status, parsed ? serverMessage : undefined, url), {
       status,
-      kind: status === 401 ? "auth" : status >= 500 ? "server" : "client",
-      details,
+      kind: kindForStatus(status),
+      payload: body,
     });
   }
   if (!parsed) throw new ApiError(INVALID_RESPONSE_MESSAGE, { status: response.status, kind: "invalid_response" });

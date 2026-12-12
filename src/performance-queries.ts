@@ -1,33 +1,89 @@
+/**
+ * SQL do desempenho. Tudo é parametrizado e filtrado por Empresa (?1).
+ *
+ * Paradas planejadas (`stops`): ?1 Empresa, ?2 início, ?3 fim, ?4 JSON `{regiaoId: "AAAA-MM-DD"}` com o corte de fechamento
+ * de cada Região (veja `routeDayCutoffs`): um dia de Rota só conta quando `route_date < corte`. Hoje e o futuro ficam de fora.
+ * A Região da parada é a Região da Jornada daquele dia e, sem Jornada, a Região atual do Promotor: nunca a do PDV,
+ * para mover um PDV de Região não reescrever o passado.
+ */
+const STOPS=`WITH stops AS (
+  SELECT base.*,CASE WHEN cutoff.value IS NOT NULL AND base.route_date<cutoff.value THEN 1 ELSE 0 END AS closed
+  FROM (
+    SELECT r.company_id,r.promoter_id,r.route_date,rs.id AS stop_id,
+      COALESCE((SELECT dj.region_id FROM journeys dj WHERE dj.company_id=r.company_id AND dj.promoter_id=r.promoter_id AND dj.local_date=r.route_date ORDER BY dj.started_at LIMIT 1),u.region_id) AS region_id,
+      EXISTS(SELECT 1 FROM visits v WHERE v.company_id=r.company_id AND v.route_stop_id=rs.id AND v.status='COMPLETED' AND v.annulled_at IS NULL) AS covered
+    FROM routes r JOIN route_stops rs ON rs.route_id=r.id AND rs.removed_at IS NULL
+    JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
+    JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=r.company_id
+    WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3
+  ) base LEFT JOIN json_each(?4) cutoff ON cutoff.key=base.region_id
+)`;
+
+const COMPLETED="v.status='COMPLETED' AND v.annulled_at IS NULL";
+const VISIT_DAY="COALESCE(v.local_date,substr(v.started_at,1,10))";
+const VISIT_REGION="COALESCE(j.region_id,u.region_id)";
+
+/** Consultas por Promotor, para Admin (Empresa toda) e Supervisor (`regionScoped`: ?5 nas paradas, ?4 nas Visitas). */
 export function performanceQueries(regionScoped:boolean){
   return {
-    planned:`SELECT r.promoter_id,u.username,COUNT(rs.id) AS planned,
-      SUM(CASE WHEN EXISTS(
-        SELECT 1 FROM visits v WHERE v.company_id=r.company_id AND v.route_stop_id=rs.id
-          AND v.status='COMPLETED' AND v.annulled_at IS NULL
-      ) THEN 1 ELSE 0 END) AS covered
-      FROM routes r JOIN route_stops rs ON rs.route_id=r.id AND rs.removed_at IS NULL
-      JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
-      JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=r.company_id
-      WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3
-      ${regionScoped?"AND p.region_id=?4":""}
-      GROUP BY r.promoter_id,u.username`,
+    planned:`${STOPS}
+      SELECT s.promoter_id,u.username,COALESCE(SUM(s.closed),0) AS planned,COALESCE(SUM(s.closed*s.covered),0) AS covered
+      FROM stops s JOIN users u ON u.id=s.promoter_id AND u.company_id=s.company_id
+      ${regionScoped?"WHERE s.region_id=?5":""}
+      GROUP BY s.promoter_id,u.username`,
     visits:`SELECT v.promoter_id,u.username,
-      SUM(CASE WHEN v.status='COMPLETED' AND v.annulled_at IS NULL THEN 1 ELSE 0 END) AS completed,
+      SUM(CASE WHEN ${COMPLETED} THEN 1 ELSE 0 END) AS completed,
       SUM(CASE WHEN v.status='INCOMPLETE' AND v.annulled_at IS NULL THEN 1 ELSE 0 END) AS incomplete,
       SUM(CASE WHEN v.status='NOT_ATTENDED' AND v.annulled_at IS NULL THEN 1 ELSE 0 END) AS not_attended,
-      SUM(CASE WHEN v.status='COMPLETED' AND v.annulled_at IS NULL THEN COALESCE(v.boxes_generated,0) ELSE 0 END) AS boxes
+      SUM(CASE WHEN ${COMPLETED} THEN COALESCE(v.boxes_generated,0) ELSE 0 END) AS boxes
       FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
       LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
-      WHERE v.company_id=?1 AND COALESCE(v.local_date,substr(v.started_at,1,10)) BETWEEN ?2 AND ?3
-      ${regionScoped?"AND COALESCE(j.region_id,u.region_id)=?4":""}
+      WHERE v.company_id=?1 AND ${VISIT_DAY} BETWEEN ?2 AND ?3
+      ${regionScoped?`AND ${VISIT_REGION}=?4`:""}
       GROUP BY v.promoter_id,u.username`,
-    daily:`SELECT COALESCE(v.local_date,substr(v.started_at,1,10)) AS day,
-      SUM(CASE WHEN v.status='COMPLETED' AND v.annulled_at IS NULL THEN 1 ELSE 0 END) AS completed,
-      SUM(CASE WHEN v.status='COMPLETED' AND v.annulled_at IS NULL THEN COALESCE(v.boxes_generated,0) ELSE 0 END) AS boxes
+    daily:`SELECT ${VISIT_DAY} AS day,
+      SUM(CASE WHEN ${COMPLETED} THEN 1 ELSE 0 END) AS completed,
+      SUM(CASE WHEN ${COMPLETED} THEN COALESCE(v.boxes_generated,0) ELSE 0 END) AS boxes
       FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
       LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
-      WHERE v.company_id=?1 AND COALESCE(v.local_date,substr(v.started_at,1,10)) BETWEEN ?2 AND ?3
-      ${regionScoped?"AND COALESCE(j.region_id,u.region_id)=?4":""}
+      WHERE v.company_id=?1 AND ${VISIT_DAY} BETWEEN ?2 AND ?3
+      ${regionScoped?`AND ${VISIT_REGION}=?4`:""}
       GROUP BY day ORDER BY day`,
+  };
+}
+
+/**
+ * Consultas da Diretoria (ticket 20, item 22): caminho próprio, que só devolve somas por Região e da Empresa.
+ * Nenhuma delas seleciona `promoter_id` nem nome de Promotor; o Promotor só aparece dentro de COUNT/SUM.
+ * Parâmetros: ?1 Empresa, ?2 início, ?3 fim (e ?4 o JSON de cortes na consulta de paradas).
+ */
+export function aggregatePerformanceQueries(){
+  return {
+    planned:`${STOPS}
+      SELECT g.id AS region_id,g.name AS region_name,
+        COALESCE(SUM(s.closed),0) AS planned,COALESCE(SUM(s.closed*s.covered),0) AS covered,COUNT(DISTINCT s.promoter_id) AS route_promoters
+      FROM stops s JOIN regions g ON g.id=s.region_id AND g.company_id=s.company_id
+      GROUP BY g.id,g.name`,
+    visits:`SELECT g.id AS region_id,g.name AS region_name,
+      SUM(CASE WHEN ${COMPLETED} THEN 1 ELSE 0 END) AS completed,
+      SUM(CASE WHEN v.status='INCOMPLETE' AND v.annulled_at IS NULL THEN 1 ELSE 0 END) AS incomplete,
+      SUM(CASE WHEN v.status='NOT_ATTENDED' AND v.annulled_at IS NULL THEN 1 ELSE 0 END) AS not_attended,
+      SUM(CASE WHEN ${COMPLETED} THEN COALESCE(v.boxes_generated,0) ELSE 0 END) AS boxes
+      FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
+      LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
+      JOIN regions g ON g.id=${VISIT_REGION} AND g.company_id=v.company_id
+      WHERE v.company_id=?1 AND ${VISIT_DAY} BETWEEN ?2 AND ?3
+      GROUP BY g.id,g.name`,
+    daily:`SELECT ${VISIT_DAY} AS day,
+      SUM(CASE WHEN ${COMPLETED} THEN 1 ELSE 0 END) AS completed,
+      SUM(CASE WHEN ${COMPLETED} THEN COALESCE(v.boxes_generated,0) ELSE 0 END) AS boxes
+      FROM visits v
+      WHERE v.company_id=?1 AND ${VISIT_DAY} BETWEEN ?2 AND ?3
+      GROUP BY day ORDER BY day`,
+    promoters:`SELECT COUNT(*) AS promoters FROM (
+      SELECT r.promoter_id AS id FROM routes r JOIN route_stops rs ON rs.route_id=r.id AND rs.removed_at IS NULL
+        WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3
+      UNION
+      SELECT v.promoter_id FROM visits v WHERE v.company_id=?1 AND ${VISIT_DAY} BETWEEN ?2 AND ?3)`,
   };
 }

@@ -8,7 +8,7 @@ import { clearFieldPackage, readFieldPackage, saveFieldPackage, type FieldPackag
 import { coreFields, formSections } from "./form-fields-model";
 import type { MapSelection } from "./gps-map";
 import { useSystemConfirm } from "./system-dialog";
-import { ApiError, SESSION_EXPIRED_MESSAGE, errorMessage, isAuthError, isNetworkFailure, isRetryableLater, onSessionExpired, requestJson as sharedRequestJson } from "./api-client";
+import { ApiError, SESSION_EXPIRED_MESSAGE, describeApiError, errorMessage, isAuthError, isNetworkFailure, isRetryableLater, onSessionExpired, requestJson as sharedRequestJson } from "./api-client";
 import { describeGps, geoFailureMessage, positionFields, readPositionResult, type GeoResult } from "./geo-position";
 import { completedPdvIds, pdvIdsWithStatusToday, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason } from "./promoter-logic";
 import { browserStorage, clearFinishDraft, closingPendingForVisit, closingPendingId, pruneDrafts, readFinishDraft, saveFinishDraft, type PendingItem } from "./promoter-drafts";
@@ -20,11 +20,14 @@ import { useBackLayer, useBeforeUnloadGuard, useRootBackGuard } from "./use-back
 import { IncompleteDialog, JustificationDialog, PendingSheet } from "./promoter-dialogs";
 import { InProgressBanner, StatusStrip } from "./promoter-status";
 import { browserServiceWorkerHost, registerServiceWorker, warmPromoterChunks } from "./offline-shell";
+import type { PhotoGate } from "./visit-checklist";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
 const ChecklistScreen = lazy(() => import("./checklist-screen").then((module) => ({ default: module.ChecklistScreen })));
 const FormFieldsScreen = lazy(() => import("./form-fields-screen").then((module) => ({ default: module.FormFieldsScreen })));
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
+const VisitChecklist = lazy(() => import("./visit-checklist").then((module) => ({ default: module.VisitChecklist })));
+const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
 const PerformanceScreen = lazy(() => import("./performance-screen").then((module) => ({ default: module.PerformanceScreen })));
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
 const DegustationScreen = lazy(() => import("./degustation-screen").then((module) => ({ default: module.DegustationScreen })));
@@ -404,6 +407,7 @@ function VisitsScreen() {
         <p>{record.kind==="validity"?`Validade ${record.expiration_date?.split("-").reverse().join("/")??"—"} · ${record.quantity} unidade(s)`:record.kind==="stockout"?(record.observation||"Ruptura registrada"):`Preço observado ${formatCurrency(record.observed_price)}${record.competitor_name?` · ${record.competitor_name}: ${formatCurrency(record.competitor_price)}`:""}`}</p>
         {record.extras.length?<dl>{record.extras.map((answer)=><div key={answer.key}><dt>{answer.label}</dt><dd>{typeof answer.value==="boolean"?(answer.value?"Sim":"Não"):String(answer.value)}</dd></div>)}</dl>:null}
       </article>)}</div>:<p className="form-note">Nenhum formulário registrado nesta Visita.</p>):null}
+      <Suspense fallback={<div className="visits-table-skeleton" aria-label="Carregando fotos"><span className="skeleton-line"/></div>}><VisitPhotosPanel visitId={selected.id}/></Suspense>
     </section>:null}
   </section>;
 }
@@ -503,6 +507,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
   const { confirm, dialog } = useSystemConfirm();
   const busyRef = useRef(false);
   const actions = useRef({ resendPending: async () => {} });
+  const [photoGate, setPhotoGate] = useState<PhotoGate>({ ready: false, missing: [] });
 
   // Voltar (Android) fecha a aba aberta e volta à central (Rota); com Visita em andamento nunca sai do app.
   useBackLayer(tab !== "Rota", () => { setTab("Rota"); });
@@ -693,6 +698,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
   async function finish(event: FormEvent) {
     event.preventDefault();
     if (!active) return;
+    if (!photoGate.ready) { setVisitError(`Complete as fotos e etapas da Visita antes de finalizar: ${photoGate.missing.join("; ") || "etapas pendentes"}.`); return; }
     const visit = active;
     await withLock(async () => {
       setVisitError(""); setNotice(""); setVisitPhase("reading");
@@ -832,12 +838,14 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
             {activeProducts.length ? <ul>{activeProducts.map((product) => <li key={product.id}><strong>{product.name}</strong>{product.brand ? <span>{product.brand}</span> : null}</li>)}</ul> : <p className="form-note">Nenhum Produto vinculado a este PDV.</p>}
           </section>
           <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando formulários"><span className="skeleton-block large"/></div>}><VisitForms key={active.id} visitId={active.id} userId={user.id} outbox={outbox} products={activeProducts} fields={formFields} records={formRecords} online={online} onSaved={async()=>{setNoProducts(false);await load({ allowCache: false });}} onRefresh={() => load({ allowCache: false })}/></Suspense>
+          <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando etapas"><span className="skeleton-block large"/></div>}><VisitChecklist key={active.id} visitId={active.id} online={online} onReadinessChange={setPhotoGate}/></Suspense>
           {closingPending ? <div className="closing-pending" role="status"><p><strong>Encerramento guardado neste aparelho.</strong> {closingPending.rejected ? closingPending.error : "Ele será enviado quando houver conexão e sessão."}</p><button className="ghost-button" type="button" onClick={() => { setPendingNotice(""); setShowPending(true); }}>Ver envios</button></div> : null}
           <form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" inputMode="numeric" value={boxes} onChange={(event) => { setBoxes(event.target.value); saveFinishDraft(browserStorage(), user.id, active.id, { boxes: event.target.value }); }} required /></label>
             <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => { setNoProducts(event.target.checked); saveFinishDraft(browserStorage(), user.id, active.id, { noProducts: event.target.checked }); }} /> Não encontrei produtos</label>
             {formRecords.length>0?<p className="form-note">Já há Produtos registrados nesta Visita; mantenha essa opção desmarcada.</p>:null}
             <ErrorNotice error={visitError} />
-            <button className="primary-button" type="submit" disabled={visitPhase !== null || Boolean(closingPending)}><CheckCircle2 size={17} />{finishLabel}</button>
+            <button className="primary-button" type="submit" disabled={visitPhase !== null || Boolean(closingPending) || !photoGate.ready}><CheckCircle2 size={17} />{finishLabel}</button>
+            {!photoGate.ready ? <p className="form-note">Complete as fotos e etapas acima para finalizar a Visita.</p> : null}
           </form>
           <button className="ghost-button" type="button" disabled={visitPhase !== null || Boolean(closingPending)} onClick={() => setShowIncomplete(true)}>Não consegui concluir</button>
         </> : journey ? <>

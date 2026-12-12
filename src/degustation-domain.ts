@@ -16,6 +16,9 @@ export const DEGUSTATION_CHUNK_BYTES = 512 * 1024;
 /** Teto de PDFs guardados na D1 de uma Empresa: protege o limite do banco enquanto não houver R2. */
 export const DEGUSTATION_STORAGE_CAP_BYTES = 150 * 1024 * 1024;
 export const DEGUSTATION_PENDING_CAP = 300;
+/** Envios aceitos por Empresa em 1 hora: segura abuso mesmo com o Turnstile resolvido. */
+export const DEGUSTATION_HOURLY_CAP = 60;
+export const DEGUSTATION_EVENT_MAX_DAYS_AHEAD = 730;
 export const DEGUSTATION_JUSTIFICATION_MIN = 50;
 export const DEGUSTATION_DECISION_NOTE_MIN = 5;
 
@@ -24,28 +27,44 @@ const MAX_LENGTH: Record<DegustationField, number> = {
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const codePoints = (text: string) => [...text].length;
+/** Remove caracteres de controle e de formatação (inclui bidi e largura zero), que permitem enganar quem lê a tela do Admin. */
+const stripInvisible = (text: string) => text.replace(/[\p{Cc}\p{Cf}]/gu, (character) => character === "\n" ? character : "");
 
-export function validateDegustationInput(input: Record<string, unknown>): { value?: DegustationInput; error?: string } {
+function sanitizeText(raw: string, multiline: boolean): string {
+  const unified = raw.replace(/\r\n?/g, "\n");
+  if (!multiline) return stripInvisible(unified.replace(/\s+/g, " ")).trim();
+  return stripInvisible(unified).replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+
+export function validateDegustationInput(input: Record<string, unknown>, now: Date = new Date()): { value?: DegustationInput; error?: string } {
   const value = {} as DegustationInput;
   for (const key of degustationFields) {
     const raw = input[key];
     const label = degustationFieldLabels[key];
     if (typeof raw !== "string") return { error: `Preencha o campo ${label}.` };
-    const normalized = key === "justification" ? raw.trim().replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n") : raw.trim().replace(/\s+/g, " ");
+    const normalized = sanitizeText(raw, key === "justification");
     if (!normalized) return { error: `Preencha o campo ${label}.` };
-    if (normalized.length > MAX_LENGTH[key]) return { error: `${label} passa de ${MAX_LENGTH[key]} caracteres.` };
+    if (codePoints(normalized) > MAX_LENGTH[key]) return { error: `${label} passa de ${MAX_LENGTH[key]} caracteres.` };
     value[key] = normalized;
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value.eventDate) || !isRealCalendarDate(value.eventDate)) return { error: "Informe uma data válida." };
+  // Janela larga de propósito: o dia local da Região do PDV ainda não é conhecido aqui (ticket 14, item 3).
+  if (value.eventDate < isoDay(new Date(now.getTime() - 86_400_000))) return { error: "A data do evento não pode estar no passado." };
+  if (value.eventDate > isoDay(new Date(now.getTime() + DEGUSTATION_EVENT_MAX_DAYS_AHEAD * 86_400_000))) return { error: "A data do evento está longe demais." };
   if (!TIME.test(value.startsAt) || !TIME.test(value.endsAt)) return { error: "Informe horários válidos." };
   if (value.endsAt <= value.startsAt) return { error: "O fim do evento deve ser depois do início." };
-  if (value.justification.length < DEGUSTATION_JUSTIFICATION_MIN) return { error: `A justificativa precisa ter pelo menos ${DEGUSTATION_JUSTIFICATION_MIN} caracteres.` };
+  if (codePoints(value.justification) < DEGUSTATION_JUSTIFICATION_MIN) return { error: `A justificativa precisa ter pelo menos ${DEGUSTATION_JUSTIFICATION_MIN} caracteres.` };
   return { value };
 }
 
+export const degustationTextLength = codePoints;
+
 export function validateDecision(input: { status?: unknown; note?: unknown }): { status?: "APPROVED" | "REJECTED"; note?: string; error?: string } {
   if (input.status !== "APPROVED" && input.status !== "REJECTED") return { error: "Decisão inválida." };
-  const note = typeof input.note === "string" ? input.note.trim().replace(/\s+/g, " ") : "";
+  const note = typeof input.note === "string" ? sanitizeText(input.note, false) : "";
   if (note.length < DEGUSTATION_DECISION_NOTE_MIN) return { error: `Informe um motivo com pelo menos ${DEGUSTATION_DECISION_NOTE_MIN} caracteres.` };
   if (note.length > 1000) return { error: "O motivo passa de 1.000 caracteres." };
   return { status: input.status, note };
@@ -55,11 +74,24 @@ export function validateDecision(input: { status?: unknown; note?: unknown }): {
 const RECEIPT_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const RECEIPT_LENGTH = 20;
 
+function formatReceipt(symbols: string[]) { return [0, 5, 10, 15].map((start) => symbols.slice(start, start + 5).join("")).join("-"); }
+
 /** Código de acompanhamento: 100 bits aleatórios, no formato XXXXX-XXXXX-XXXXX-XXXXX. */
 export function generateReceiptCode(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
-  const symbols = Array.from(random(new Uint8Array(RECEIPT_LENGTH)), (byte) => RECEIPT_ALPHABET[byte % 32]);
-  return [0, 5, 10, 15].map((start) => symbols.slice(start, start + 5).join("")).join("-");
+  return formatReceipt(Array.from(random(new Uint8Array(RECEIPT_LENGTH)), (byte) => RECEIPT_ALPHABET[byte % 32]));
 }
+
+/**
+ * Código derivado do identificador do formulário: um reenvio do mesmo formulário (resposta perdida na rede móvel)
+ * devolve o mesmo código, sem criar outro pedido. Sem o segredo não dá para prever o código de um pedido alheio.
+ */
+export async function deriveReceiptCode(secret: string, companyId: string, submissionId: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`degustation-receipt:${companyId}:${submissionId}`)));
+  return formatReceipt(Array.from(mac.subarray(0, RECEIPT_LENGTH), (byte) => RECEIPT_ALPHABET[byte % 32]));
+}
+
+export const isUuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 /** Aceita o código com ou sem hífens, espaços e minúsculas; devolve a forma canônica ou null. */
 export function normalizeReceiptCode(value: unknown): string | null {
@@ -71,6 +103,15 @@ export function normalizeReceiptCode(value: unknown): string | null {
 
 export function isPdfBytes(bytes: Uint8Array): boolean {
   return bytes.length >= 8 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+}
+
+/**
+ * Triagem simples de PDF com conteúdo ativo (script, abrir programa, arquivo embutido). Não substitui antivírus:
+ * objetos comprimidos escapam. Reduz o risco enquanto o anexo é aberto por pessoas fora do sistema.
+ */
+export function hasActivePdfContent(bytes: Uint8Array): boolean {
+  const text = new TextDecoder("latin1").decode(bytes);
+  return text.includes("/JavaScript") || text.includes("/Launch") || text.includes("/EmbeddedFile");
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -110,11 +151,12 @@ export function safePdfFilename(name: string): string {
   return `${base || "pedidos-pdv"}.pdf`;
 }
 
-export type StorageGate = { ok: true } | { ok: false; error: string };
+export type StorageGate = { ok: true } | { ok: false; error: string; status: 429 | 507 };
 
 /** Decide se a Empresa ainda pode receber outro PDF na D1; bloqueia de forma explícita, nunca corta o arquivo. */
-export function checkDegustationCapacity(usage: { pendingCount: number; storedBytes: number }, incomingBytes: number): StorageGate {
-  if (usage.pendingCount >= DEGUSTATION_PENDING_CAP) return { ok: false, error: "Há muitas solicitações aguardando análise. Avise o escritório e tente novamente depois." };
-  if (usage.storedBytes + incomingBytes > DEGUSTATION_STORAGE_CAP_BYTES) return { ok: false, error: "O armazenamento de anexos desta empresa está cheio. Avise o escritório antes de enviar." };
+export function checkDegustationCapacity(usage: { pendingCount: number; storedBytes: number; recentCount?: number }, incomingBytes: number): StorageGate {
+  if ((usage.recentCount ?? 0) >= DEGUSTATION_HOURLY_CAP) return { ok: false, status: 429, error: "Muitas solicitações em pouco tempo. Aguarde alguns minutos e envie de novo." };
+  if (usage.pendingCount >= DEGUSTATION_PENDING_CAP) return { ok: false, status: 429, error: "Há muitas solicitações aguardando análise. Avise o escritório e tente novamente depois." };
+  if (usage.storedBytes + incomingBytes > DEGUSTATION_STORAGE_CAP_BYTES) return { ok: false, status: 507, error: "O armazenamento de anexos desta empresa está cheio. Avise o escritório antes de enviar." };
   return { ok: true };
 }

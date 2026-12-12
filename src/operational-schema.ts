@@ -1,0 +1,70 @@
+/**
+ * Tabelas e colunas que o Worker atual lê ou grava no banco operacional de uma Empresa.
+ * O provisionamento recusa um banco que não tenha tudo isto: ter só a tabela `users` não basta quando
+ * as migrations 0016 a 0021 (e as seguintes) mudaram o que o código consulta.
+ * Ao criar uma migration que cria tabela ou coluna usada pelo código, acrescente aqui.
+ */
+export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
+  companies: ["id", "name"],
+  users: ["id", "company_id", "username", "username_key", "email", "role", "region_id", "active", "password_hash", "must_change_password", "temporary_password_expires_at", "first_access_at", "created_at"],
+  regions: ["id", "company_id", "name", "time_zone", "active"],
+  pdvs: ["id", "company_id", "name", "clifor", "address", "neighborhood", "city", "state", "channel", "network", "latitude", "longitude", "active", "region_id"],
+  products: ["id", "company_id", "name", "brand", "sku", "suggested_price", "active"],
+  product_pdvs: ["product_id", "pdv_id"],
+  routes: ["id", "company_id", "promoter_id", "route_date", "created_by"],
+  route_stops: ["id", "route_id", "pdv_id", "order_index", "removed_at", "removed_by", "removal_reason", "removed_order_index"],
+  journeys: ["id", "company_id", "promoter_id", "region_id", "local_date", "time_zone", "started_at", "started_latitude", "started_longitude", "started_accuracy", "ended_at", "ended_latitude", "ended_longitude", "ended_accuracy", "location_notice_accepted_at"],
+  live_locations: ["user_id", "company_id", "journey_id", "latitude", "longitude", "accuracy", "received_at"],
+  location_access_log: ["id", "company_id", "viewer_id", "subject_id", "accessed_at"],
+  visits: ["id", "company_id", "promoter_id", "pdv_id", "route_stop_id", "journey_id", "status", "started_at", "completed_at", "local_date", "time_zone", "checklist_version_id", "boxes_generated", "no_products_found", "sequence_justification", "incomplete_reason", "annulled_at", "start_latitude", "start_longitude", "start_accuracy", "end_latitude", "end_longitude", "end_accuracy"],
+  visit_events: ["id", "company_id", "visit_id", "sequence_number", "event_type", "happened_at", "format_version", "payload_json"],
+  visit_photos: ["id", "company_id", "visit_id", "photo_type", "checklist_item_id", "upload_state", "sha256", "byte_size", "client_id", "captured_at_client", "removed_at"],
+  visit_photo_blobs: ["photo_id", "company_id", "byte_size", "data_base64"],
+  visit_checklist_answers: ["id", "company_id", "visit_id", "checklist_version_id", "checklist_item_id", "answer_json"],
+  visit_validities: ["id", "company_id", "visit_id", "event_id", "product_id", "pdv_id", "expiration_date", "quantity", "created_at"],
+  visit_stockouts: ["id", "company_id", "visit_id", "event_id", "product_id", "pdv_id", "observation", "created_at"],
+  visit_price_checks: ["id", "company_id", "visit_id", "event_id", "product_id", "pdv_id", "observed_price", "competitor_name", "competitor_price", "created_at"],
+  visit_form_extra_answers: ["id", "company_id", "visit_id", "event_id", "form_kind", "field_key", "label_snapshot", "answer_type", "answer_json", "created_at"],
+  form_field_configs: ["id", "company_id", "form_kind", "field_key", "label", "answer_type", "required", "active", "position"],
+  checklist_versions: ["id", "company_id", "version_number", "state", "is_current", "created_by", "published_at"],
+  checklist_items: ["id", "company_id", "checklist_version_id", "position", "label", "answer_type", "required", "min_photos", "max_photos", "choices_json", "photo_required", "active"],
+  visit_review_flags: ["id", "company_id", "visit_id", "reason", "audience", "active", "created_at", "resolved_at", "resolved_by", "resolution_note", "resolved_support_session_id"],
+  degustation_requests: ["id", "company_id", "receipt_hash", "status", "decision_note", "decided_by", "decided_support_session_id", "decided_at", "pdf_filename", "pdf_size", "pdf_chunks", "pdf_sha256", "created_at", "submission_id", "pdf_purged_at"],
+  degustation_pdf_chunks: ["request_id", "chunk_index", "data_base64"],
+};
+
+export type SchemaSpec = Readonly<Record<string, readonly string[]>>;
+
+/** Quem falta, no formato `tabela` (tabela inteira) ou `tabela.coluna`. Puro: recebe o que o banco tem e devolve a diferença. */
+export function diffSchema(required: SchemaSpec, present: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  const missing: string[] = [];
+  for (const [table, columns] of Object.entries(required)) {
+    const found = present.get(table);
+    if (!found) { missing.push(table); continue; }
+    for (const column of columns) if (!found.has(column)) missing.push(`${table}.${column}`);
+  }
+  return missing;
+}
+
+/** Lê tabelas e colunas do banco numa só consulta (SQLite/D1: `pragma_table_info` por tabela) e compara com o exigido. */
+export async function missingOperationalSchema(db: D1Database, required: SchemaSpec = OPERATIONAL_SCHEMA): Promise<string[]> {
+  const rows = await db.prepare(`SELECT m.name AS table_name, p.name AS column_name
+    FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table'`).all<{ table_name: string; column_name: string }>();
+  const present = new Map<string, Set<string>>();
+  for (const row of rows.results) {
+    const columns = present.get(row.table_name) ?? new Set<string>();
+    columns.add(row.column_name);
+    present.set(row.table_name, columns);
+  }
+  return diffSchema(required, present);
+}
+
+/** Mensagem curta para o Master: separa tabelas de colunas e limita o tamanho. */
+export function describeMissingSchema(missing: readonly string[], limit = 12): string {
+  const tables = missing.filter((item) => !item.includes("."));
+  const columns = missing.filter((item) => item.includes("."));
+  const parts: string[] = [];
+  if (tables.length) parts.push(`tabelas ausentes: ${tables.slice(0, limit).join(", ")}${tables.length > limit ? ` e mais ${tables.length - limit}` : ""}`);
+  if (columns.length) parts.push(`colunas ausentes: ${columns.slice(0, limit).join(", ")}${columns.length > limit ? ` e mais ${columns.length - limit}` : ""}`);
+  return `Migrações operacionais incompletas no banco da Empresa (${parts.join("; ")}). Aplique as migrations pendentes e tente de novo.`;
+}

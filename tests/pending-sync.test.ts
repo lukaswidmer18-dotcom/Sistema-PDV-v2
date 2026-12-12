@@ -7,7 +7,7 @@ const record = (overrides: Partial<PendingItem> = {}): PendingItem => ({
   id: "c1", kind: "form-record", visitId: "v1", createdAt: "2026-12-12T10:00:00.000Z", label: "Validade · Leite", payload: { kind: "validity", clientId: "c1" }, attempts: 0, ...overrides,
 });
 const finish = (overrides: Partial<PendingItem> = {}): PendingItem => record({ id: "finish:v1", kind: "finish", payload: { boxesGenerated: 2 }, createdAt: "2026-12-12T09:00:00.000Z", ...overrides });
-const client = (status: number, message = "erro", code?: string) => new ApiError(message, { status, kind: "client", details: code ? { code } : null });
+const client = (status: number, message = "erro", code?: string) => new ApiError(message, { status, kind: "client", payload: code ? { code } : null });
 const network = () => new ApiError("Sem conexão. Seus dados continuam na tela; tente de novo.", { kind: "network" });
 
 describe("sendPending", () => {
