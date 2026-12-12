@@ -1,0 +1,11 @@
+.route-suggestions { display: grid; grid-column: 1 / -1; gap: 10px; padding: 14px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); background: var(--pdv-bg); }
+.route-suggestions-head { display: flex; align-items: end; justify-content: space-between; gap: 10px; }
+.route-suggestions-head h3 { margin: 0; font-size: 1.05rem; }
+.route-suggestions-head small, .route-suggestions-help, .route-suggestions-empty { margin: 0; color: var(--pdv-ink-soft); font-size: .8rem; line-height: 1.45; }
+.route-suggestions-list { display: grid; gap: 8px; max-height: 260px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.route-suggestions-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); background: var(--pdv-card); }
+.route-suggestions-list li > div { display: grid; gap: 2px; min-width: 0; }
+.route-suggestions-list small, .route-suggestions-taken small { color: var(--pdv-ink-soft); font-size: .74rem; }
+.route-suggestions-taken { color: var(--pdv-ink-soft); font-size: .8rem; }
+.route-suggestions-taken ul { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 18px; }
+.route-suggestions-taken small { margin-left: 8px; }

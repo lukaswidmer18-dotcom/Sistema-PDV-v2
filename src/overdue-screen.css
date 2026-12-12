@@ -1,0 +1,46 @@
+.overdue-page { display: grid; gap: 18px; padding: 8px 0 32px; color: var(--pdv-ink); }
+.overdue-header { display: flex; align-items: flex-start; gap: 16px; padding: 22px 24px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 0 10px 28px rgb(11 18 48 / 7%); }
+.overdue-header h1 { margin: 0 0 6px; }
+.overdue-header p:not(.eyebrow) { margin: 0; color: var(--pdv-ink-soft); line-height: 1.5; }
+.overdue-icon { display: grid; flex: 0 0 auto; width: 48px; height: 48px; place-items: center; border-radius: var(--pdv-r-md); color: var(--pdv-primary-ink); background: var(--pdv-primary); }
+.overdue-totals { display: grid; }
+.overdue-total, .overdue-class-card, .overdue-panel, .overdue-filters { border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 0 10px 28px rgb(11 18 48 / 7%); }
+.overdue-total { display: grid; gap: 6px; padding: 20px 24px; }
+.overdue-total span { color: var(--pdv-ink-soft); font-size: .8rem; font-weight: 800; }
+.overdue-total strong { font-size: 2.4rem; line-height: 1; letter-spacing: -.05em; }
+.overdue-total small, .overdue-class-card small { color: var(--pdv-ink-soft); font-size: .78rem; }
+.overdue-class-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.overdue-class-card { display: grid; gap: 8px; padding: 18px 20px; }
+.overdue-class-card strong { font-size: 1.8rem; line-height: 1; }
+.overdue-class-badge { display: inline-flex; width: fit-content; min-width: 28px; justify-content: center; padding: 4px 10px; border-radius: var(--pdv-r-full); font-size: .72rem; font-weight: 800; text-transform: uppercase; }
+.overdue-class-badge.class-A { color: var(--pdv-danger-text); background: var(--pdv-danger-bg); }
+.overdue-class-badge.class-B { color: var(--pdv-accent-text); background: var(--pdv-accent-soft); }
+.overdue-class-badge.class-C { color: var(--pdv-ink-soft); background: var(--pdv-line-soft); }
+.overdue-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; padding: 18px 20px; }
+.overdue-filters label, .overdue-settings label { display: grid; gap: 6px; color: var(--pdv-ink); font-size: .74rem; font-weight: 800; }
+.overdue-filters select, .overdue-settings input { min-height: 44px; min-width: 150px; padding: 0 12px; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-card); font: inherit; font-weight: 600; }
+.overdue-panel { display: grid; gap: 14px; padding: 22px; }
+.overdue-panel-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
+.overdue-panel-head h2 { margin: 0; }
+.overdue-panel-head small { color: var(--pdv-ink-soft); }
+.overdue-settings { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }
+.overdue-table-wrap { overflow-x: auto; }
+.overdue-table-wrap table { width: 100%; min-width: 720px; border-collapse: collapse; text-align: left; }
+.overdue-table-wrap th { padding: 12px; color: var(--pdv-primary); background: var(--pdv-bg); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
+.overdue-table-wrap td { padding: 13px 12px; border-top: 1px solid var(--pdv-line-soft); vertical-align: top; }
+.overdue-table-wrap td small { display: block; color: var(--pdv-ink-soft); font-size: .74rem; }
+.overdue-days { color: var(--pdv-danger-text); font-weight: 800; }
+.overdue-never { font-weight: 700; }
+.overdue-help, .overdue-empty { margin: 0; color: var(--pdv-ink-soft); font-size: .86rem; line-height: 1.5; }
+.overdue-pager { display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--pdv-ink-soft); font-size: .86rem; }
+.overdue-skeleton { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.overdue-skeleton span { height: 110px; border-radius: var(--pdv-r-lg); background: var(--pdv-line-soft); }
+@media (max-width: 760px) {
+  .overdue-class-cards { grid-template-columns: 1fr; }
+  .overdue-filters label, .overdue-filters select, .overdue-filters button { width: 100%; }
+  .overdue-table-wrap table, .overdue-table-wrap tbody { display: block; min-width: 0; }
+  .overdue-table-wrap thead { display: none; }
+  .overdue-table-wrap tr { display: grid; gap: 6px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); }
+  .overdue-table-wrap td { display: flex; justify-content: space-between; gap: 12px; padding: 0; border: 0; }
+  .overdue-table-wrap td::before { content: attr(data-label); color: var(--pdv-ink-soft); font-size: .72rem; font-weight: 800; text-transform: uppercase; }
+}
