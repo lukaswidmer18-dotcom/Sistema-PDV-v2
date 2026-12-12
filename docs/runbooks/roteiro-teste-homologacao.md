@@ -52,4 +52,3 @@ Lista em `docs/runbooks/promotor-offline.md` (instalar na tela inicial, modo avi
 - Sem limite por IP (sem WAF/DO) nem CSP; há limite por Empresa (pendentes, bytes, 60/hora).
 - Retenção de 12 meses: existe a exclusão manual do PDF; não há rotina agendada.
 - Telas React testadas por testes de lógica e fumaça local, não em aparelhos reais (ticket 17).
-- Resíduo de teste em homologação: solicitação `00000000-0000-4000-8000-0000000d1d1d` ("LOJA TESTE LIMITE D1") no banco da Empresa homologação; apague com `DELETE FROM degustation_requests WHERE id='00000000-0000-4000-8000-0000000d1d1d'`.
