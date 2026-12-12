@@ -23,6 +23,8 @@ import { readCoordinatePayload } from "./pdv-coordinates";
 import { parseGpsFilters } from "./gps-filters";
 import { accessContext, listLocationAccess, parseAccessContext, purgeExpiredLocationData, recordLocationAccess } from "./gps-access";
 import { queryGpsHistory, queryLiveLocations } from "./gps-storage";
+import { createScheduledRoutes } from "./scheduled-routes";
+import { handleScheduled } from "./scheduled-handler";
 
 type Bindings = { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -1858,6 +1860,9 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
 });
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 
+app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
+
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));
 app.onError((error, c) => { if (error instanceof HTTPException) return error.getResponse(); console.error(JSON.stringify({ error: error.name, message: error.message, path: c.req.path })); return c.json({ error: "Erro interno" }, 500); });
-export default app;
+// O Worker responde HTTP (fetch) e roda as rotinas agendadas (scheduled). `app` continua sendo o app Hono, usado direto pelos testes.
+export default Object.assign(app, { scheduled: handleScheduled });
