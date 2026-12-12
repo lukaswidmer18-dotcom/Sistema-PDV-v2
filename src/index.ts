@@ -4,6 +4,8 @@ import type { Context } from "hono";
 import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validatePriceCheck, validateStockout, validateValidity, validateVisitCompletion } from "./visit-domain";
 import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormField, type FormKind } from "./form-fields-model";
 import { validateExtraAnswers } from "./form-fields-domain";
+import { performanceQueries } from "./performance-queries";
+import { summarizePerformance, type DailyRow, type PlannedRow, type VisitRow } from "./performance-domain";
 
 type Bindings = { DB: D1Database; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -1262,6 +1264,31 @@ app.get("/visits/:id/form-records", async (c) => {
     if(!region?.region_id||region.region_id!==visit.region_id)return c.json({error:"Sem permissão"},403);
   }
   return c.json({records:await loadVisitFormRecords(operationDatabase(c),actor.company_id,visit.id)});
+});
+app.get("/performance", async (c) => {
+  const actor=await requireUser(c);
+  if(!actor)return c.json({error:"Não autenticado"},401);
+  if(!roleIsAdmin(actor.role)&&actor.role!=="supervisor"&&actor.role!=="diretoria")return c.json({error:"Sem permissão"},403);
+  const from=c.req.query("from")??"";const to=c.req.query("to")??"";
+  const days=(Date.parse(`${to}T00:00:00Z`)-Date.parse(`${from}T00:00:00Z`))/86_400_000;
+  if(!isRealCalendarDate(from)||!isRealCalendarDate(to)||!Number.isInteger(days)||days<0||days>30)return bad(c,"Escolha um período válido de até 31 dias");
+  let regionId:string|undefined;
+  if(actor.role==="supervisor"){
+    const row=await operationDatabase(c).prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1")
+      .bind(actor.id,actor.company_id).first<{region_id:string|null}>();
+    if(!row?.region_id)return c.json({error:"Supervisor sem Região ativa"},403);
+    regionId=row.region_id;
+  }
+  const queries=performanceQueries(Boolean(regionId));
+  const params=regionId?[actor.company_id,from,to,regionId]:[actor.company_id,from,to];
+  const db=operationDatabase(c);
+  const [planned,visits,daily]=await Promise.all([
+    db.prepare(queries.planned).bind(...params).all<PlannedRow>(),
+    db.prepare(queries.visits).bind(...params).all<VisitRow>(),
+    db.prepare(queries.daily).bind(...params).all<DailyRow>(),
+  ]);
+  const summary=summarizePerformance(planned.results,visits.results,daily.results);
+  return c.json({from,to,totals:summary.totals,daily:summary.daily,promoters:actor.role==="diretoria"?[]:summary.promoters});
 });
 app.post("/visits", async (c) => {
   const actor = await requireUser(c);

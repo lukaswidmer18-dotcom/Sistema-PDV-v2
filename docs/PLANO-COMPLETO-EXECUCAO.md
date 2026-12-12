@@ -44,7 +44,11 @@ Foi criado o Worker `sistema-pdv-v2-staging` e o D1 `sistema-pdv-v2-staging`, co
 
 A prévia de homologação agora oferece configuração por Empresa para Validade, Ruptura e Pesquisa de Preço. Campos essenciais mantêm tipo e obrigatoriedade protegidos; campos extras ativos são incluídos no pacote do Promotor. Durante uma Visita em andamento, o Promotor registra cada formulário por Produto. Os dados centrais e as respostas extras são gravados com evento da Visita, e o Admin ou Supervisor pode consultá-los em **Visitas → Detalhes**. Concluir a Visita exige uma Validade quando produtos foram encontrados e impede marcar “Não encontrei produtos” se há registros.
 
-Permanecem pendentes captura e armazenamento de fotos, publicação do Checklist, fila offline, indicadores de Desempenho e testes em aparelhos reais. A migração `0018_visit_form_extra_answers.sql` foi aplicada nos bancos de homologação; produção ainda precisa da migração antes de receber esta versão.
+Permanecem pendentes captura e armazenamento de fotos, publicação do Checklist, fila offline e testes em aparelhos reais. A migração `0018_visit_form_extra_answers.sql` foi aplicada nos bancos de homologação; produção ainda precisa da migração antes de receber esta versão.
+
+### Desempenho — 11/12/2026
+
+A aba Desempenho consulta rotas e visitas para mostrar cobertura de paradas, visitas concluídas e incompletas, caixas abertas, evolução diária e resultados por Promotor. O Supervisor vê sua Região; a Diretoria recebe apenas totais e evolução, sem lista nominal. O período é limitado a 31 dias e as consultas usam os índices da migração `0019_performance_indexes.sql`. Cobertura representa paradas planejadas com Visita concluída; Visitas fora da Rota não entram nesse percentual.
 
 ## 2. Registro das validações
 
