@@ -46,7 +46,7 @@ describe("Promotores em lote", () => {
     for (const item of credentials) expect(everywhere).not.toContain(item.temporaryPassword);
     expect(h.control.sqlite.prepare("SELECT username,role,must_change_password FROM auth_users WHERE username_key='maria exemplo'").get()).toEqual({ username: "Maria Exemplo", role: "promotor", must_change_password: 1 });
 
-    const login = await h.request("/api/login", { method: "POST", body: { username: "Maria Exemplo", password: credentials[0].temporaryPassword } });
+    const login = await h.request("/api/login", { method: "POST", body: { username: "Maria Exemplo", password: credentials[0].temporaryPassword, deviceId: "11111111-1111-4111-8111-111111111111" } });
     expect(login.status).toBe(200);
     expect(login.json.user).toMatchObject({ role: "promotor", mustChangePassword: true });
   });
