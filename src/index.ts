@@ -9,6 +9,7 @@ import { summarizePerformance, type DailyRow, type PlannedRow, type VisitRow } f
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, generateReceiptCode, isPdfBytes, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
 import { decideDegustation, degustationUsage, findDegustationByReceipt, insertDegustationRequest, listDegustationRequests, readDegustationPdf } from "./degustation-storage";
 import { verifyTurnstile } from "./turnstile";
+import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord } from "./form-record-storage";
 
 type Bindings = { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -1413,18 +1414,23 @@ app.post("/visits/:id/form-records", async (c) => {
   if(kind!=="validity"&&kind!=="stockout"&&kind!=="price")return bad(c,"Formulário inválido");
   const productId=typeof body.productId==="string"?body.productId.trim():"";
   if(!productId)return bad(c,"Selecione um Produto");
+  const clientId=parseClientId(body.clientId);
+  if(clientId===null)return bad(c,"Identificador do envio inválido");
   const db=operationDatabase(c);
-  const visit=await db.prepare("SELECT id,pdv_id FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'")
-    .bind(c.req.param("id"),actor.company_id,actor.id).first<{id:string;pdv_id:string}>();
-  if(!visit)return c.json({error:"Visita não encontrada ou encerrada"},404);
+  const visit=await db.prepare("SELECT id,pdv_id,status FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3")
+    .bind(c.req.param("id"),actor.company_id,actor.id).first<{id:string;pdv_id:string;status:string}>();
+  if(!visit)return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
+  // Reenvio do mesmo envio (rede lenta, sessão renovada): devolve o registro que já existe em vez de duplicar.
+  if(clientId){const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,clientId);if(existing)return c.json({id:existing.id,eventId:existing.eventId,duplicate:true});}
+  if(visit.status!=="IN_PROGRESS")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   const product=await db.prepare("SELECT 1 AS ok FROM product_pdvs pp JOIN products p ON p.id=pp.product_id AND p.company_id=?3 AND p.active=1 WHERE pp.pdv_id=?1 AND pp.product_id=?2")
     .bind(visit.pdv_id,productId,actor.company_id).first();
-  if(!product)return bad(c,"Produto não vinculado a este PDV",422);
+  if(!product)return c.json({error:"Produto não vinculado a este PDV",code:"product_not_linked"},422);
   const formFields=await companyFormFields(db,actor.company_id);
   const {answers,errors:extraErrors}=validateExtraAnswers(formFields[kind].filter((field)=>!field.locked),body.extras??{});
-  if(extraErrors.length)return c.json({error:extraErrors.join("; ")},422);
+  if(extraErrors.length)return c.json({error:extraErrors.join("; "),code:"form_fields_changed"},422);
 
-  const recordId=crypto.randomUUID();const eventId=crypto.randomUUID();
+  const recordId=clientId??crypto.randomUUID();const eventId=crypto.randomUUID();
   const eventType=kind==="validity"?"validity_recorded":kind==="stockout"?"stockout_recorded":"price_recorded";
   let coreStatement:D1PreparedStatement;let corePayload:Record<string,unknown>;
   if(kind==="validity"){
@@ -1459,9 +1465,27 @@ app.post("/visits/:id/form-records", async (c) => {
     .bind(eventId,actor.company_id,visit.id,eventType,happenedAt,JSON.stringify({productId,...corePayload,extras:Object.fromEntries(answers.map((answer)=>[answer.key,answer.value]))}));
   const extraStatements=answers.map((answer)=>db.prepare("INSERT INTO visit_form_extra_answers (id,company_id,visit_id,event_id,form_kind,field_key,label_snapshot,answer_type,answer_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)")
     .bind(crypto.randomUUID(),actor.company_id,visit.id,eventId,kind,answer.key,answer.label,answer.answerType,JSON.stringify(answer.value)));
-  try {await db.batch([event,coreStatement,...extraStatements]);}
-  catch(cause){if(String(cause).includes("UNIQUE constraint failed"))return c.json({error:"Este Produto já foi registrado neste formulário ou houve envio simultâneo"},409);throw cause;}
+  try {await batchWithSequenceRetry(db,()=>[event,coreStatement,...extraStatements]);}
+  catch(cause){
+    const failure=classifyFormRecordInsertError(cause);
+    if(failure==="product_already_recorded")return c.json({error:"Este Produto já foi registrado neste formulário. Remova o registro anterior se precisar corrigir.",code:failure},409);
+    if(failure==="concurrent_submit")return c.json({error:"Dois envios chegaram ao mesmo tempo. Confira a lista de registros e salve de novo se faltar algum.",code:failure},409);
+    if(failure==="duplicate_client_id"){
+      const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,recordId);
+      return existing?c.json({id:existing.id,eventId:existing.eventId,duplicate:true}):c.json({error:"Identificador do envio já usado",code:failure},409);
+    }
+    throw cause;
+  }
   return c.json({id:recordId,eventId},201);
+});
+app.delete("/visits/:id/form-records/:recordId", async (c) => {
+  const actor=await requireUser(c);
+  if(!actor)return c.json({error:"Não autenticado"},401);
+  if(!roleIsPromoter(actor.role))return c.json({error:"Somente Promotores removem registros da própria Visita"},403);
+  const result=await removeFormRecord(operationDatabase(c),{companyId:actor.company_id,promoterId:actor.id,visitId:c.req.param("id"),recordId:c.req.param("recordId")});
+  if(result.status==="visit_not_found")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
+  if(result.status==="record_not_found")return c.json({error:"Registro não encontrado; atualize a lista",code:"record_not_found"},404);
+  return c.json({ok:true,eventId:result.eventId});
 });
 app.patch("/visits/:id/finish", async (c) => {
   const actor = await requireUser(c);
