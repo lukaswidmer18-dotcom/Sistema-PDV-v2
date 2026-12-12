@@ -50,6 +50,10 @@ Permanecem pendentes captura e armazenamento de fotos, publicação do Checklist
 
 A aba Desempenho consulta rotas e visitas para mostrar cobertura de paradas, visitas concluídas e incompletas, caixas abertas, evolução diária e resultados por Promotor. O Supervisor vê sua Região; a Diretoria recebe apenas totais e evolução, sem lista nominal. O período é limitado a 31 dias e as consultas usam os índices da migração `0019_performance_indexes.sql`. Cobertura representa paradas planejadas com Visita concluída; Visitas fora da Rota não entram nesse percentual.
 
+### Revisão — 11/12/2026
+
+Desvios de Rota e Visitas incompletas sem foto de fachada entram na fila de Revisão. Admin e Supervisor podem registrar uma decisão com comentário; o sistema guarda quem revisou e quando. O Supervisor só vê pendências da sua Região. Marcar uma pendência como revisada não muda o estado da Visita. A migração `0020_review_resolution.sql` acrescenta os dados da decisão.
+
 ## 2. Registro das validações
 
 Você confirmou na conversa que está tudo validado. Vou tratar isso como confirmação do dono do produto e não planejar repetição automática dos testes já aprovados.
