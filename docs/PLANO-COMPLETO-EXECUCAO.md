@@ -54,6 +54,10 @@ A aba Desempenho consulta rotas e visitas para mostrar cobertura de paradas, vis
 
 Desvios de Rota e Visitas incompletas sem foto de fachada entram na fila de Revisão. Admin e Supervisor podem registrar uma decisão com comentário; o sistema guarda quem revisou e quando. O Supervisor só vê pendências da sua Região. Marcar uma pendência como revisada não muda o estado da Visita. A migração `0020_review_resolution.sql` acrescenta os dados da decisão.
 
+### Mapa do GPS — 11/12/2026
+
+Na aba GPS, o Admin pode selecionar uma posição ao vivo ou histórica e abrir um mapa interativo do OpenStreetMap com o ponto marcado. O mapa só carrega após o clique, evitando requisições externas na abertura da página. Esta primeira visualização mostra um ponto por vez; um mapa geral com várias posições e filtros continua pendente.
+
 ## 2. Registro das validações
 
 Você confirmou na conversa que está tudo validado. Vou tratar isso como confirmação do dono do produto e não planejar repetição automática dos testes já aprovados.

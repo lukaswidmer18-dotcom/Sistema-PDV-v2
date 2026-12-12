@@ -6,6 +6,7 @@ import brandMark from "../design/marca/primor-tecla.svg";
 import "./styles.css";
 import { readFieldPackage, saveFieldPackage, type FieldPackage } from "./field-package";
 import { coreFields, formSections } from "./form-fields-model";
+import type { MapSelection } from "./gps-map";
 import { useSystemConfirm } from "./system-dialog";
 import { requestJson as sharedRequestJson } from "./api-client";
 
@@ -15,6 +16,7 @@ const FormFieldsScreen = lazy(() => import("./form-fields-screen").then((module)
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
 const PerformanceScreen = lazy(() => import("./performance-screen").then((module) => ({ default: module.PerformanceScreen })));
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
+const GpsMap = lazy(() => import("./gps-map").then((module) => ({ default: module.GpsMap })));
 const MasterCenter = lazy(() => import("./master-center").then((module) => ({ default: module.MasterCenter })));
 
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -404,6 +406,7 @@ function VisitsScreen() {
 
 function GpsScreen() {
   const [view, setView] = useState<"Ao vivo" | "Histórico">("Ao vivo");
+  const [selectedLocation,setSelectedLocation] = useState<MapSelection|null>(null);
   const [liveRows, setLiveRows] = useState<LiveLocation[]>([]);
   const [historyRows, setHistoryRows] = useState<GpsHistoryLocation[]>([]);
   const [error, setError] = useState("");
@@ -437,16 +440,17 @@ function GpsScreen() {
     {view === "Ao vivo" ? <>
       <p className="lede compact">Última posição recebida de cada Jornada aberta. O PWA tenta atualizar a cada 30 segundos; o navegador pode limitar a localização em segundo plano.</p>
       <p className="form-note">Consulta registrada. Atualizada em: {updatedAt ? formatDate(updatedAt) : "—"}. Posições com mais de 2 minutos ficam desatualizadas.</p>
-      <div className="table-wrap"><table><thead><tr><th>Promotor</th><th>Posição</th><th>Precisão</th><th>Recebida</th><th>Status</th></tr></thead><tbody>
-        {liveRows.map((row) => <tr key={row.user_id}><td>{row.username}</td><td>{row.latitude.toFixed(5)}, {row.longitude.toFixed(5)}</td><td>{row.accuracy == null ? "—" : `±${Math.round(row.accuracy)} m`}</td><td>{formatDate(row.received_at)}</td><td><span className={`status-chip ${freshness(row.received_at) ? "status-completed" : "status-incomplete"}`}>{freshness(row.received_at) ? "Atual" : "Desatualizada"}</span></td></tr>)}
+      <div className="table-wrap"><table><thead><tr><th>Promotor</th><th>Posição</th><th>Precisão</th><th>Recebida</th><th>Status</th><th>Mapa</th></tr></thead><tbody>
+        {liveRows.map((row) => <tr key={row.user_id}><td>{row.username}</td><td>{row.latitude.toFixed(5)}, {row.longitude.toFixed(5)}</td><td>{row.accuracy == null ? "—" : `±${Math.round(row.accuracy)} m`}</td><td>{formatDate(row.received_at)}</td><td><span className={`status-chip ${freshness(row.received_at) ? "status-completed" : "status-incomplete"}`}>{freshness(row.received_at) ? "Atual" : "Desatualizada"}</span></td><td><button className="ghost-button" type="button" onClick={()=>setSelectedLocation({name:row.username,latitude:row.latitude,longitude:row.longitude,capturedAt:row.received_at})}>Ver mapa</button></td></tr>)}
       </tbody></table>{!liveRows.length ? <EmptyState title="Nenhum Promotor enviando localização" description="A posição aparece quando uma Jornada está aberta e o navegador consegue obtê-la." /> : null}</div>
     </> : <>
       <p className="lede compact">Inícios e encerramentos de Jornada registrados, até 100 posições recentes.</p>
       <p className="form-note">Consulta registrada na Auditoria. Última consulta: {updatedAt ? formatDate(updatedAt) : "—"}.</p>
-      <div className="table-wrap"><table><thead><tr><th>Promotor</th><th>Evento</th><th>Data e hora</th><th>Posição</th><th>Precisão</th></tr></thead><tbody>
-        {historyRows.map((row) => <tr key={row.id}><td>{row.username}</td><td>{row.event}</td><td>{formatDate(row.captured_at)}</td><td>{row.latitude.toFixed(5)}, {row.longitude.toFixed(5)}</td><td>{row.accuracy == null ? "—" : `±${Math.round(row.accuracy)} m`}</td></tr>)}
+      <div className="table-wrap"><table><thead><tr><th>Promotor</th><th>Evento</th><th>Data e hora</th><th>Posição</th><th>Precisão</th><th>Mapa</th></tr></thead><tbody>
+        {historyRows.map((row) => <tr key={row.id}><td>{row.username}</td><td>{row.event}</td><td>{formatDate(row.captured_at)}</td><td>{row.latitude.toFixed(5)}, {row.longitude.toFixed(5)}</td><td>{row.accuracy == null ? "—" : `±${Math.round(row.accuracy)} m`}</td><td><button className="ghost-button" type="button" onClick={()=>setSelectedLocation({name:row.username,latitude:row.latitude,longitude:row.longitude,capturedAt:row.captured_at})}>Ver mapa</button></td></tr>)}
       </tbody></table>{!historyRows.length ? <EmptyState title="Nenhuma posição registrada" description="Inícios e finais de Jornada aparecerão aqui quando houver coordenadas." /> : null}</div>
     </>}
+    {selectedLocation?<Suspense fallback={<div className="screen-skeleton" aria-label="Carregando mapa"><span className="skeleton-block large"/></div>}><GpsMap selection={selectedLocation} onClose={()=>setSelectedLocation(null)}/></Suspense>:null}
     <ErrorNotice error={error} />
   </section>;
 }
