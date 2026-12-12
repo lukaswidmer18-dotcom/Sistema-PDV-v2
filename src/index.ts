@@ -6,8 +6,11 @@ import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormF
 import { validateExtraAnswers } from "./form-fields-domain";
 import { performanceQueries } from "./performance-queries";
 import { summarizePerformance, type DailyRow, type PlannedRow, type VisitRow } from "./performance-domain";
+import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, generateReceiptCode, isPdfBytes, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
+import { decideDegustation, degustationUsage, findDegustationByReceipt, insertDegustationRequest, listDegustationRequests, readDegustationPdf } from "./degustation-storage";
+import { verifyTurnstile } from "./turnstile";
 
-type Bindings = { DB: D1Database; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
+type Bindings = { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
 type MasterRow = { id: string; username: string; email: string; active: number; password_hash?: string | null; must_change_password?: number; temporary_password_expires_at?: string | null; mfa_enabled?: number; mfa_verified?: number; mfa_secret_ciphertext?: string | null };
@@ -1733,6 +1736,89 @@ app.post("/users/:id/reset-password", async (c) => {
   await syncAuthUser(c,operationDatabase(c),target.id);
   await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(target.id).run();
   return c.json({ temporaryPassword, expiresInDays: 7 });
+});
+
+function publicNoStore(c: AuthContext) { c.header("cache-control", "no-store"); }
+async function publicDegustationCompany(c: AuthContext, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return c.env.DB.prepare(`SELECT c.id,c.name FROM companies c JOIN customers cu ON cu.id=c.customer_id
+    WHERE c.id=?1 AND c.status='active' AND cu.status='active' AND c.d1_provisioned=1`)
+    .bind(id).first<{ id: string; name: string }>();
+}
+async function requireDegustationAdmin(c: AuthContext) {
+  const actor = await requireUser(c);
+  if (!actor) return { error: c.json({ error: "Não autenticado" }, 401) };
+  if (!roleIsAdmin(actor.role)) return { error: c.json({ error: "Sem permissão" }, 403) };
+  return { actor };
+}
+
+app.get("/public/degustation/:companyId/config", async (c) => {
+  publicNoStore(c);
+  const company = await publicDegustationCompany(c, c.req.param("companyId"));
+  if (!company) return c.json({ error: "Link indisponível" }, 404);
+  const available = Boolean(c.env.TURNSTILE_SECRET && c.env.TURNSTILE_SITE_KEY);
+  return c.json({ companyName: company.name, siteKey: available ? c.env.TURNSTILE_SITE_KEY : null, available, maxPdfBytes: DEGUSTATION_MAX_PDF_BYTES });
+});
+
+app.post("/public/degustation/:companyId", async (c) => {
+  publicNoStore(c);
+  const company = await publicDegustationCompany(c, c.req.param("companyId"));
+  if (!company) return c.json({ error: "Link indisponível" }, 404);
+  if (!c.env.TURNSTILE_SECRET || !c.env.TURNSTILE_SITE_KEY) return bad(c, "Solicitações temporariamente indisponíveis", 503);
+  if (Number(c.req.header("content-length") || 0) > DEGUSTATION_MAX_PDF_BYTES + 256 * 1024) return bad(c, "O PDF deve ter até 5 MB", 413);
+  const body = await c.req.raw.formData().catch(() => null);
+  if (!body) return bad(c, "Formulário inválido");
+  const parsed = validateDegustationInput(Object.fromEntries(Array.from(body.entries()).filter(([, value]) => typeof value === "string")));
+  if (!parsed.value) return bad(c, parsed.error || "Dados inválidos");
+  const pdf = body.get("ordersPdf");
+  if (!(pdf instanceof File) || pdf.size === 0) return bad(c, "Anexe o PDF dos pedidos ao PDV");
+  if (pdf.size > DEGUSTATION_MAX_PDF_BYTES) return bad(c, "O PDF deve ter até 5 MB", 413);
+  const bytes = new Uint8Array(await pdf.arrayBuffer());
+  if (!pdf.name.toLowerCase().endsWith(".pdf") || !isPdfBytes(bytes)) return bad(c, "O anexo precisa ser um arquivo PDF válido");
+  const human = await verifyTurnstile({ secret: c.env.TURNSTILE_SECRET, token: body.get("cf-turnstile-response"), remoteIp: c.req.header("CF-Connecting-IP"), expectedAction: "degustation_request", expectedHostname: new URL(c.req.url).hostname });
+  if (!human.ok) return bad(c, human.reason === "unavailable" ? "Não foi possível conferir a verificação de segurança. Tente novamente." : "Conclua a verificação de segurança e envie de novo", human.reason === "unavailable" ? 503 : 403);
+  const db = await companyDatabase(c, company.id);
+  const gate = checkDegustationCapacity(await degustationUsage(db, company.id), bytes.length);
+  if (!gate.ok) return bad(c, gate.error, 503);
+  const receipt = generateReceiptCode();
+  await insertDegustationRequest(db, { id: crypto.randomUUID(), companyId: company.id, receiptHash: await hashToken(receipt), input: parsed.value, pdf: { filename: safePdfFilename(pdf.name), bytes } });
+  return c.json({ receipt, status: "PENDING" }, 201);
+});
+
+app.get("/public/degustation/:companyId/status", async (c) => {
+  publicNoStore(c);
+  const company = await publicDegustationCompany(c, c.req.param("companyId"));
+  if (!company) return c.json({ error: "Link indisponível" }, 404);
+  const receipt = normalizeReceiptCode(c.req.query("receipt"));
+  if (!receipt) return bad(c, "Código inválido. Confira os 20 caracteres.");
+  const row = await findDegustationByReceipt(await companyDatabase(c, company.id), company.id, await hashToken(receipt));
+  return row ? c.json({ request: row }) : c.json({ error: "Solicitação não encontrada" }, 404);
+});
+
+app.get("/degustation/requests", async (c) => {
+  const auth = await requireDegustationAdmin(c); if (!auth.actor) return auth.error;
+  const page = Math.min(1000, Math.max(1, Math.trunc(Number(c.req.query("page"))) || 1));
+  const requested = c.req.query("status");
+  const status = requested === "APPROVED" || requested === "REJECTED" ? requested : "PENDING";
+  return c.json(await listDegustationRequests(operationDatabase(c), { companyId: auth.actor.company_id, status, page, query: cleanText(c.req.query("q"), 80) }));
+});
+
+app.get("/degustation/requests/:id/pdf", async (c) => {
+  const auth = await requireDegustationAdmin(c); if (!auth.actor) return auth.error;
+  const id = c.req.param("id");
+  const pdf = /^[0-9a-f-]{36}$/i.test(id) ? await readDegustationPdf(operationDatabase(c), auth.actor.company_id, id) : { status: "missing" as const };
+  if (pdf.status === "missing") return c.json({ error: "PDF não encontrado" }, 404);
+  if (pdf.status === "corrupt") { console.error(JSON.stringify({ error: "degustation_pdf_corrupt", request: id })); return c.json({ error: "O anexo está incompleto. Peça ao vendedor para enviar a solicitação de novo." }, 500); }
+  return new Response(pdf.bytes, { headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${safePdfFilename(pdf.filename)}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+});
+
+app.patch("/degustation/requests/:id/decision", async (c) => {
+  const auth = await requireDegustationAdmin(c); if (!auth.actor) return auth.error;
+  const body = await c.req.json<{ status?: unknown; note?: unknown }>().catch(() => ({} as { status?: unknown; note?: unknown }));
+  const decision = validateDecision(body);
+  if (!decision.status || !decision.note) return bad(c, decision.error || "Decisão inválida");
+  const saved = await decideDegustation(operationDatabase(c), { id: c.req.param("id"), companyId: auth.actor.company_id, actorId: auth.actor.id, supportSessionId: auth.actor.support_session_id ?? null, status: decision.status, note: decision.note });
+  return saved ? c.json({ ok: true }) : c.json({ error: "Solicitação já analisada ou não encontrada" }, 409);
 });
 
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));

@@ -6,3 +6,11 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Arquivos locais de trabalho com segredos ou acessos: nunca commitar
+.scratch/*.tmp
+.scratch/*-secrets.json
+.scratch/*-master-access.txt
+.scratch/*-bootstrap-remove.json
+.scratch/prod-check-db/
+.scratch/presentation-work/

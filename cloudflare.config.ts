@@ -12,6 +12,10 @@ const stagingDatabase = {
   name: "sistema-pdv-v2-staging",
 };
 
+// Chave pública (site key) do widget Turnstile da homologação. Chave de site é pública por definição; o segredo nunca entra aqui.
+// O segredo TURNSTILE_SECRET é gravado direto no Worker (docs/runbooks/degustacao-turnstile.md). Produção só ganha o formulário depois de criar o próprio widget.
+const stagingTurnstileSiteKey = "0x4AAAAAAGrv2db8CEJvMDll";
+
 export default defineConfig(({ mode }) => {
   const isStaging = mode === "staging";
   const database = isStaging ? stagingDatabase : productionDatabase;
