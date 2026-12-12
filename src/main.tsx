@@ -6,9 +6,10 @@ import brandMark from "../design/marca/primor-tecla.svg";
 import "./styles.css";
 import { readFieldPackage, saveFieldPackage, type FieldPackage } from "./field-package";
 import { coreFields, formSections } from "./form-fields-model";
-import type { MapSelection } from "./gps-map";
 import { useSystemConfirm } from "./system-dialog";
 import { requestJson as sharedRequestJson } from "./api-client";
+import { CoordinatesField, PdvCoordinatesCell } from "./pdv-coordinates-field";
+import { parseLatLng } from "./pdv-coordinates";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
 const ChecklistScreen = lazy(() => import("./checklist-screen").then((module) => ({ default: module.ChecklistScreen })));
@@ -18,7 +19,7 @@ const PerformanceScreen = lazy(() => import("./performance-screen").then((module
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
 const DegustationScreen = lazy(() => import("./degustation-screen").then((module) => ({ default: module.DegustationScreen })));
 const DegustationPublic = lazy(() => import("./degustation-public").then((module) => ({ default: module.DegustationPublic })));
-const GpsMap = lazy(() => import("./gps-map").then((module) => ({ default: module.GpsMap })));
+const GpsScreen = lazy(() => import("./gps-screen").then((module) => ({ default: module.GpsScreen })));
 const MasterCenter = lazy(() => import("./master-center").then((module) => ({ default: module.MasterCenter })));
 
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -26,11 +27,9 @@ type User = { id: string; companyId: string; companyName: string; username: stri
 type Summary = { visitsToday: number; inProgress: number; activePromoters: number; coverage: number };
 type Screen = "Resumo" | "Visitas" | "GPS" | "Rotas" | "Usuários" | "PDVs" | "Produtos" | "Regiões" | "Revisão" | "Checklist" | "Campos dos Formulários" | "Desempenho" | "Conteúdo" | "Degustação" | "Auditoria";
 type Region = { id: string; name: string; time_zone: string; active: number };
-type Pdv = { id: string; name: string; clifor: string; address: string; city: string; state: string; active: number; region_id?: string | null; region_name?: string | null };
+type Pdv = { id: string; name: string; clifor: string; address: string; city: string; state: string; active: number; latitude?: number | null; longitude?: number | null; region_id?: string | null; region_name?: string | null };
 type Product = { id: string; name: string; brand: string; sku: string; suggested_price: number | null; active: number };
 type Journey = { id: string; local_date: string; time_zone: string; started_at: string; started_latitude?: number | null; started_longitude?: number | null; started_accuracy?: number | null; location_notice_accepted_at?: string | null; ended_at: string | null };
-type LiveLocation = { user_id: string; username: string; latitude: number; longitude: number; accuracy: number | null; received_at: string; journey_started_at: string };
-type GpsHistoryLocation = { id: string; user_id: string; username: string; event: string; captured_at: string; latitude: number; longitude: number; accuracy: number | null };
 type RouteRow = FieldPackage["routes"][number];
 type Visit = FieldPackage["visits"][number];
 
@@ -238,7 +237,7 @@ function PdvsScreen() {
   const { confirm, dialog } = useSystemConfirm();
   const [rows, setRows] = useState<Pdv[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
-  const [form, setForm] = useState({ name: "", clifor: "", address: "", city: "", state: "", regionId: "" });
+  const [form, setForm] = useState({ name: "", clifor: "", address: "", city: "", state: "", regionId: "", coordinates: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function load() {
@@ -251,10 +250,14 @@ function PdvsScreen() {
   }
   useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar PDVs")); }, []);
   async function create(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
+    event.preventDefault(); setError("");
+    const { coordinates, ...fields } = form;
+    const parsed = parseLatLng(coordinates);
+    if (parsed.kind === "error") { setError(parsed.message); return; }
+    setBusy(true);
     try {
-      await requestJson("/api/pdvs", { method: "POST", body: JSON.stringify(form) });
-      setForm((current) => ({ ...current, name: "", clifor: "", address: "", city: "", state: "" })); await load();
+      await requestJson("/api/pdvs", { method: "POST", body: JSON.stringify(parsed.kind === "ok" ? { ...fields, latitude: parsed.latitude, longitude: parsed.longitude } : fields) });
+      setForm((current) => ({ ...current, name: "", clifor: "", address: "", city: "", state: "", coordinates: "" })); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Erro ao criar PDV"); }
     finally { setBusy(false); }
   }
@@ -270,6 +273,9 @@ function PdvsScreen() {
     }
     catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar a Região do PDV"); }
   }
+  async function saveCoordinates(id: string, coordinates: { latitude: number; longitude: number } | null) {
+    await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify(coordinates ?? { latitude: null, longitude: null }) }); await load();
+  }
   async function deactivate(id: string) {
     try { await requestJson(`/api/pdvs/${id}`, { method: "DELETE" }); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "Erro ao desativar PDV"); }
@@ -284,15 +290,17 @@ function PdvsScreen() {
       <label>Endereço<input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} /></label>
       <label>Cidade<input value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} /></label>
       <label>UF<input maxLength={2} value={form.state} onChange={(event) => setForm({ ...form, state: event.target.value.toUpperCase() })} /></label>
+      <CoordinatesField value={form.coordinates} onChange={(coordinates) => setForm({ ...form, coordinates })} />
       <button className="primary-button" disabled={busy || !form.regionId}><Plus size={17} />Adicionar PDV</button>
     </form>
     <ErrorNotice error={error} />
-    <div className="table-wrap"><table><thead><tr><th>PDV</th><th>Clifor</th><th>Endereço</th><th>Região</th><th>Status</th><th /></tr></thead>
-      <tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.clifor}</td><td>{row.address || [row.city, row.state].filter(Boolean).join(" / ") || "—"}</td>
-        <td><select value={row.region_id ?? ""} aria-label={`Região de ${row.name}`} onChange={(event) => updateRegion(row.id, event.target.value)}>
+    <div className="table-wrap pdv-table"><table><thead><tr><th>PDV</th><th>Clifor</th><th>Endereço</th><th>Coordenada</th><th>Região</th><th>Status</th><th /></tr></thead>
+      <tbody>{rows.map((row) => <tr key={row.id}><td data-label="PDV">{row.name}</td><td data-label="Clifor">{row.clifor}</td><td data-label="Endereço">{row.address || [row.city, row.state].filter(Boolean).join(" / ") || "—"}</td>
+        <td data-label="Coordenada"><PdvCoordinatesCell name={row.name} latitude={row.latitude} longitude={row.longitude} onSave={(coordinates) => saveCoordinates(row.id, coordinates)} /></td>
+        <td data-label="Região"><select value={row.region_id ?? ""} aria-label={`Região de ${row.name}`} onChange={(event) => updateRegion(row.id, event.target.value)}>
           {!row.region_id ? <option value="">Selecione uma Região</option> : null}{regions.filter((region) => region.active || region.id === row.region_id).map((region) => <option key={region.id} value={region.id}>{region.name}{region.active ? "" : " (inativa)"}</option>)}
         </select></td>
-        <td>{row.active ? "Ativo" : "Inativo"}</td><td>{row.active ? <button className="link-button" type="button" onClick={() => deactivate(row.id)}>Desativar</button> : null}</td></tr>)}</tbody>
+        <td data-label="Status">{row.active ? "Ativo" : "Inativo"}</td><td data-label="Ação">{row.active ? <button className="link-button" type="button" onClick={() => deactivate(row.id)}>Desativar</button> : null}</td></tr>)}</tbody>
     </table>{!rows.length ? <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." /> : null}</div>
     {dialog}
   </section>;
@@ -405,57 +413,6 @@ function VisitsScreen() {
   </section>;
 }
 
-
-function GpsScreen() {
-  const [view, setView] = useState<"Ao vivo" | "Histórico">("Ao vivo");
-  const [selectedLocation,setSelectedLocation] = useState<MapSelection|null>(null);
-  const [liveRows, setLiveRows] = useState<LiveLocation[]>([]);
-  const [historyRows, setHistoryRows] = useState<GpsHistoryLocation[]>([]);
-  const [error, setError] = useState("");
-  const [updatedAt, setUpdatedAt] = useState("");
-
-  async function loadLive(audit = false) {
-    const data = await requestJson<{ locations: LiveLocation[] }>("/api/gps/live" + (audit ? "?audit=1" : ""));
-    setLiveRows(data.locations); setUpdatedAt(new Date().toISOString()); setError("");
-  }
-  async function loadHistory(audit = false) {
-    const data = await requestJson<{ locations: GpsHistoryLocation[] }>("/api/gps/history" + (audit ? "?audit=1" : ""));
-    setHistoryRows(data.locations); setUpdatedAt(new Date().toISOString()); setError("");
-  }
-  useEffect(() => {
-    if (view === "Histórico") {
-      loadHistory(true).catch((cause) => setError(cause instanceof Error ? cause.message : "Erro ao carregar posições"));
-      return;
-    }
-    loadLive(true).catch((cause) => setError(cause instanceof Error ? cause.message : "Erro ao carregar posições"));
-    const timer = window.setInterval(() => loadLive().catch((cause) => setError(cause instanceof Error ? cause.message : "Erro ao atualizar posições")), 15000);
-    return () => window.clearInterval(timer);
-  }, [view]);
-  const refresh = () => (view === "Ao vivo" ? loadLive(true) : loadHistory(true))
-    .catch((cause) => setError(cause instanceof Error ? cause.message : "Erro ao atualizar posições"));
-  const freshness = (value: string) => Date.now() - new Date(value.replace(" ", "T") + (value.includes("Z") ? "" : "Z")).getTime() <= 120000;
-
-  return <section className="panel data-panel">
-    <PanelHeading eyebrow="Operação de campo" title="Monitoramento GPS" action={<button className="ghost-button" type="button" onClick={() => void refresh()}>Atualizar</button>} />
-    <div className="auth-tabs gps-tabs" role="tablist" aria-label="Posições GPS">{(["Ao vivo", "Histórico"] as const).map((item) =>
-      <button className={view === item ? "auth-tab active" : "auth-tab"} type="button" role="tab" aria-selected={view === item} key={item} onClick={() => setView(item)}>{item}</button>)}</div>
-    {view === "Ao vivo" ? <>
-      <p className="lede compact">Última posição recebida de cada Jornada aberta. O PWA tenta atualizar a cada 30 segundos; o navegador pode limitar a localização em segundo plano.</p>
-      <p className="form-note">Consulta registrada. Atualizada em: {updatedAt ? formatDate(updatedAt) : "—"}. Posições com mais de 2 minutos ficam desatualizadas.</p>
-      <div className="table-wrap"><table><thead><tr><th>Promotor</th><th>Posição</th><th>Precisão</th><th>Recebida</th><th>Status</th><th>Mapa</th></tr></thead><tbody>
-        {liveRows.map((row) => <tr key={row.user_id}><td>{row.username}</td><td>{row.latitude.toFixed(5)}, {row.longitude.toFixed(5)}</td><td>{row.accuracy == null ? "—" : `±${Math.round(row.accuracy)} m`}</td><td>{formatDate(row.received_at)}</td><td><span className={`status-chip ${freshness(row.received_at) ? "status-completed" : "status-incomplete"}`}>{freshness(row.received_at) ? "Atual" : "Desatualizada"}</span></td><td><button className="ghost-button" type="button" onClick={()=>setSelectedLocation({name:row.username,latitude:row.latitude,longitude:row.longitude,capturedAt:row.received_at})}>Ver mapa</button></td></tr>)}
-      </tbody></table>{!liveRows.length ? <EmptyState title="Nenhum Promotor enviando localização" description="A posição aparece quando uma Jornada está aberta e o navegador consegue obtê-la." /> : null}</div>
-    </> : <>
-      <p className="lede compact">Inícios e encerramentos de Jornada registrados, até 100 posições recentes.</p>
-      <p className="form-note">Consulta registrada na Auditoria. Última consulta: {updatedAt ? formatDate(updatedAt) : "—"}.</p>
-      <div className="table-wrap"><table><thead><tr><th>Promotor</th><th>Evento</th><th>Data e hora</th><th>Posição</th><th>Precisão</th><th>Mapa</th></tr></thead><tbody>
-        {historyRows.map((row) => <tr key={row.id}><td>{row.username}</td><td>{row.event}</td><td>{formatDate(row.captured_at)}</td><td>{row.latitude.toFixed(5)}, {row.longitude.toFixed(5)}</td><td>{row.accuracy == null ? "—" : `±${Math.round(row.accuracy)} m`}</td><td><button className="ghost-button" type="button" onClick={()=>setSelectedLocation({name:row.username,latitude:row.latitude,longitude:row.longitude,capturedAt:row.captured_at})}>Ver mapa</button></td></tr>)}
-      </tbody></table>{!historyRows.length ? <EmptyState title="Nenhuma posição registrada" description="Inícios e finais de Jornada aparecerão aqui quando houver coordenadas." /> : null}</div>
-    </>}
-    {selectedLocation?<Suspense fallback={<div className="screen-skeleton" aria-label="Carregando mapa"><span className="skeleton-block large"/></div>}><GpsMap selection={selectedLocation} onClose={()=>setSelectedLocation(null)}/></Suspense>:null}
-    <ErrorNotice error={error} />
-  </section>;
-}
 
 function PromoterApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [tab, setTab] = useState<"Rota" | "Jornada" | "Histórico" | "Perfil">("Rota");
