@@ -9,6 +9,11 @@ import { summarizePerformance, type DailyRow, type PlannedRow, type VisitRow } f
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, generateReceiptCode, isPdfBytes, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
 import { decideDegustation, degustationUsage, findDegustationByReceipt, insertDegustationRequest, listDegustationRequests, readDegustationPdf } from "./degustation-storage";
 import { verifyTurnstile } from "./turnstile";
+import { HTTPException } from "hono/http-exception";
+import { canAssignRole, canResetPasswordFor } from "./access-policy";
+import { passwordChangePending, temporaryPasswordExpired } from "./password-policy";
+import { readJsonObject } from "./json-body";
+import { describeMissingSchema, missingOperationalSchema } from "./operational-schema";
 
 type Bindings = { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -89,7 +94,11 @@ async function companyDatabase(c:AuthContext,companyId:string){
   return db as D1Database;
 }
 function companyBindingName(companyId:string){return `COMPANY_${companyId.replace(/[^a-zA-Z0-9]/g,"_").toUpperCase()}`;}
-function operationDatabase(c:AuthContext){return c.get("companyDb")??c.env.DB;}
+function operationDatabase(c:AuthContext){
+  const db=c.get("companyDb");
+  if(!db)throw new Error("Banco da Empresa não definido nesta requisição: a rota precisa autenticar com requireUser antes de acessar dados operacionais");
+  return db;
+}
 async function syncAuthUser(c:AuthContext,db:D1Database,userId:string){
   const user=await db.prepare("SELECT id,company_id,username,username_key,email,role,active,password_hash,must_change_password,temporary_password_expires_at,created_at FROM users WHERE id=?1").bind(userId).first<{id:string;company_id:string;username:string;username_key:string;email:string|null;role:Role;active:number;password_hash:string|null;must_change_password:number;temporary_password_expires_at:string|null;created_at:string}>();
   if(!user){await c.env.DB.prepare("DELETE FROM auth_users WHERE id=?1").bind(userId).run();await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(userId).run();return;}
@@ -98,13 +107,24 @@ async function syncAuthUser(c:AuthContext,db:D1Database,userId:string){
     .bind(user.id,user.company_id,user.username,user.username_key,user.email,user.role,user.active,user.password_hash,user.must_change_password,user.temporary_password_expires_at,user.created_at).run();
   if(!user.active)await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(userId).run();
 }
-async function requireUser(c: AuthContext) { const user = await currentUser(c); if (!user) { c.status(401); return null; } return user; }
+/** Enquanto a senha for provisória, só /me e /change-password usam `allowPasswordChange`; o resto recebe 403 `password_change_required`. */
+async function requireUser(c: AuthContext, options: { allowPasswordChange?: boolean } = {}) {
+  const user = await currentUser(c); if (!user) { c.status(401); return null; }
+  if (!options.allowPasswordChange && passwordChangePending(user)) throw new HTTPException(403, { res: c.json({ error: "Crie sua senha pessoal para continuar", code: "password_change_required" }, 403) });
+  return user;
+}
 async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active,m.password_hash,m.must_change_password,m.temporary_password_expires_at,m.mfa_enabled,s.mfa_verified,m.mfa_secret_ciphertext FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
 async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } if (master.must_change_password) { c.status(403); return null; } return master; }
 async function writeMasterAudit(c: AuthContext, masterId: string, action: string, options: { customerId?: string; companyId?: string; supportSessionId?: string; detail?: string } = {}) {
   await c.env.DB.prepare(`INSERT INTO master_audit_log (id,master_user_id,customer_id,company_id,support_session_id,action,detail) VALUES (?1,?2,?3,?4,?5,?6,?7)`)
     .bind(crypto.randomUUID(), masterId, options.customerId ?? null, options.companyId ?? null, options.supportSessionId ?? null, action, options.detail ?? null).run();
 }
+// Corpo declarado como JSON precisa ser um objeto válido; `null`, lista ou texto solto nunca chegam aos handlers (evita 500 em `body.campo`).
+// Só vale para content-type JSON: uploads binários e formulários passam direto.
+app.use("*", async (c, next) => {
+  if (["POST", "PUT", "PATCH"].includes(c.req.method) && /json/i.test(c.req.header("content-type") ?? "") && (await c.req.text()).trim() && !(await readJsonObject(c.req))) return bad(c, "Corpo da requisição inválido");
+  await next();
+});
 app.use("*", async (c, next) => {
   const token = getCookie(c, supportCookieName(c));
   if (!token || c.req.path.startsWith("/api/master/")) { await next(); return; }
@@ -124,7 +144,7 @@ app.get("/master/status", async (c) => {
 });
 app.post("/master/bootstrap", async (c) => {
   if (!c.env.MASTER_BOOTSTRAP_SECRET) return c.json({ error: "Configuração inicial do Master indisponível" }, 503);
-  const body = await c.req.json<{ setupSecret?: unknown; username?: unknown; email?: unknown; password?: unknown }>();
+  const body = await readJsonObject<{ setupSecret?: unknown; username?: unknown; email?: unknown; password?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   const count = await c.env.DB.prepare("SELECT COUNT(*) AS count FROM master_users").first<{ count: number }>();
   if (Number(count?.count ?? 0) !== 0) return c.json({ error: "O acesso Master inicial já foi criado" }, 409);
   if (typeof body.setupSecret !== "string" || !bytesEqual(new TextEncoder().encode(body.setupSecret), new TextEncoder().encode(c.env.MASTER_BOOTSTRAP_SECRET))) return c.json({ error: "Credencial inicial inválida" }, 401);
@@ -141,7 +161,7 @@ app.post("/master/bootstrap", async (c) => {
   return c.json({ ok: true }, 201);
 });
 app.post("/master/login", async (c) => {
-  const body = await c.req.json<{ username?: unknown; password?: unknown }>(); const username = normalizePersonName(body.username);
+  const body = await readJsonObject<{ username?: unknown; password?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username);
   const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash,must_change_password,temporary_password_expires_at FROM master_users WHERE username_key=?1")
     .bind(personNameKey(username)).first<MasterRow & { password_hash: string | null }>();
   const expired = Boolean(master?.must_change_password && master.temporary_password_expires_at && master.temporary_password_expires_at <= new Date().toISOString().slice(0, 19).replace("T", " "));
@@ -156,7 +176,7 @@ app.post("/master/login", async (c) => {
 app.post("/master/change-password", async (c) => {
   const master = await currentMaster(c); if (!master) return c.json({ error: "Nao autenticado" }, 401);
   if (!master.must_change_password) return c.json({ error: "A conta nao precisa trocar a senha temporaria" }, 409);
-  const body = await c.req.json<{ password?: unknown; confirmation?: unknown }>();
+  const body = await readJsonObject<{ password?: unknown; confirmation?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (!validNewPassword(body.password, master.username) || body.password !== body.confirmation || !master.password_hash || await verifyPassword(body.password as string, master.password_hash)) return bad(c, "A nova senha deve ter 8-128 caracteres, ser diferente da temporaria e coincidir nos dois campos");
   const updated = await c.env.DB.prepare("UPDATE master_users SET password_hash=?1,must_change_password=0,temporary_password_expires_at=NULL WHERE id=?2 AND must_change_password=1").bind(await hashPassword(body.password as string), master.id).run();
   if (!updated.meta.changes) return c.json({ error: "A senha temporaria ja foi usada" }, 409);
@@ -175,7 +195,7 @@ app.post("/master/mfa/setup", async (c) => {
 app.post("/master/mfa/confirm", async (c) => {
   const master=await currentMaster(c);if(!master)return c.json({error:"Não autenticado"},401);
   if(master.mfa_enabled||master.mfa_verified)return c.json({error:"MFA já configurado nesta conta"},409);
-  const body=await c.req.json<{code?:unknown}>();const stored=await c.env.DB.prepare("SELECT mfa_pending_ciphertext FROM master_users WHERE id=?1 AND active=1").bind(master.id).first<{mfa_pending_ciphertext:string|null}>();
+  const body = await readJsonObject<{code?:unknown}>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");const stored=await c.env.DB.prepare("SELECT mfa_pending_ciphertext FROM master_users WHERE id=?1 AND active=1").bind(master.id).first<{mfa_pending_ciphertext:string|null}>();
   if(!stored?.mfa_pending_ciphertext)return c.json({error:"Inicie a configuração do autenticador novamente"},409);
   let secret:string;try{secret=await decryptMfaSecret(c,stored.mfa_pending_ciphertext);}catch{return c.json({error:"Configuração de criptografia MFA indisponível"},503);}
   const otpStep=await totpStepForCode(secret,body.code);if(otpStep===null)return bad(c,"Código inválido; confira o horário do autenticador",401);
@@ -196,7 +216,7 @@ app.get("/master/team", async (c) => {
 });
 app.post("/master/team", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Nao autenticado" }, 401);
-  const body = await c.req.json<{ username?: unknown; email?: unknown }>(); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
+  const body = await readJsonObject<{ username?: unknown; email?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
   if (!validPersonName(username) || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(c,"Informe nome e e-mail validos");
   const id = crypto.randomUUID(); const temporaryPassword = generateTemporaryPassword();
   try { await c.env.DB.prepare("INSERT INTO master_users (id,username,username_key,email,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,1,datetime('now','+7 days'))").bind(id,username,personNameKey(username),email,await hashPassword(temporaryPassword)).run(); }
@@ -206,7 +226,7 @@ app.post("/master/team", async (c) => {
 });
 app.patch("/master/team/:id", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
-  const id = c.req.param("id"); const body = await c.req.json<{active?:unknown}>();
+  const id = c.req.param("id"); const body = await readJsonObject<{active?:unknown}>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (typeof body.active !== "boolean") return bad(c,"Informe o novo estado da conta");
   if (id===master.id&&!body.active) return bad(c,"Não é possível desativar a própria conta",409);
   const result = await c.env.DB.prepare("UPDATE master_users SET active=?1 WHERE id=?2").bind(body.active?1:0,id).run();
@@ -250,7 +270,7 @@ app.get("/master/companies", async (c) => {
 });
 app.post("/master/customers", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
-  const body = await c.req.json<{ name?: unknown; companyName?: unknown; contactName?: unknown; contactEmail?: unknown; phone?: unknown; planName?: unknown; billingNotes?: unknown; nextBillingAt?: unknown }>();
+  const body = await readJsonObject<{ name?: unknown; companyName?: unknown; contactName?: unknown; contactEmail?: unknown; phone?: unknown; planName?: unknown; billingNotes?: unknown; nextBillingAt?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   const name = cleanText(body.name, 140); const companyName = cleanText(body.companyName, 140); const contactName=normalizePersonName(body.contactName); const contactEmail=cleanText(body.contactEmail,160).toLowerCase();
   if (!name || !companyName) return bad(c, "Informe o nome do Cliente e da primeira Empresa");
   if (!validPersonName(contactName)) return bad(c, "Informe o nome valido do primeiro administrador");
@@ -267,7 +287,7 @@ app.patch("/master/customers/:id", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
   const id = c.req.param("id"); const current = await c.env.DB.prepare("SELECT id,status FROM customers WHERE id=?1").bind(id).first<{ id: string; status: string }>();
   if (!current) return c.json({ error: "Cliente não encontrado" }, 404);
-  const body = await c.req.json<{ name?: unknown; contactName?: unknown; contactEmail?: unknown; phone?: unknown; planName?: unknown; billingStatus?: unknown; billingNotes?: unknown; nextBillingAt?: unknown; status?: unknown }>();
+  const body = await readJsonObject<{ name?: unknown; contactName?: unknown; contactEmail?: unknown; phone?: unknown; planName?: unknown; billingStatus?: unknown; billingNotes?: unknown; nextBillingAt?: unknown; status?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (body.billingStatus !== undefined && !["manual","paid","pending","overdue"].includes(String(body.billingStatus))) return bad(c, "Status de cobrança inválido");
   if (body.status !== undefined && !["active","suspended"].includes(String(body.status))) return bad(c, "Status do Cliente inválido");
   if (body.nextBillingAt !== undefined && body.nextBillingAt !== "" && !isRealCalendarDate(String(body.nextBillingAt))) return bad(c,"Informe a próxima cobrança como uma data válida (AAAA-MM-DD)");
@@ -282,7 +302,7 @@ app.post("/master/customers/:id/companies", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
   const customerId = c.req.param("id"); const customer = await c.env.DB.prepare("SELECT id,plan_name,status FROM customers WHERE id=?1").bind(customerId).first<{ id: string; plan_name: string | null; status: string }>();
   if (!customer) return c.json({ error: "Cliente não encontrado" }, 404);
-  const body = await c.req.json<{ name?: unknown; planName?: unknown }>(); const name = cleanText(body.name,140); if (!name) return bad(c, "Informe o nome da Empresa");
+  const body = await readJsonObject<{ name?: unknown; planName?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const name = cleanText(body.name,140); if (!name) return bad(c, "Informe o nome da Empresa");
   const companyId = crypto.randomUUID();
   await c.env.DB.prepare("INSERT INTO companies (id,name,customer_id,plan_name,status) VALUES (?1,?2,?3,?4,?5)").bind(companyId,name,customerId,cleanText(body.planName,100)||customer.plan_name,customer.status).run();
   await writeMasterAudit(c, master.id, "company.create", { customerId, companyId });
@@ -292,7 +312,7 @@ app.patch("/master/companies/:id", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
   const companyId = c.req.param("id"); const company = await c.env.DB.prepare("SELECT id,customer_id FROM companies WHERE id=?1").bind(companyId).first<{ id: string; customer_id: string | null }>();
   if (!company) return c.json({ error: "Empresa não encontrada" }, 404);
-  const body = await c.req.json<{ name?: unknown; status?: unknown; planName?: unknown }>();
+  const body = await readJsonObject<{ name?: unknown; status?: unknown; planName?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (body.status !== undefined && !["active","suspended"].includes(String(body.status))) return bad(c, "Status da Empresa inválido");
   if (body.name !== undefined && !cleanText(body.name,140)) return bad(c,"Informe o nome da Empresa");
   await c.env.DB.prepare("UPDATE companies SET name=COALESCE(?1,name),status=COALESCE(?2,status),plan_name=COALESCE(?3,plan_name) WHERE id=?4")
@@ -307,7 +327,7 @@ app.post("/master/companies/:id/admin", async (c) => {
   const db=await companyDatabase(c,companyId);
   const existing = await db.prepare("SELECT COUNT(*) AS count FROM users WHERE company_id=?1 AND role='admin'").bind(companyId).first<{ count: number }>();
   if (Number(existing?.count ?? 0)) return c.json({ error: "Esta Empresa já tem um Admin" }, 409);
-  const body = await c.req.json<{ username?: unknown; email?: unknown }>(); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
+  const body = await readJsonObject<{ username?: unknown; email?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
   if (!validPersonName(username) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return bad(c, "Informe nome e e-mail válidos");
   const id = crypto.randomUUID(); const temporaryPassword = generateTemporaryPassword();
   if(await c.env.DB.prepare("SELECT id FROM auth_users WHERE username_key=?1").bind(personNameKey(username)).first())return bad(c,"Login indisponível",409);
@@ -323,11 +343,13 @@ app.post("/master/companies/:id/provision", async (c) => {
   if(!company)return c.json({error:"Empresa não encontrada"},404);
   const binding=companyBindingName(companyId);const db=c.env[binding] as D1Database|undefined;
   if(!db||typeof db.prepare!=="function")return c.json({error:"Binding da Empresa não está incluído nesta versão do Worker"},409);
+  let missing:string[];
+  try{missing=await missingOperationalSchema(db);}catch{return c.json({error:"Banco da Empresa não pôde ser lido para conferir o esquema"},409);}
+  if(missing.length)return c.json({error:describeMissingSchema(missing),missing},409);
   try{
     const local=await db.prepare("SELECT id,name FROM companies WHERE id=?1").bind(companyId).first<{id:string;name:string}>();
-    await db.prepare("SELECT id,company_id,username,username_key,role,active,password_hash FROM users LIMIT 0").all();
     if(!local||local.name!==company.name)return c.json({error:"O banco não contém o cadastro esperado desta Empresa"},409);
-  }catch{return c.json({error:"Banco não encontrado ou migrações operacionais incompletas"},409);}
+  }catch{return c.json({error:"Banco não encontrado ou sem o cadastro da Empresa"},409);}
   await c.env.DB.prepare("UPDATE companies SET d1_binding_name=?1,d1_provisioned=1 WHERE id=?2").bind(binding,companyId).run();
   await writeMasterAudit(c,master.id,"company.database.provision",{customerId:company.customer_id??undefined,companyId,detail:"Binding validado e banco operacional ativado"});
   return c.json({ok:true,binding});
@@ -340,7 +362,7 @@ app.get("/master/audit", async (c) => {
 });
 app.post("/master/support/start", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
-  const body = await c.req.json<{ companyId?: unknown; reason?: unknown }>(); const companyId = cleanText(body.companyId,80); const reason = cleanText(body.reason,500);
+  const body = await readJsonObject<{ companyId?: unknown; reason?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const companyId = cleanText(body.companyId,80); const reason = cleanText(body.reason,500);
   if (!companyId || reason.length < 10) return bad(c, "Selecione uma Empresa e descreva o motivo do suporte (mínimo de 10 caracteres)");
   const company = await c.env.DB.prepare("SELECT id,name,customer_id FROM companies WHERE id=?1").bind(companyId).first<{ id: string; name: string; customer_id: string | null }>();
   if (!company) return c.json({ error: "Empresa não encontrada" }, 404);
@@ -374,8 +396,8 @@ app.get("/health", async (c) => { let database = "unavailable"; try { await c.en
 app.get("/setup-status", async (c) => c.json({ initialized: true }));
 
 app.post("/login", async (c) => {
-  const body = await c.req.json<{ username?: unknown; password?: unknown }>(); const username = normalizePersonName(body.username); const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.username_key=?1 AND c.status='active' AND cu.status='active'").bind(personNameKey(username)).first<UserRow>();
-  const expired = Boolean(user?.must_change_password && user.temporary_password_expires_at && user.temporary_password_expires_at <= new Date().toISOString().slice(0, 19).replace("T", " "));
+  const body = await readJsonObject<{ username?: unknown; password?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.username_key=?1 AND c.status='active' AND cu.status='active'").bind(personNameKey(username)).first<UserRow>();
+  const expired = Boolean(user && temporaryPasswordExpired(user, new Date()));
   if (!validPersonName(username) || typeof body.password !== "string" || !user?.password_hash || !user.active || expired || !(await verifyPassword(body.password, user?.password_hash ?? ""))) return c.json({ error: "Usuário ou senha inválidos" }, 401);
   let db:D1Database;
   try { db=await companyDatabase(c,user.company_id); } catch { return c.json({error:"Empresa sem banco operacional provisionado"},503); }
@@ -384,8 +406,8 @@ app.post("/login", async (c) => {
   await syncAuthUser(c,db,user.id);
   const token = crypto.randomUUID() + crypto.randomUUID(); await c.env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?1,?2,?3,datetime('now','+8 hours'))").bind(crypto.randomUUID(), user.id, await hashToken(token)).run(); setSessionCookie(c, token); return c.json({ user: publicUser(user) });
 });
-app.post("/change-password", async (c) => { const user = await requireUser(c); if (!user) return c.json({ error: "Não autenticado" }, 401); const body = await c.req.json<{ password?: unknown; confirmation?: unknown }>(); if (!validNewPassword(body.password, user.username) || body.password !== body.confirmation || await verifyPassword(body.password as string, user.password_hash ?? "")) return bad(c, "A nova senha deve ter 8-128 caracteres, ser diferente da provisória e coincidir nos dois campos"); await operationDatabase(c).prepare("UPDATE users SET password_hash=?1,must_change_password=0,temporary_password_expires_at=NULL,first_access_at=datetime('now') WHERE id=?2").bind(await hashPassword(body.password as string), user.id).run(); await syncAuthUser(c,operationDatabase(c),user.id); return c.json({ user: { ...publicUser(user), mustChangePassword: false } }); });
-app.get("/me", async (c) => { const user = await requireUser(c); return user ? c.json({ user: publicUser(user) }) : c.json({ error: "Não autenticado" }, 401); });
+app.post("/change-password", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); if (!user) return c.json({ error: "Não autenticado" }, 401); const body = await readJsonObject<{ password?: unknown; confirmation?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); if (!validNewPassword(body.password, user.username) || body.password !== body.confirmation || await verifyPassword(body.password as string, user.password_hash ?? "")) return bad(c, "A nova senha deve ter 8-128 caracteres, ser diferente da provisória e coincidir nos dois campos"); await operationDatabase(c).prepare("UPDATE users SET password_hash=?1,must_change_password=0,temporary_password_expires_at=NULL,first_access_at=datetime('now') WHERE id=?2").bind(await hashPassword(body.password as string), user.id).run(); await syncAuthUser(c,operationDatabase(c),user.id); return c.json({ user: { ...publicUser(user), mustChangePassword: false } }); });
+app.get("/me", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); return user ? c.json({ user: publicUser(user) }) : c.json({ error: "Não autenticado" }, 401); });
 app.post("/logout", async (c) => { const token = getCookie(c, sessionCookieName(c)); if (token) await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash=?1").bind(await hashToken(token)).run(); clearPrivateCookie(c, sessionCookieName(c)); return c.json({ ok: true }); });
 
 app.get("/checklist/config", async (c) => {
@@ -401,7 +423,7 @@ app.get("/checklist/config", async (c) => {
 app.put("/checklist/draft", async (c) => {
   const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
-  const body = await c.req.json<{ items?: unknown }>();
+  const body = await readJsonObject<{ items?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (!Array.isArray(body.items) || body.items.length > 50) return bad(c,"Informe até 50 itens de foto");
   const items: Array<{ label:string; required:boolean; maxPhotos:number; active:boolean }> = [];
   for (const raw of body.items) {
@@ -483,7 +505,7 @@ app.put("/form-fields/:kind", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const kind = c.req.param("kind") as FormKind;
   if (!formSections.some((section) => section.kind === kind)) return bad(c,"Formulário inválido");
-  const body = await c.req.json<{fields?:unknown}>();
+  const body = await readJsonObject<{fields?:unknown}>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (!Array.isArray(body.fields) || body.fields.length < coreFields[kind].length || body.fields.length > 40) return bad(c,"Informe os campos essenciais e até 40 campos no total");
   const fields:FormField[] = [];
   const seen = new Set<string>();
@@ -674,7 +696,7 @@ app.post("/users", async (c) => {
   const role = body.role;
   if (!validPersonName(username) || !validRole(role)) return bad(c, "Informe nome e perfil válidos");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(c, "Informe um e-mail válido");
-  if (actor.role === "admin_terceiro" && (role === "admin" || role === "admin_terceiro" || role === "diretoria")) {
+  if (!canAssignRole(actor.role, role)) {
     return bad(c, "Esse perfil não pode criar administradores globais", 403);
   }
   const needsRegion = role === "supervisor" || roleIsPromoter(role);
@@ -736,7 +758,7 @@ app.patch("/users/:id", async (c) => {
   if (body.role !== undefined && !validRole(body.role)) return bad(c, "Perfil inválido");
 
   const role = body.role === undefined ? target.role : body.role;
-  if (actor.role === "admin_terceiro" && (role === "admin" || role === "admin_terceiro" || role === "diretoria")) {
+  if (!canAssignRole(actor.role, role)) {
     return bad(c, "Esse perfil não pode atribuir esse perfil global", 403);
   }
   const canBelongToRegion = role === "supervisor" || roleIsPromoter(role);
@@ -910,7 +932,7 @@ app.post("/products", async (c) => {
     return c.json({ id }, 201);
   } catch { return bad(c, "SKU já cadastrado", 409); }
 });
-app.patch("/products/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await c.req.json<Record<string, unknown>>(); await operationDatabase(c).prepare("UPDATE products SET name=COALESCE(?1,name),brand=COALESCE(?2,brand),active=COALESCE(?3,active) WHERE id=?4 AND company_id=?5").bind(b.name ? cleanText(b.name) : null, b.brand === undefined ? null : cleanText(b.brand), b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
+app.patch("/products/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await readJsonObject(c.req); if (!b) return bad(c, "Corpo da requisição inválido"); await operationDatabase(c).prepare("UPDATE products SET name=COALESCE(?1,name),brand=COALESCE(?2,brand),active=COALESCE(?3,active) WHERE id=?4 AND company_id=?5").bind(b.name ? cleanText(b.name) : null, b.brand === undefined ? null : cleanText(b.brand), b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
 
 app.get("/pdvs/:id/products", async (c) => {
   const actor = await requireUser(c);
@@ -1726,6 +1748,7 @@ app.post("/users/:id/reset-password", async (c) => {
   if (!target) return c.json({ error: "Usuário não encontrado" }, 404);
   if (target.id === actor.id) return bad(c, "Outro Admin deve redefinir sua senha");
   if (target.role === "diretoria") return bad(c, "A senha da Diretoria só pode ser redefinida pelo dono do produto");
+  if (!canResetPasswordFor(actor.role, target.role)) return bad(c, "Esse perfil não pode redefinir a senha de administradores", 403);
   if (!target.active) return bad(c, "Ative o usuário antes de redefinir a senha", 409);
 
   const temporaryPassword = generateTemporaryPassword();
@@ -1822,5 +1845,5 @@ app.patch("/degustation/requests/:id/decision", async (c) => {
 });
 
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));
-app.onError((error, c) => { console.error(JSON.stringify({ error: error.name, message: error.message, path: c.req.path })); return c.json({ error: "Erro interno" }, 500); });
+app.onError((error, c) => { if (error instanceof HTTPException) return error.getResponse(); console.error(JSON.stringify({ error: error.name, message: error.message, path: c.req.path })); return c.json({ error: "Erro interno" }, 500); });
 export default app;
