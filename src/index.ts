@@ -5,6 +5,7 @@ import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateCheck
 import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormField, type FormKind } from "./form-fields-model";
 import { validateExtraAnswers } from "./form-fields-domain";
 import { companyLocalDate, loadPerformance } from "./performance-service";
+import { listReviewFlags, resolveReviewFlag, supervisorRegion } from "./review-queue";
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, generateReceiptCode, isPdfBytes, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
 import { decideDegustation, degustationUsage, findDegustationByReceipt, insertDegustationRequest, listDegustationRequests, readDegustationPdf } from "./degustation-storage";
 import { verifyTurnstile } from "./turnstile";
@@ -1312,54 +1313,20 @@ app.get("/review", async (c) => {
   if(!roleIsAdmin(actor.role)&&actor.role!=="supervisor")return c.json({error:"Sem permissão"},403);
   const page=Number(c.req.query("page")??"1");
   if(!Number.isInteger(page)||page<1||page>1000)return bad(c,"Página inválida");
-  const showResolved=c.req.query("state")==="resolved";
-  let regionId:string|undefined;
-  if(actor.role==="supervisor"){
-    const row=await operationDatabase(c).prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1")
-      .bind(actor.id,actor.company_id).first<{region_id:string|null}>();
-    if(!row?.region_id)return c.json({error:"Supervisor sem Região ativa"},403);
-    regionId=row.region_id;
-  }
-  const params=regionId?[actor.company_id,showResolved?0:1,regionId,(page-1)*20]:[actor.company_id,showResolved?0:1,(page-1)*20];
-  const regionFilter=regionId?"AND COALESCE(j.region_id,u.region_id)=?3":"";
-  const audienceFilter=actor.role==="supervisor"?"AND f.audience IN ('SUPERVISOR','BOTH')":"AND f.audience IN ('ADMIN','BOTH')";
-  const offsetParam=regionId?"?4":"?3";
-  const rows=await operationDatabase(c).prepare(`SELECT f.id,f.reason,f.audience,f.created_at,f.active,f.resolved_at,f.resolution_note,
-    v.id AS visit_id,v.status AS visit_status,v.incomplete_reason,v.sequence_justification,
-    u.username AS promoter_name,p.name AS pdv_name,p.clifor,reviewer.username AS reviewer_name
-    FROM visit_review_flags f JOIN visits v ON v.id=f.visit_id AND v.company_id=f.company_id
-    JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
-    JOIN pdvs p ON p.id=v.pdv_id AND p.company_id=v.company_id
-    LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
-    LEFT JOIN users reviewer ON reviewer.id=f.resolved_by AND reviewer.company_id=f.company_id
-    WHERE f.company_id=?1 AND f.active=?2 ${audienceFilter} ${regionFilter}
-    ORDER BY f.created_at DESC,f.id DESC LIMIT 21 OFFSET ${offsetParam}`)
-    .bind(...params).all();
-  return c.json({items:rows.results.slice(0,20),page,hasMore:rows.results.length>20});
+  const supervisor=actor.role==="supervisor";
+  const regionId=supervisor?await supervisorRegion(operationDatabase(c),actor.id,actor.company_id):null;
+  if(supervisor&&!regionId)return c.json({error:"Supervisor sem Região ativa"},403);
+  return c.json(await listReviewFlags(operationDatabase(c),{companyId:actor.company_id,viewer:supervisor?"SUPERVISOR":"ADMIN",state:c.req.query("state")==="resolved"?"resolved":"pending",page,regionId:regionId??undefined}));
 });
 app.patch("/review/:id/resolve", async (c) => {
   const actor=await requireUser(c);
   if(!actor)return c.json({error:"Não autenticado"},401);
   if(!roleIsAdmin(actor.role)&&actor.role!=="supervisor")return c.json({error:"Sem permissão"},403);
-  let body:{note?:unknown};try{body=await c.req.json();}catch{return bad(c,"Corpo da requisição inválido");}
+  const body=await readJsonObject<{note?:unknown}>(c.req);if(!body)return bad(c,"Corpo da requisição inválido");
   const note=typeof body.note==="string"?body.note.trim():"";
   if(note.length<5||note.length>500)return bad(c,"Informe uma decisão de 5 a 500 caracteres");
-  const flag=await operationDatabase(c).prepare(`SELECT f.id,f.audience,COALESCE(j.region_id,u.region_id) AS region_id
-    FROM visit_review_flags f JOIN visits v ON v.id=f.visit_id AND v.company_id=f.company_id
-    JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
-    LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
-    WHERE f.id=?1 AND f.company_id=?2 AND f.active=1`)
-    .bind(c.req.param("id"),actor.company_id).first<{id:string;audience:string;region_id:string|null}>();
-  if(!flag)return c.json({error:"Pendência não encontrada ou já resolvida"},404);
-  if(actor.role==="supervisor"){
-    const row=await operationDatabase(c).prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1")
-      .bind(actor.id,actor.company_id).first<{region_id:string|null}>();
-    if(!row?.region_id||row.region_id!==flag.region_id||!(["SUPERVISOR","BOTH"].includes(flag.audience)))return c.json({error:"Sem permissão"},403);
-  }else if(!(["ADMIN","BOTH"].includes(flag.audience)))return c.json({error:"Sem permissão"},403);
-  const result=await operationDatabase(c).prepare("UPDATE visit_review_flags SET active=0,resolved_at=datetime('now'),resolved_by=?1,resolution_note=?2 WHERE id=?3 AND company_id=?4 AND active=1")
-    .bind(actor.id,note,flag.id,actor.company_id).run();
-  if(Number(result.meta.changes??0)!==1)return c.json({error:"A pendência mudou durante a revisão"},409);
-  return c.json({ok:true});
+  const outcome=await resolveReviewFlag(operationDatabase(c),{flagId:c.req.param("id"),note,actor:{id:actor.id,role:actor.role,companyId:actor.company_id,supportSessionId:actor.support_session_id}});
+  return outcome.ok?c.json({ok:true}):bad(c,outcome.error,outcome.status);
 });
 app.post("/visits", async (c) => {
   const actor = await requireUser(c);
@@ -1687,7 +1654,7 @@ app.patch("/visits/:id/incomplete", async (c) => {
       visit.id, actor.company_id, actor.id)];
   if (needsAdminReview) {
     statements.push(operationDatabase(c).prepare(`INSERT OR IGNORE INTO visit_review_flags
-        (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,'incomplete_without_facade','BOTH'
+        (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,'incomplete_without_facade','ADMIN'
         WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND status='INCOMPLETE')`)
       .bind(crypto.randomUUID(), actor.company_id, visit.id));
   }

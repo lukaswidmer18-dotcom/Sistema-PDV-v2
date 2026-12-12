@@ -9,11 +9,11 @@ describe("esquema operacional exigido", () => {
     expect(await missingOperationalSchema(d1)).toEqual([]);
   });
 
-  it("cobre as tabelas e colunas que as migrations 0016 a 0021 criaram", () => {
+  it("cobre as tabelas e colunas que as migrations 0016 a 0021 e 0024 criaram", () => {
     expect(OPERATIONAL_SCHEMA.checklist_items).toContain("active");
     expect(OPERATIONAL_SCHEMA.form_field_configs).toBeDefined();
     expect(OPERATIONAL_SCHEMA.visit_form_extra_answers).toBeDefined();
-    expect(OPERATIONAL_SCHEMA.visit_review_flags).toEqual(expect.arrayContaining(["resolved_by", "resolution_note"]));
+    expect(OPERATIONAL_SCHEMA.visit_review_flags).toEqual(expect.arrayContaining(["resolved_by", "resolution_note", "resolved_support_session_id"]));
     expect(OPERATIONAL_SCHEMA.degustation_requests).toBeDefined();
     expect(OPERATIONAL_SCHEMA.degustation_pdf_chunks).toBeDefined();
   });
