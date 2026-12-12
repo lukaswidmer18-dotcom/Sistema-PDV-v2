@@ -18,7 +18,8 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   location_access_log: ["id", "company_id", "viewer_id", "subject_id", "accessed_at"],
   visits: ["id", "company_id", "promoter_id", "pdv_id", "route_stop_id", "journey_id", "status", "started_at", "completed_at", "local_date", "time_zone", "checklist_version_id", "boxes_generated", "no_products_found", "sequence_justification", "incomplete_reason", "annulled_at", "start_latitude", "start_longitude", "start_accuracy", "end_latitude", "end_longitude", "end_accuracy"],
   visit_events: ["id", "company_id", "visit_id", "sequence_number", "event_type", "happened_at", "format_version", "payload_json"],
-  visit_photos: ["id", "company_id", "visit_id", "photo_type", "checklist_item_id", "upload_state"],
+  visit_photos: ["id", "company_id", "visit_id", "photo_type", "checklist_item_id", "upload_state", "sha256", "byte_size", "client_id", "captured_at_client", "removed_at"],
+  visit_photo_blobs: ["photo_id", "company_id", "byte_size", "data_base64"],
   visit_checklist_answers: ["id", "company_id", "visit_id", "checklist_version_id", "checklist_item_id", "answer_json"],
   visit_validities: ["id", "company_id", "visit_id", "event_id", "product_id", "pdv_id", "expiration_date", "quantity", "created_at"],
   visit_stockouts: ["id", "company_id", "visit_id", "event_id", "product_id", "pdv_id", "observation", "created_at"],
@@ -28,7 +29,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   checklist_versions: ["id", "company_id", "version_number", "state", "is_current", "created_by", "published_at"],
   checklist_items: ["id", "company_id", "checklist_version_id", "position", "label", "answer_type", "required", "min_photos", "max_photos", "choices_json", "photo_required", "active"],
   visit_review_flags: ["id", "company_id", "visit_id", "reason", "audience", "active", "created_at", "resolved_at", "resolved_by", "resolution_note", "resolved_support_session_id"],
-  degustation_requests: ["id", "company_id", "receipt_hash", "status", "decision_note", "decided_by", "decided_support_session_id", "decided_at", "pdf_filename", "pdf_size", "pdf_chunks", "pdf_sha256", "created_at"],
+  degustation_requests: ["id", "company_id", "receipt_hash", "status", "decision_note", "decided_by", "decided_support_session_id", "decided_at", "pdf_filename", "pdf_size", "pdf_chunks", "pdf_sha256", "created_at", "submission_id", "pdf_purged_at"],
   degustation_pdf_chunks: ["request_id", "chunk_index", "data_base64"],
 };
 

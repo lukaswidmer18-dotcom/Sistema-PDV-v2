@@ -31,6 +31,12 @@ export type FieldVisit = {
   end_accuracy?: number | null;
 };
 
+/** Item do checklist publicado hoje (só os ativos). A Visita em andamento usa a versão fixada nela; ver `GET /api/visits/:id/photos`. */
+export type FieldChecklistItem = {
+  id: string; position: number; label: string; answer_type: "photo" | "text" | "yes_no" | "multiple_choice";
+  required: number; min_photos: number | null; max_photos: number | null; choices_json: string | null; photo_required: number;
+};
+
 export type FieldPackage = {
   generatedAt: string;
   validUntil: string;
@@ -45,7 +51,7 @@ export type FieldPackage = {
     observation:string|null;observed_price:number|null;competitor_name:string|null;competitor_price:number|null;created_at:string;
     extras:Array<{key:string;label:string;value:string|number|boolean}>;
   }>;
-  checklist: { id: string; version: number; items: unknown[] } | null;
+  checklist: { id: string; version: number; items: FieldChecklistItem[] } | null;
   visits: FieldVisit[];
 };
 
