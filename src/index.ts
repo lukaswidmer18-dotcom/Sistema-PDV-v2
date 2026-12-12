@@ -388,7 +388,7 @@ app.get("/checklist/config", async (c) => {
   const draft = versions.results.find((row) => row.state === "DRAFT") ?? null;
   const current = versions.results.find((row) => row.state === "PUBLISHED") ?? null;
   const selected = draft ?? current;
-  const items = selected ? await operationDatabase(c).prepare("SELECT id,position,label,required,max_photos FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type='photo' ORDER BY position").bind(actor.company_id,selected.id).all() : { results: [] };
+  const items = selected ? await operationDatabase(c).prepare("SELECT id,position,label,required,max_photos,active FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type='photo' ORDER BY position").bind(actor.company_id,selected.id).all() : { results: [] };
   return c.json({ draft, current, items: items.results });
 });
 app.put("/checklist/draft", async (c) => {
@@ -396,14 +396,14 @@ app.put("/checklist/draft", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const body = await c.req.json<{ items?: unknown }>();
   if (!Array.isArray(body.items) || body.items.length > 50) return bad(c,"Informe até 50 itens de foto");
-  const items: Array<{ label:string; required:boolean; maxPhotos:number }> = [];
+  const items: Array<{ label:string; required:boolean; maxPhotos:number; active:boolean }> = [];
   for (const raw of body.items) {
     if (!raw || typeof raw !== "object") return bad(c,"Item inválido");
     const item = raw as Record<string,unknown>;
     const label = typeof item.label === "string" ? item.label.trim() : "";
     const maxPhotos = item.maxPhotos;
-    if (!label || label.length > 240 || typeof item.required !== "boolean" || !Number.isInteger(maxPhotos) || Number(maxPhotos) < 1 || Number(maxPhotos) > 30) return bad(c,"Informe rótulo, obrigatoriedade e máximo de 1 a 30 fotos");
-    items.push({ label, required:item.required, maxPhotos:Number(maxPhotos) });
+    if (!label || label.length > 240 || typeof item.required !== "boolean" || typeof item.active !== "boolean" || !Number.isInteger(maxPhotos) || Number(maxPhotos) < 1 || Number(maxPhotos) > 30) return bad(c,"Informe rótulo, estado, obrigatoriedade e máximo de 1 a 30 fotos");
+    items.push({ label, required:item.required, maxPhotos:Number(maxPhotos), active:item.active });
   }
   const db = operationDatabase(c);
   const existing = await db.prepare("SELECT id FROM checklist_versions WHERE company_id=?1 AND state='DRAFT' ORDER BY version_number DESC LIMIT 1").bind(actor.company_id).first<{id:string}>();
@@ -417,7 +417,7 @@ app.put("/checklist/draft", async (c) => {
     const latest = await db.prepare("SELECT COALESCE(MAX(version_number),0) AS value FROM checklist_versions WHERE company_id=?1").bind(actor.company_id).first<{value:number}>();
     statements.push(db.prepare("INSERT INTO checklist_versions (id,company_id,version_number,state,created_by) VALUES (?1,?2,?3,'DRAFT',?4)").bind(id,actor.company_id,Number(latest?.value??0)+1,actor.id));
   } else statements.push(db.prepare("DELETE FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2").bind(actor.company_id,id));
-  items.forEach((item,index) => statements.push(db.prepare("INSERT INTO checklist_items (id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos,photo_required) VALUES (?1,?2,?3,?4,?5,'photo',?6,?7,?8,0)").bind(crypto.randomUUID(),actor.company_id,id,index+1,item.label,item.required?1:0,item.required?1:0,item.maxPhotos)));
+  items.forEach((item,index) => statements.push(db.prepare("INSERT INTO checklist_items (id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos,photo_required,active) VALUES (?1,?2,?3,?4,?5,'photo',?6,?7,?8,0,?9)").bind(crypto.randomUUID(),actor.company_id,id,index+1,item.label,item.required?1:0,item.required?1:0,item.maxPhotos,item.active?1:0)));
   await db.batch(statements);
   return c.json({ draftId:id, itemCount:items.length });
 });
@@ -483,7 +483,7 @@ app.get("/field/package", async (c) => {
   ]);
   const checklistItems = checklistVersion
     ? await operationDatabase(c).prepare(`SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required
-        FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 ORDER BY position`)
+        FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND active=1 ORDER BY position`)
       .bind(actor.company_id, checklistVersion.id).all()
     : { results: [] };
   const recentVisits = visits.results.filter((visit) => {
@@ -1273,7 +1273,7 @@ app.patch("/visits/:id/finish", async (c) => {
           (SELECT COUNT(*) FROM visit_photos p WHERE p.company_id=i.company_id AND p.visit_id=?3 AND p.checklist_item_id=i.id AND p.upload_state IN ('WAITING','RECEIVED')) AS photo_count
         FROM checklist_items i
         LEFT JOIN visit_checklist_answers a ON a.company_id=i.company_id AND a.visit_id=?3 AND a.checklist_item_id=i.id
-        WHERE i.company_id=?1 AND i.checklist_version_id=?2 ORDER BY i.position`)
+        WHERE i.company_id=?1 AND i.checklist_version_id=?2 AND i.active=1 ORDER BY i.position`)
         .bind(actor.company_id, visit.checklist_version_id, visit.id).all<{
           id: string;
           label: string;
