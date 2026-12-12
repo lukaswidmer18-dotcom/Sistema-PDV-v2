@@ -23,6 +23,10 @@ export type FieldVisit = {
   boxes_generated: number | null;
   sequence_justification: string | null;
   incomplete_reason?: string | null;
+  /** Dia da Visita no fuso da Região, gravado pelo servidor; pode faltar em Visitas antigas. */
+  local_date?: string | null;
+  /** Hoje o pacote não envia este campo; se vier preenchido, a Visita anulada não conta como concluída. */
+  annulled_at?: string | null;
   start_latitude?: number | null;
   start_longitude?: number | null;
   start_accuracy?: number | null;
@@ -103,6 +107,21 @@ export async function readFieldPackage(promoterId: string, now = Date.now()): Pr
     if (!cached || cached.promoterId !== promoterId || cached.value.promoter.id !== promoterId) return null;
     if (!Number.isFinite(Date.parse(cached.value.validUntil)) || Date.parse(cached.value.validUntil) <= now) return null;
     return cached.value;
+  } finally {
+    database.close();
+  }
+}
+
+export async function clearFieldPackage(promoterId: string): Promise<void> {
+  const database = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE, "readwrite");
+      transaction.objectStore(STORE).delete(promoterId);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error ?? new Error("Não foi possível apagar a rota salva"));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Remoção da rota cancelada"));
+    });
   } finally {
     database.close();
   }

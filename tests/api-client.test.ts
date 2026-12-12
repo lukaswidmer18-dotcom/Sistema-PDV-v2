@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, describeApiError, requestJson } from "../src/api-client";
+import { ApiError, describeApiError, isNetworkFailure, requestJson } from "../src/api-client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -45,9 +45,13 @@ describe("erros da API", () => {
     await expect(requestJson("/api/visits/1/photos", { method: "POST", body: "x" })).rejects.toMatchObject({ status: 413, message: "O arquivo é grande demais para enviar" });
   });
 
-  it("não derruba a rede: falha de conexão continua sendo TypeError para quem testa offline", async () => {
+  it("falha de conexão vira ApiError de rede (isNetworkFailure) e guarda o TypeError original como causa", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
-    await expect(requestJson("/api/qualquer")).rejects.toBeInstanceOf(TypeError);
+    const error = await requestJson("/api/qualquer").catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ kind: "network" });
+    expect((error as ApiError).cause).toBeInstanceOf(TypeError);
+    expect(isNetworkFailure(error)).toBe(true);
   });
 
   it("não força Content-Type JSON em FormData e mantém JSON nos demais", async () => {

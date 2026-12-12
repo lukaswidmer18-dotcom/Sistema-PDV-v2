@@ -4,7 +4,7 @@
  * A tela só desenha; as regras de envio estão em `photo-upload.ts` e a conta do que falta em `visit-photos-model.ts`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { describeApiError, requestJson } from "./api-client";
+import { describeApiError, isNetworkFailure, requestJson } from "./api-client";
 import { PhotoCaptureError, prepareCapturedPhoto } from "./photo-capture";
 import { createOutboxStore, newOutboxEntry, type OutboxEntry } from "./photo-outbox";
 import { flushOutbox, OFFLINE_MESSAGE, SESSION_MESSAGE } from "./photo-upload";
@@ -183,7 +183,7 @@ export function useVisitPhotos(visitId: string, online: boolean): VisitPhotosApi
       await reload();
       return true;
     } catch (cause) {
-      setError(photoId, cause instanceof TypeError ? NO_CONNECTION_REMOVE : describeApiError(cause, "Não foi possível remover a foto."));
+      setError(photoId, isNetworkFailure(cause) ? NO_CONNECTION_REMOVE : describeApiError(cause, "Não foi possível remover a foto."));
       return false;
     } finally {
       setBusy(photoId, false);

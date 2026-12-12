@@ -609,3 +609,70 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
 .visit-detail-list article>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.visit-detail-list article strong{color:var(--pdv-ink)}.visit-detail-list article small{margin-left:auto;color:var(--pdv-ink-soft)}.visit-detail-list article p{margin:9px 0 0;color:var(--pdv-ink-soft)}
 .visit-detail-kind{padding:5px 8px;border-radius:5px;background:var(--pdv-primary-soft);color:var(--pdv-primary);font-size:.72rem;font-weight:800}
 .visit-detail-list dl{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;padding-top:10px;border-top:1px solid #dfe4ee}.visit-detail-list dl>div{display:flex;gap:5px;font-size:.82rem}.visit-detail-list dt{font-weight:700}.visit-detail-list dd{margin:0;color:var(--pdv-ink-soft)}
+
+/* ==========================================================================
+   PROMOTOR NO CELULAR (auditoria de uso real). Seção própria: acrescenta e sobrepõe, não reformata as regras acima.
+   Contém: alvos de toque de 44 px, fonte de 16 px nos campos (o iPhone não dá zoom ao focar), área segura (viewport-fit=cover),
+   dvh nos cascos do app, faixa de estado (GPS e "N a enviar"), avisos, janela de envios e aviso de sessão vencida.
+   ========================================================================== */
+.promoter-shell, .auth-shell, .app-layout, .main-content { min-height: 100vh; min-height: 100dvh; }
+.sidebar { height: 100vh; height: 100dvh; }
+.promoter-shell { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+.promoter-main { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
+.promoter-shell .bottom-nav { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+.promoter-shell .bottom-nav button { min-height: 48px; padding: 6px 4px; }
+.promoter-shell .bottom-nav button:focus-visible { outline: 3px solid var(--pdv-focus); outline-offset: -3px; }
+.modal-close { width: var(--pdv-touch-min); height: var(--pdv-touch-min); }
+.modal-card:focus, .modal-card:focus-visible { outline: none; }
+.modal-card { max-height: 92vh; max-height: 92dvh; overflow: auto; }
+.promoter-shell .modal-card:not(.system-dialog) form { display: grid; gap: 10px; }
+.promoter-shell .modal-card .modal-field { display: block; margin: 16px 0 0; color: var(--pdv-ink); font-size: .84rem; font-weight: 700; }
+.promoter-shell .modal-card:not(.system-dialog) textarea { margin: 6px 0 4px; }
+.password-toggle { width: var(--pdv-touch-min); height: var(--pdv-touch-min); right: 0; }
+.auth-card .auth-input-wrap input { min-height: var(--pdv-touch-min); }
+.promoter-shell .check-row { display: flex; align-items: center; gap: 10px; min-height: var(--pdv-touch-min); }
+.promoter-shell .check-row input[type="checkbox"] { flex: none; width: 22px; height: 22px; accent-color: var(--pdv-primary); }
+.promoter-header .user-menu .logout-button, .mobile-header .logout-button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--pdv-touch-min); min-height: var(--pdv-touch-min); padding: 0 8px; }
+.link-button.inline { display: inline; margin: 0; padding: 0; min-height: 0; font-size: inherit; }
+
+.promoter-status-strip { display: flex; flex-wrap: wrap; gap: 8px; width: min(920px, calc(100% - 32px)); margin: 12px auto 0; }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-full); color: var(--pdv-ink); background: var(--pdv-card); font-size: .78rem; font-weight: 700; line-height: 1.2; }
+button.status-pill { min-height: var(--pdv-touch-min); cursor: pointer; }
+button.status-pill:focus-visible { outline: 3px solid var(--pdv-focus); outline-offset: 2px; }
+.status-pill.tone-ok { background: var(--pdv-success-bg); }
+.status-pill.tone-busy { background: var(--pdv-info-bg); }
+.status-pill.tone-warn { background: var(--pdv-accent-soft); }
+.status-pill.tone-error { background: var(--pdv-danger-bg); }
+.status-pill.tone-pending { color: var(--pdv-accent-ink); background: var(--pdv-accent); }
+
+.in-progress-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 0; padding: 14px 16px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: 12px; color: var(--pdv-accent-ink); background: var(--pdv-accent); box-shadow: 4px 4px 0 var(--pdv-shadow); }
+.in-progress-banner p { margin: 0; }
+.offline-banner { padding: 10px 12px; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-accent-soft); }
+.closing-pending { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0; padding: 12px 14px; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-accent-soft); }
+.closing-pending p { margin: 0; flex: 1 1 220px; }
+.route-toolbar { display: flex; justify-content: flex-end; margin-top: 18px; }
+.route-error { margin-top: 24px; }
+.route-address { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 6px; font-size: .85rem; }
+.route-address svg { flex: none; margin-top: 3px; }
+.route-card .status-chip + .primary-button, .route-card .status-chip { margin-right: 8px; }
+.pending-list { display: grid; gap: 10px; margin: 16px 0; padding: 0; list-style: none; }
+.pending-list li { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); }
+.pending-list li.rejected { background: var(--pdv-danger-bg); }
+.pending-list li > svg { flex: none; margin-top: 2px; }
+.pending-list li > div { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.pending-list li span, .pending-list li small { color: var(--pdv-ink-soft); font-size: .82rem; overflow-wrap: anywhere; }
+.session-banner { position: fixed; top: 0; right: 0; left: 0; z-index: 30; margin: 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; border-bottom: 2px solid var(--pdv-danger-text); color: var(--pdv-danger-text); background: var(--pdv-danger-bg); font-weight: 700; text-align: center; }
+
+@media (max-width: 680px) {
+  .promoter-main h1 { font-size: clamp(1.75rem, 8.5vw, 2.4rem); line-height: 1.05; overflow-wrap: anywhere; }
+  .promoter-header .user-menu { font-size: .78rem; }
+  .promoter-header .user-menu .logout-button { margin-left: 4px; font-size: .8rem; }
+  .promoter-status-strip { width: min(100% - 24px, 620px); }
+  .modal-card { max-height: 92vh; max-height: 92dvh; }
+  .in-progress-banner .primary-button, .route-error .primary-button { width: 100%; }
+}
+/* Telas de toque: 16 px nos campos para o iPhone não ampliar a página ao focar. */
+@media (pointer: coarse) {
+  .promoter-shell input:not([type="checkbox"]):not([type="radio"]), .promoter-shell select, .promoter-shell textarea,
+  .auth-card input, .auth-card select { font-size: 16px; }
+}

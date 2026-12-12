@@ -5,7 +5,7 @@
  * a foto continua na fila) ou recusada de vez (o servidor disse que esta foto nunca vai ser aceita: só descartar).
  * O `clientId` torna o reenvio seguro: o servidor devolve a foto original se a primeira resposta se perdeu.
  */
-import { ApiError, requestJson } from "./api-client";
+import { ApiError, isNetworkFailure, requestJson } from "./api-client";
 import { sortForUpload, type OutboxEntry, type OutboxStore } from "./photo-outbox";
 import type { ServerPhoto } from "./visit-photos-model";
 
@@ -23,7 +23,7 @@ export const SESSION_MESSAGE = "Sua sessão expirou. Entre de novo; a foto conti
 const SERVER_MESSAGE = "O servidor não respondeu direito. A foto continua guardada neste aparelho; tente de novo em instantes.";
 
 export function classifyUploadError(error: unknown): Exclude<UploadOutcome, { status: "sent" }> {
-  if (!(error instanceof ApiError)) return { status: "retry", reason: "offline", message: OFFLINE_MESSAGE };
+  if (isNetworkFailure(error) || !(error instanceof ApiError)) return { status: "retry", reason: "offline", message: OFFLINE_MESSAGE };
   const code = error.code ?? null;
   if (error.status === 401) return { status: "retry", reason: "session", message: SESSION_MESSAGE };
   if (error.status === 507 || code === "storage_full") return { status: "retry", reason: "storage_full", message: error.message };
