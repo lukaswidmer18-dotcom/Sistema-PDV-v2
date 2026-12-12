@@ -1,0 +1,43 @@
+.import-page{min-height:calc(100vh - 120px);padding:8px 0 32px;color:var(--pdv-ink);display:grid;gap:22px}
+.import-header h1{display:flex;align-items:center;gap:15px;margin:0 0 10px;font-size:clamp(2rem,3vw,2.8rem);line-height:1.08;letter-spacing:-.055em}
+.import-header h1 svg{width:46px;height:46px;padding:11px;flex:none;border-radius:10px;background:var(--pdv-primary);color:#fff;box-shadow:var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-shadow)}
+.import-header p:not(.eyebrow){margin:0;max-width:72ch;color:var(--pdv-ink-soft);line-height:1.5}
+.import-steps{display:flex;flex-wrap:wrap;gap:9px}
+.import-steps button{display:inline-flex;align-items:center;gap:9px;min-height:42px;padding:7px 15px;border:1px solid #cbd3e2;border-radius:8px;background:#fff;color:var(--pdv-ink);font:inherit;font-weight:800;cursor:pointer}
+.import-steps button span{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--pdv-primary-soft);font-size:.74rem}
+.import-steps button.active{border:2px solid var(--pdv-line);background:var(--pdv-primary-soft);box-shadow:3px 3px 0 var(--pdv-shadow)}
+.import-panel{display:grid;gap:14px;padding:22px;border:var(--pdv-bw) solid var(--pdv-line);border-radius:12px;background:#fff;box-shadow:5px 5px 0 var(--pdv-shadow)}
+.import-panel-head{display:flex;align-items:start;justify-content:space-between;gap:12px}
+.import-panel-head h2{display:flex;align-items:center;gap:9px;margin:0}
+.import-panel-head small{color:var(--pdv-ink-soft)}
+.import-summary{margin:0;line-height:1.5}
+.import-columns{display:grid;gap:5px;margin:0;padding-left:18px;color:var(--pdv-ink-soft);font-size:.86rem}
+.import-columns strong{color:var(--pdv-ink)}
+.import-note{display:flex;align-items:start;gap:8px;margin:0;padding:10px 12px;border-radius:8px;background:var(--pdv-accent-soft);color:var(--pdv-ink);font-size:.85rem;line-height:1.45}
+.import-note svg{flex:none;margin-top:2px}
+.import-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.import-actions .primary-button,.import-file-button{margin-top:0}
+.import-actions .ghost-button,.import-inline-button{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 14px;font-size:.85rem}
+.import-file-button{display:inline-flex;align-items:center;gap:8px;position:relative;cursor:pointer}
+.import-file-button input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.import-file-button:has(input:disabled){opacity:.6;cursor:progress}
+.import-file-button:has(input:focus-visible){outline:3px solid var(--pdv-primary);outline-offset:3px}
+.import-counts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.import-count{display:grid;gap:3px;padding:14px;border:1px solid #dde2eb;border-radius:10px;background:#f8f9fc}
+.import-count strong{font-size:1.7rem;line-height:1}
+.import-count span{color:var(--pdv-ink-soft);font-size:.78rem;font-weight:800}
+.import-count.tone-ok{background:var(--pdv-success-bg)}
+.import-count.tone-bad{border-color:var(--pdv-danger-text);background:var(--pdv-danger-bg)}
+.import-count.tone-warn{background:var(--pdv-accent-soft)}
+.import-table-wrap{overflow-x:auto;border:1px solid #dde2eb;border-radius:10px}
+.import-table-wrap table{width:100%;border-collapse:collapse;font-size:.84rem}
+.import-table-wrap th,.import-table-wrap td{padding:9px 11px;border-bottom:1px solid #eceff5;text-align:left;vertical-align:top}
+.import-table-wrap th{background:#f8f9fc;font-size:.74rem;letter-spacing:.04em;text-transform:uppercase;color:var(--pdv-ink-soft)}
+.import-table-wrap tr.is-error td:first-child{border-left:4px solid var(--pdv-danger-text)}
+.import-table-wrap tr.is-warning td:first-child{border-left:4px solid #d99a1c}
+.import-tag{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:5px;background:#eef1f7;font-size:.72rem;font-weight:800}
+.import-confirm{display:flex;align-items:start;gap:10px;padding:14px;border:2px solid var(--pdv-line);border-radius:10px;background:var(--pdv-accent-soft);font-weight:700;line-height:1.4}
+.import-confirm input{margin-top:3px;width:18px;height:18px}
+.import-credentials code{padding:2px 7px;border-radius:5px;background:#f0f2f8;font-size:.95rem;letter-spacing:.04em}
+.import-done .import-panel-head svg{color:#167657}
+@media(max-width:760px){.import-panel{padding:16px}.import-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.import-page{gap:16px}}

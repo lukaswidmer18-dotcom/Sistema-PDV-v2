@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { IMPORT_LIMITS, IMPORT_ORDER, IMPORT_SPECS, mapHeaders } from "../src/import-domain";
+import { IMPORT_LIMITS, IMPORT_ORDER, IMPORT_SPECS, mapHeaders, parseCalendarDate } from "../src/import-domain";
 import { ImportFileError, decodeCsvBytes, parseCsv } from "../src/import-csv";
 import { readImportFile } from "../src/import-file";
 import { buildErrorCsv, buildTemplate } from "../src/import-templates";
@@ -122,5 +122,23 @@ describe("cabeçalho e arquivo de erros", () => {
   });
   it("o arquivo de erros acrescenta a coluna Erro e protege fórmulas", () => {
     expect(buildErrorCsv(["Nome"], [{ cells: ["=1+1"], error: "Linha 2, Nome: inválido" }])).toBe("﻿Nome;Erro\r\n'=1+1;Linha 2, Nome: inválido\r\n");
+  });
+});
+
+describe("arquivo gerado por outro programa (openpyxl, com compressão e fórmulas)", () => {
+  it("lê a primeira aba, números, datas como número de série, texto com símbolos e fórmula só como valor guardado", async () => {
+    const { readFileSync } = await import("node:fs");
+    const bytes = new Uint8Array(readFileSync(new URL("./fixtures/openpyxl-exemplo.xlsx", import.meta.url)));
+    const grid = await readImportFile("exemplo.xlsx", bytes);
+    expect(grid.headers).toEqual(["Clifor", "Nome", "Latitude", "Preço sugerido", "Data", "Obs"]);
+    expect(grid.rows[0].slice(0, 4)).toEqual(["000123", "Mercado Á & Cia", "-23.55052", "12.9"]);
+    expect(grid.rows[0][4]).toBe("46412");
+    expect(parseCalendarDate("46412")).toBe("2027-01-25");
+    // openpyxl não calcula a fórmula e não guarda valor: vira vazio, nunca é avaliada.
+    expect(grid.rows[0][5]).toBe("");
+    expect(grid.rows[1].slice(0, 2)).toEqual(["456", 'Loja "B" <x>']);
+    expect(grid.rows[2].every((cell) => cell === "")).toBe(true);
+    expect(grid.rows[3].every((cell) => cell === "")).toBe(true);
+    expect(grid.rows[4]).toEqual(["777", "Última", "0.1", "1234.5", "25/01/2027", ""]);
   });
 });
