@@ -15,3 +15,9 @@ Tarefa humana: envolve conta do GitHub, navegador logado e aparelho do dono do p
 - [ ] Uma execução real do Cron da homologação foi conferida (resultado em "execuções agendadas"), incluindo duas execuções seguidas devolvendo `closed` igual a zero na segunda
 - [ ] Falhas encontradas viram tickets novos ou entram como comentário neste ticket; nenhuma é "corrigida" sem registro
 - [ ] O PR foi aprovado e incorporado em `main` pelo dono do produto, e o mapa e o README refletem o novo estado
+
+## Andamento
+
+- **13/12/2026:** os PRs #6 a #9 (inclui o Ranking e "Seu mês") já estão em `main`; o PR do ticket não é mais necessário. Falta o dono do produto conferir se as descrições deles dizem que a falta de checks não vale como aprovação de testes (critério 2). Os critérios 1 e 7 ficam abertos até essa conferência e até o mapa e o README refletirem o estado.
+- A homologação responde `/api/health` 200 e `/api/me/month` 401 sem login (a rota do "Seu mês" está publicada). Isso não prova que as telas funcionam.
+- Folha para registrar o resultado de cada passo: `.scratch/infra-e-entrega/homologacao-resultados.md`. Os critérios 3 a 6 dependem de navegador logado e de aparelho real, então só o dono do produto fecha.
