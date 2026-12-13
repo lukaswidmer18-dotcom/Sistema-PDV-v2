@@ -145,10 +145,12 @@
 
 <section id="t2-cam" hidden>
   <header><button class="sec" data-acao="t2.voltar">← Voltar à central</button><strong id="t2-titulo"></strong></header>
-  <video id="t2-video" playsinline muted autoplay></video>
+  <p id="t2-camera-erro" hidden role="alert" style="margin:0 10px;padding:10px;background:#5b2929;color:#fff;border-radius:8px"></p>
+  <button id="t2-camera-retry" class="sec" data-acao="t2.reabrir" hidden>Tentar novamente</button>
+  <video id="t2-video" playsinline webkit-playsinline muted autoplay></video>
   <footer>
-    <button data-acao="t2.tirar">Tirar foto</button>
-    <button data-acao="t2.rajada">Rajada</button>
+    <button id="t2-tirar" data-acao="t2.tirar" disabled>Tirar foto</button>
+    <button id="t2-rajada" data-acao="t2.rajada" disabled>Rajada</button>
     <button class="sec" data-acao="t2.encerrar">Encerrar Visita</button>
     <img id="t2-mini" hidden alt="última foto">
   </footer>

@@ -1,6 +1,12 @@
 // PROTOTIPO DESCARTAVEL. Captura com marca d'agua e foto sintetica de tamanho alvo.
 (function () {
   const P = self.P;
+  const logoPrimor = new Image();
+  const logoPronta = new Promise((resolve) => {
+    logoPrimor.onload = () => resolve(true);
+    logoPrimor.onerror = () => resolve(false);
+  });
+  logoPrimor.src = '/primor-tecla.svg';
 
   // Posicao rapida so para a Foto de fachada (decisao do ticket "Jornada, localizacao e LGPD").
   // Nao guarda coordenadas no log: so tempo e precisao. A marca usa 2 casas decimais.
@@ -15,15 +21,25 @@
       );
     });
 
-  function desenharMarca(ctx, w, h, linhas) {
+  async function desenharMarca(ctx, w, h, linhas) {
     const corpo = Math.max(14, Math.round(h / 36));
-    const alturaFaixa = corpo * (linhas.length + 1);
+    const margem = Math.round(corpo / 2);
+    const logoLado = Math.round(corpo * 2.4);
+    const faixa = Math.max(logoLado + margem * 2, (linhas.length + 1) * corpo + margem * 2);
+    const topo = h - faixa;
+    const textoX = margem * 2 + logoLado;
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(0, h - alturaFaixa, w, alturaFaixa);
-    ctx.fillStyle = '#fff';
-    ctx.font = `${corpo}px sans-serif`;
+    ctx.fillRect(0, topo, w, faixa);
     ctx.textBaseline = 'top';
-    linhas.forEach((t, i) => ctx.fillText(t, corpo / 2, h - alturaFaixa + corpo / 2 + i * corpo));
+    await logoPronta;
+    if (logoPrimor.naturalWidth) {
+      ctx.drawImage(logoPrimor, margem, topo + Math.round((faixa - logoLado) / 2), logoLado, logoLado);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 ' + corpo + 'px sans-serif';
+    ctx.fillText('Primor', textoX, topo + margem, w - textoX - margem);
+    ctx.font = corpo + 'px sans-serif';
+    linhas.forEach((linha, i) => ctx.fillText(linha, textoX, topo + margem + corpo * (i + 1), w - textoX - margem));
   }
 
   // opcoes: { lado, qualidade, marca: bool, posicao: bool }
@@ -46,7 +62,7 @@
         pos = await P.posicaoRapida();
         linhas.push(pos.erro ? 'sem posicao' : `${pos.lat.toFixed(2)}, ${pos.lon.toFixed(2)} (±${pos.precisao} m)`);
       }
-      desenharMarca(ctx, w, h, linhas);
+      await desenharMarca(ctx, w, h, linhas);
     }
     const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', opcoes.qualidade || 0.75));
     c.width = c.height = 0; // devolve a memoria do canvas (iPhone antigo)

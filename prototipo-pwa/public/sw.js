@@ -3,7 +3,7 @@ importScripts('/js/versao.js', '/js/comum.js');
 
 const CACHE = `shell-${self.VERSAO}`;
 const SHELL = [
-  '/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png',
+  '/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/primor-tecla.svg',
   '/js/versao.js', '/js/comum.js', '/js/foto.js', '/js/t1-posicao.js', '/js/t2-camera.js', '/js/t3-fila.js',
   '/js/t6-chave.js', '/js/t7-latencia.js', '/js/t8-push.js', '/js/t10-importar.js', '/js/app.js',
 ];
