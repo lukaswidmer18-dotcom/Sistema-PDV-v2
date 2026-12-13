@@ -9,6 +9,7 @@
     "preview": "cf dev --mode production",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
+    "test:contracts": "node scripts/contract-report.mjs",
     "reset:admin": "node scripts/reset-admin-password.mjs"
   },
   "dependencies": {
