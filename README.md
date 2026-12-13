@@ -2,7 +2,7 @@
 
 Nova versão do sistema de controle de promotores nos pontos de venda do Grupo Pluma (Bello, Levo, Pluma): PWA para Android e iPhone (promotores e supervisores), acessado por link e painel web (administração).
 
-**Estado (12/12/2026):** branch `feat/primor-real-test-readiness` com Degustação pública, Checklist publicável com fotos, Campos dos Formulários, Desempenho, Revisão, mapa de GPS e app do Promotor com PWA, tudo publicado só em homologação. Roteiro de teste e bloqueios para dados reais: `docs/runbooks/roteiro-teste-homologacao.md`. Antes disso: implementação inicial em andamento. O app já tem login, cadastros básicos, Rotas e Visitas simples, além de uma prévia publicada em `workers.dev`. Ainda não atende à especificação completa nem está pronto para dados reais.
+**Estado (12/12/2026):** branch `feat/primor-fase1-lacunas` (sobre `feat/primor-real-test-readiness`) com Degustação pública, Checklist publicável com fotos, Campos dos Formulários, Desempenho com Nota de Execução Perfeita, Revisão, mapa de GPS, app do Promotor com PWA, Importar planilhas, Classe e Frequência com "PDVs em atraso", Vínculo do Aparelho e rotinas agendadas (encerrar esquecidas e retenção de 12 meses), tudo publicado só em homologação (migrations até 0031). Produção não foi tocada. Roteiro de teste, decisões pendentes e bloqueios para dados reais: `docs/runbooks/roteiro-teste-homologacao.md`. As telas novas ainda não foram abertas em navegador logado nem em aparelho real, e a D1 real só recebeu as migrations e consultas de conferência. Ainda faltam, entre outros, antifraude, Pendências com Web Push, fila offline completa, Ranking e fotos no R2. A prévia não está pronta para dados reais.
 
 ## Onde está cada coisa
 

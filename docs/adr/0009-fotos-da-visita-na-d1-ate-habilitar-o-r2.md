@@ -7,3 +7,6 @@ Revisa a parte de fotos da ADR 0004 ("R2 para as fotos privadas"). O R2 não est
 - Os bytes são imutáveis (trigger) e só saem quando a foto é rejeitada ou expira. Leitura só pelo Worker (`private, no-store`): Admin, Supervisor da mesma Região e o Promotor dono.
 - A interface `PhotoStorage` em `src/photo-storage.ts` é o único ponto que conhece o armazenamento; trocar por R2 é trocar a implementação.
 - Não vale para volume de produção. Antes da liberação real: habilitar o R2, migrar as fotos e retirar `visit_photo_blobs`. Também pendentes: marca d'água com coordenadas na fachada (ticket 11) e antifraude de foto repetida entre Visitas (ticket 10).
+## Atualização (12/12/2026)
+
+A expiração aos 12 meses passou a existir como etapa do Cron da homologação: a foto `RECEIVED` vira `EXPIRED` e os bytes de `visit_photo_blobs` são apagados, o que também libera o teto de 1,5 GB da Empresa. Com o R2, isso vira regra de ciclo de vida do bucket. Ver `docs/runbooks/rotinas-agendadas.md`.

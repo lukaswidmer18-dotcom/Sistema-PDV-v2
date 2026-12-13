@@ -6,10 +6,12 @@ Credenciais não ficam no repositório. Para entrar como Admin da homologação,
 
 ## Estado aplicado na homologação
 
-- Migrations 0001–0024 e 0026 aplicadas nos três bancos (controle, Empresa homologação, Empresa Sabor da Terra). Não existe 0025.
-- Código publicado em homologação (versão `947536fb-a1f4-48a4-8616-d28b84d3c702`).
+- Migrations 0001–0024 e 0026 a 0031 aplicadas nos três bancos (controle, Empresa homologação, Empresa Sabor da Terra). Não existe 0025. Em 12/12/2026 a D1 real confirmou as tabelas novas (`import_batches`, `score_configs`, `visit_scores`, `user_devices`, `device_release_requests`, `device_events`, `scheduled_runs`) e as colunas `pdvs.pdv_class`, `pdvs.activated_at`, `sessions.device_hash` e `sessions.sync_only_until`.
+- Código publicado em homologação (versão `01dafb53-d190-4f40-b5c1-bca950ac711b`, branch `feat/primor-fase1-lacunas`), com o Cron Trigger `7 * * * *` ligado só aqui.
+- Fumaça externa depois do deploy: página inicial, manifest, `sw.js` e configuração pública da Degustação respondem 200; as rotas novas (`/api/devices`, `/api/imports`, `/api/frequency/overdue`, `/api/score/config`, `/api/visits/:id/score`, `/api/master/scheduled/runs`) respondem 401 sem login. **Nenhuma tela nova foi aberta com usuário logado nem em aparelho real; o cron ainda não foi conferido.**
 - `pragma_table_info` e `json_each` confirmados na D1 real (usados pela verificação de provisionamento e pelo Desempenho).
 - Turnstile: chave de site configurada; o secret é um Worker secret (ver `degustacao-turnstile.md`).
+- **Vínculo do Aparelho:** o Promotor passou a precisar de `deviceId` no login. Promotores de teste entram de novo no celular que vão usar; sessões abertas antes da 0031 não têm vínculo e valem no máximo 8 h.
 
 ## 1. Degustação (prioridade)
 
@@ -43,12 +45,75 @@ Admin → Campos dos Formulários: campos obrigatórios do núcleo são protegid
 
 Lista em `docs/runbooks/promotor-offline.md` (instalar na tela inicial, modo avião, Voltar do Android, GPS negado, sessão expirada, 360 px).
 
+## 6. Importar planilhas (Admin → Configuração)
+
+Guia completo: `docs/runbooks/carga-inicial-por-planilha.md`. Use só dados inventados.
+
+1. Abra "Importar planilhas", baixe o modelo .xlsx de **Regiões** e preencha 2 linhas. Escolha o arquivo: a conferência mostra Novos/Atualizados/Sem mudança/Com erro e **nada é gravado ainda**.
+2. Grave. Reenvie o mesmo arquivo: tudo vira "Sem mudança", sem lote novo.
+3. Repita na ordem **Produtos, PDVs, Produtos por PDV, Promotores, Rotas**. Erros de propósito: Clifor repetido no arquivo (recusa todas as linhas repetidas), Região inexistente, coluna obrigatória ausente (recusa o arquivo), célula começando com `=`.
+4. "Baixar linhas com erro" devolve as recusadas com a coluna "Erro".
+5. **Promotores:** as senhas provisórias aparecem uma única vez; copie ou baixe e apague o arquivo. Entre com um deles (precisa trocar a senha).
+6. **Rotas:** uma linha com erro derruba a Rota inteira daquele Promotor e dia; dia passado é erro; PDV que já saiu daquela Rota não volta por planilha.
+7. Abra também um CSV exportado pelo Excel em português (`;`, Windows-1252) e um .xlsx salvo pelo Excel real: só foram testados arquivos gerados por código.
+8. Pendente de medir na D1 real: 5.000 PDVs e Rota grande (limite de 900 instruções por gravação), 100 Promotores (CPU do PBKDF2).
+
+## 7. Classe, Frequência e PDVs em atraso
+
+Guia: `docs/runbooks/frequencia-de-visita.md`.
+
+1. Admin → PDVs: dê Classe A, B ou C a alguns PDVs (PDV sem Classe vale C).
+2. Indicadores → "PDVs em atraso": confira a lista, os filtros (Região, Classe, Promotor) e a tabela "Frequência de visita por Classe" (padrão 7/14/30; só o Admin salva).
+3. Conclua uma Visita num PDV e veja-o sair da lista; "vence hoje" é diferente de "em atraso". PDV nunca visitado conta desde o cadastro.
+4. Rotas → Nova rota: "PDVs sugeridos" da Região do Promotor; adicionar com um clique não grava nada sozinho.
+5. Supervisor vê só a Região dele e não edita; Diretoria recebe só contagens por Classe; Promotor não vê nada disso.
+
+## 8. Nota de Execução Perfeita
+
+Guia: `docs/runbooks/nota-de-execucao-perfeita.md`.
+
+1. Como Promotor, conclua uma Visita com Ruptura, Validade e Preço registrados. Como Admin, abra Visitas → Detalhes: aparece a nota e a decomposição por Pilar (peso padrão 50/30/20).
+2. Desempenho: "Nota média" e a coluna por Promotor, por PDV e por Região. Visita incompleta ou anulada fica "Sem nota", que é diferente de 0.
+3. **Atenção ao interpretar:** o app ainda não tem o botão "Todos disponíveis". Quem encontra tudo disponível recebe Disponibilidade 0 (a etapa só conta como feita com ao menos um Produto em ruptura). Não use a nota para julgar Promotor real até o dono do produto decidir isso.
+4. Mudar pesos só pela API (`PUT /api/score/config`, soma 100); não há tela. Visitas anteriores à 0028 aparecem como "nota pendente" até o Admin recalcular uma a uma.
+
+## 9. Vínculo do Aparelho (Admin → Cadastros → Aparelhos)
+
+Guia: `docs/runbooks/vinculo-do-aparelho.md`.
+
+1. Promotor entra pela primeira vez (com senha provisória o vínculo espera a troca da senha). Admin → Aparelhos mostra o Aparelho com um rótulo grosseiro (por exemplo "Android · Chrome").
+2. Entre com o mesmo Promotor em **outro navegador ou celular**: o login recusa (403 `device_not_authorized`) e mostra um **Código de 6 caracteres**. O Admin vê o pedido com o mesmo código: confira com a pessoa antes de **Liberar** ou **Recusar**. Senha errada não cria pedido.
+3. Depois de Liberar, o Aparelho antigo só envia pendências por 7 dias (sessão restrita: o resto responde 403 `device_sync_only`).
+4. **Desvincular:** qualquer Aparelho novo, inclusive o mesmo, passa a exigir Liberação. A opção de cortar o envio de pendências na hora é para perda ou roubo; o padrão mantém os 7 dias (decisão pendente).
+5. Limpar dados do navegador, reinstalar o PWA ou trocar de navegador gera outro Aparelho. Confirmar no iPhone e no Android instalados (ticket 17); o vínculo é um UUID em `localStorage`, não prova criptográfica.
+6. O app do Promotor não tem tela própria de "aguardando liberação": mostra a mensagem do servidor.
+
+## 10. Rotinas agendadas (só homologação)
+
+Guia: `docs/runbooks/rotinas-agendadas.md`. Cron `7 * * * *`: encerra Jornada e Visita esquecidas depois das 03:00 locais (sem inventar horário), apaga coordenadas e registro de acesso com mais de 12 meses, descarta PDF de Degustação já decidida com mais de 12 meses e expira fotos com mais de 12 meses.
+
+1. Como Master (sessão de Master, nunca pública): `POST /api/master/scheduled/run` com `{ "companyId": "<id>" }` e depois `GET /api/master/scheduled/runs`. Rodar duas vezes seguidas: `closed` volta 0.
+2. Teste com Jornada de teste aberta e vencida: fica `ended_by_system=1`, `end_reason='esquecida'`, fim igual ao último registro. A Visita esquecida vira incompleta e cai na Revisão do Admin ("encerrada pelo sistema").
+3. Retenção só tem o que apagar com dado de mais de 12 meses: em homologação exige semear linha antiga no banco de teste. Nunca em dado real.
+4. Produção **não** tem Cron Trigger. O cron em homologação nunca foi conferido em execução real do Cloudflare.
+
+## Decisões pendentes do dono do produto (levantadas ao construir)
+
+1. **Disponibilidade 0** quando tudo está disponível (falta o botão "Todos disponíveis" e guardar a conclusão da etapa).
+2. **Desvincular Aparelho** mantém 7 dias de envio por padrão; inverter para cortar na hora?
+3. **Supervisor** não é vinculado a Aparelho (usa o mesmo login do painel); separar sessões de app e painel antes.
+4. **Retenção** não percorre Empresa suspensa; o nome do Vendedor da Degustação ainda não é apagado; o PDF da Degustação conta 12 meses da data do evento (talvez da decisão).
+5. **Admin Terceiro** pode liberar Aparelho, importar planilha e mexer em pesos: intencional (ticket 05)?
+6. **Importação:** limite de 5.000 linhas (ticket dizia 10.000); Rota tudo-ou-nada por Promotor e dia; login "indisponível" revela que o nome existe em outra Empresa.
+7. **Frequência:** filtro de Promotor (última Visita dele ou Rota dele de hoje em diante); PDVs já existentes ficam Classe C (30 dias) até o Admin classificar.
+
 ## O que ainda bloqueia teste com dados reais
 
 - Tickets jurídicos 16 e 19 (enquadramento dos promotores e localização) sem aprovação registrada.
 - Fotos na D1 é piloto: habilitar R2 antes de uso real (ADR 0009). Linha de foto de 1,4 MB não foi exercitada numa D1 real; se falhar, usar fragmentos como na Degustação.
 - Provedor de tiles OSM é terceiro: aprovar ou trocar antes de exibir posições reais.
-- Limite de CPU do plano Workers Free com PDF de 5 MiB: confirmar o plano e medir em homologação.
+- Limite de CPU do plano Workers Free com PDF de 5 MiB: confirmar o plano e medir em homologação. O Cron com várias Empresas também não cabe nas 50 subrequisições do plano gratuito.
 - Sem limite por IP (sem WAF/DO) nem CSP; há limite por Empresa (pendentes, bytes, 60/hora).
-- Retenção de 12 meses: existe a exclusão manual do PDF; não há rotina agendada.
-- Telas React testadas por testes de lógica e fumaça local, não em aparelhos reais (ticket 17).
+- Retenção de 12 meses: a rotina existe só na homologação e nunca rodou em dado vencido; produção não tem Cron e o jurídico ainda não validou os prazos.
+- Antifraude (ticket 10), Pendências e Web Push (ticket 25, precisa de chaves VAPID), fila offline completa com assinatura por registro (ticket 08), Ranking e telas do Promotor para a nota, desfazer da importação e geocodificação continuam sem código.
+- Telas React testadas por testes de lógica e fumaça local, não em aparelhos reais (ticket 17). As telas novas (Importar planilhas, PDVs em atraso, Aparelhos, nota no detalhe da Visita) nem foram abertas num navegador.

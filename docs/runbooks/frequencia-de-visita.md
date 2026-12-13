@@ -50,5 +50,5 @@ Decisões de origem: ticket 13 (rodadas 1 e 2), ticket 20 (relatório) e ticket 
 
 - **Filtro de Promotor** no relatório: o ticket não define. Está implementado como "PDVs cuja última Visita completa foi dele ou que estão em Rota dele de hoje em diante".
 - **Diretoria**: recebe só contagens por Classe da Empresa. A quebra por Região (com a regra de agrupar Região com menos de 3 Promotores) ficou de fora.
-- **Supervisor** não tem filtro de Promotor (a lista de Promotores é do Admin) e vê apenas a Região dele, como no resto do painel.
+- **Supervisor** vê apenas a Região dele. Se mandar `promoterId` de Promotor de outra Região, a API responde 404 (revisão de segurança de 12/12/2026).
 - **Importação por planilha** da Classe (ticket 27) não existe ainda; a Classe se dá na tela de PDVs.
