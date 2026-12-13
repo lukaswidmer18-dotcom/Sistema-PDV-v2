@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 import companyDatabases from "./db/company-databases.json" with { type: "json" };
 
@@ -15,6 +15,11 @@ const stagingDatabase = {
 // Chave pública (site key) do widget Turnstile da homologação. Chave de site é pública por definição; o segredo nunca entra aqui.
 // O segredo TURNSTILE_SECRET é gravado direto no Worker (docs/runbooks/degustacao-turnstile.md). Produção só ganha o formulário depois de criar o próprio widget.
 const stagingTurnstileSiteKey = "0x4AAAAAAGrv2db8CEJvMDll";
+
+// Rotinas agendadas (docs/runbooks/rotinas-agendadas.md): encerramento de Jornada esquecida e retenção de 12 meses.
+// Só a homologação recebe o Cron Trigger. Produção fica sem trigger até o dono do produto decidir ligar (o handler existe nos dois ambientes).
+// "7 * * * *" = minuto 7 de cada hora, em UTC (fora do minuto 0, que costuma ficar congestionado).
+const stagingScheduledJobs = triggers.scheduled({ schedule: "7 * * * *" });
 
 export default defineConfig(({ mode }) => {
   const isStaging = mode === "staging";
@@ -36,6 +41,7 @@ export default defineConfig(({ mode }) => {
         ...(isStaging ? { TURNSTILE_SITE_KEY: bindings.text(stagingTurnstileSiteKey) } : {}),
         ...Object.fromEntries(tenantDatabases.map(({ binding, id, name }) => [binding, bindings.d1({ id, name })])),
       },
+      ...(isStaging ? { triggers: [stagingScheduledJobs] } : {}),
       observability: {
         enabled: true,
         traces: { enabled: true },

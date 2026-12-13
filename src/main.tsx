@@ -1,7 +1,7 @@
 import { StrictMode, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { AlertTriangle, BarChart3, CalendarDays, CheckCircle2, SlidersHorizontal, Database, Eye, EyeOff, FileText, LayoutDashboard, LockKeyhole, LogIn, LogOut, MapPin, Package, Plus, Route, ShieldCheck, Sparkles, Store, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { AlarmClock, AlertTriangle, BarChart3, CalendarDays, CheckCircle2, FileSpreadsheet, SlidersHorizontal, Database, Eye, EyeOff, FileText, LayoutDashboard, LockKeyhole, LogIn, LogOut, MapPin, Package, Plus, Route, ShieldCheck, Smartphone, Sparkles, Store, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import brandMark from "../design/marca/primor-tecla.svg";
 import "./styles.css";
 import { clearFieldPackage, readFieldPackage, saveFieldPackage, type FieldPackage } from "./field-package";
@@ -22,6 +22,7 @@ import { browserServiceWorkerHost, registerServiceWorker, warmPromoterChunks } f
 import type { PhotoGate } from "./visit-checklist";
 import { CoordinatesField, PdvCoordinatesCell } from "./pdv-coordinates-field";
 import { parseLatLng } from "./pdv-coordinates";
+import { getInstallId } from "./device-id";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
 const ChecklistScreen = lazy(() => import("./checklist-screen").then((module) => ({ default: module.ChecklistScreen })));
@@ -29,19 +30,23 @@ const FormFieldsScreen = lazy(() => import("./form-fields-screen").then((module)
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
 const VisitChecklist = lazy(() => import("./visit-checklist").then((module) => ({ default: module.VisitChecklist })));
 const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
+const VisitScorePanel = lazy(() => import("./visit-score-panel").then((module) => ({ default: module.VisitScorePanel })));
 const PerformanceScreen = lazy(() => import("./performance-screen").then((module) => ({ default: module.PerformanceScreen })));
+const OverdueScreen = lazy(() => import("./overdue-screen").then((module) => ({ default: module.OverdueScreen })));
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
 const DegustationScreen = lazy(() => import("./degustation-screen").then((module) => ({ default: module.DegustationScreen })));
 const DegustationPublic = lazy(() => import("./degustation-public").then((module) => ({ default: module.DegustationPublic })));
+const DeviceScreen = lazy(() => import("./device-screen").then((module) => ({ default: module.DeviceScreen })));
 const GpsScreen = lazy(() => import("./gps-screen").then((module) => ({ default: module.GpsScreen })));
+const ImportScreen = lazy(() => import("./import-screen").then((module) => ({ default: module.ImportScreen })));
 const MasterCenter = lazy(() => import("./master-center").then((module) => ({ default: module.MasterCenter })));
 
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type User = { id: string; companyId: string; companyName: string; username: string; email?: string | null; role: Role; mustChangePassword: boolean; support?: boolean };
 type Summary = { visitsToday: number; inProgress: number; activePromoters: number; coverage: number };
-type Screen = "Resumo" | "Visitas" | "GPS" | "Rotas" | "Usuários" | "PDVs" | "Produtos" | "Regiões" | "Revisão" | "Checklist" | "Campos dos Formulários" | "Desempenho" | "Conteúdo" | "Degustação" | "Auditoria";
+type Screen = "Resumo" | "Visitas" | "GPS" | "Rotas" | "Usuários" | "Aparelhos" | "PDVs" | "Produtos" | "Regiões" | "Revisão" | "Checklist" | "Campos dos Formulários" | "Desempenho" | "PDVs em atraso" | "Conteúdo" | "Degustação" | "Auditoria" | "Importar planilhas";
 type Region = { id: string; name: string; time_zone: string; active: number };
-type Pdv = { id: string; name: string; clifor: string; address: string; city: string; state: string; active: number; latitude?: number | null; longitude?: number | null; region_id?: string | null; region_name?: string | null };
+type Pdv = { id: string; name: string; clifor: string; address: string; city: string; state: string; active: number; pdv_class?: string; latitude?: number | null; longitude?: number | null; region_id?: string | null; region_name?: string | null };
 type Product = { id: string; name: string; brand: string; sku: string; suggested_price: number | null; active: number };
 type Journey = { id: string; local_date: string; time_zone: string; started_at: string; started_latitude?: number | null; started_longitude?: number | null; started_accuracy?: number | null; location_notice_accepted_at?: string | null; ended_at: string | null };
 type RouteRow = FieldPackage["routes"][number];
@@ -62,8 +67,11 @@ const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; group: stri
   { label: "Produtos", icon: Package, group: "Cadastros" },
   { label: "Regiões", icon: MapPin, group: "Cadastros" },
   { label: "Usuários", icon: Users, group: "Cadastros" },
+  { label: "Aparelhos", icon: Smartphone, group: "Cadastros" },
   { label: "Desempenho", icon: BarChart3, group: "Indicadores" },
+  { label: "PDVs em atraso", icon: AlarmClock, group: "Indicadores" },
   { label: "Conteúdo", icon: FileText, group: "Configuração" },
+  { label: "Importar planilhas", icon: FileSpreadsheet, group: "Configuração" },
   { label: "Degustação", icon: Sparkles, group: "Indicadores" },
   { label: "Auditoria", icon: ShieldCheck, group: "Segurança" },
 ];
@@ -84,7 +92,7 @@ function PasswordField({ label, value, onChange, autoComplete, required = true }
 function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User) => void; onMaster: () => void }) {
   const [setupMode, setSetupMode] = useState(false); const [initialized, setInitialized] = useState<boolean | null>(null); const [username, setUsername] = useState(""); const [password, setPassword] = useState(""); const [companyName, setCompanyName] = useState(""); const [email, setEmail] = useState(""); const [createdCredentials, setCreatedCredentials] = useState<{ username: string; password: string; expiresInDays: number } | null>(null); const [showRecovery, setShowRecovery] = useState(false); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => { requestJson<{ initialized: boolean }>("/api/setup-status").then(({ initialized: value }) => { setInitialized(value); setSetupMode(!value); }).catch(() => setError("Não foi possível conectar ao servidor.")); }, []);
-  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setError(""); setBusy(true); try { if (setupMode) { const payload = await requestJson<{ user: User; temporaryPassword: string; expiresInDays: number }>("/api/setup", { method: "POST", body: JSON.stringify({ username, email, companyName }) }); setCreatedCredentials({ username: payload.user.username, password: payload.temporaryPassword, expiresInDays: payload.expiresInDays }); setSetupMode(false); setInitialized(true); } else { const payload = await requestJson<{ user: User }>("/api/login", { method: "POST", body: JSON.stringify({ username, password }) }); onAuthenticated(payload.user); } } catch (requestError) { setError(requestError instanceof Error ? requestError.message : "Erro ao entrar"); } finally { setBusy(false); } }
+  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setError(""); setBusy(true); try { if (setupMode) { const payload = await requestJson<{ user: User; temporaryPassword: string; expiresInDays: number }>("/api/setup", { method: "POST", body: JSON.stringify({ username, email, companyName }) }); setCreatedCredentials({ username: payload.user.username, password: payload.temporaryPassword, expiresInDays: payload.expiresInDays }); setSetupMode(false); setInitialized(true); } else { const payload = await requestJson<{ user: User }>("/api/login", { method: "POST", body: JSON.stringify({ username, password, deviceId: getInstallId(browserStorage()) ?? undefined }) }); onAuthenticated(payload.user); } } catch (requestError) { setError(requestError instanceof Error ? requestError.message : "Erro ao entrar"); } finally { setBusy(false); } }
   return <main className="auth-shell"><section className="auth-card" aria-labelledby="login-title"><div className="auth-decor" /><div className="auth-mark"><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></div><p className="eyebrow">Sistema de execução no PDV</p><h1 id="login-title">{setupMode ? "Crie o primeiro acesso" : "Entre no Primor"}</h1><p className="auth-copy">{setupMode ? "O sistema vai gerar uma senha provisória para o Admin." : "Use o nome da pessoa e a senha para acessar."}</p>{initialized === false ? <div className="auth-tabs" role="tablist" aria-label="Acesso"><button className={!setupMode ? "auth-tab active" : "auth-tab"} type="button" onClick={() => { setSetupMode(false); setError(""); }}>Entrar</button><button className={setupMode ? "auth-tab active" : "auth-tab"} type="button" onClick={() => { setSetupMode(true); setError(""); }}>Criar empresa</button></div> : null}{createdCredentials ? <div className="credential-box"><strong>Acesso criado uma única vez</strong><span>Usuário: <b>{createdCredentials.username}</b></span><code>{createdCredentials.password}</code><button className="ghost-button" type="button" onClick={() => navigator.clipboard?.writeText(createdCredentials.password)}>Copiar senha</button><small>Válida por {createdCredentials.expiresInDays} dias. Entregue ao usuário e não armazene em tela.</small></div> : null}<form onSubmit={submit}>{setupMode ? <><label>Empresa<input value={companyName} onChange={(event) => setCompanyName(event.target.value)} placeholder="Nome da empresa" required /></label><label>E-mail do Admin<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" placeholder="admin@empresa.com" /></label></> : null}<label>Nome da pessoa<span className="auth-input-wrap"><UserRound size={18} aria-hidden="true" /><input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Ex.: Nome completo" autoComplete="username" required /></span></label>{!setupMode ? <PasswordField label="Senha" value={password} onChange={setPassword} autoComplete="current-password" /> : null}{error ? <p className="form-error" role="alert">{error}</p> : null}<button className="primary-button full-width auth-submit" type="submit" disabled={busy || initialized === null}>{busy ? "Aguarde..." : <><LogIn size={20} aria-hidden="true" />{setupMode ? "Gerar acesso" : "Entrar"}</>}</button></form>{!setupMode && initialized ? <><button className="link-button master-login-link" type="button" onClick={() => setShowRecovery(!showRecovery)}>Esqueci a senha</button>{showRecovery ? <p className="lede compact">Pe&#231;a a outro Administrador da sua Empresa para redefinir sua senha. Ele entregar&#225; um c&#243;digo tempor&#225;rio; entre com seu nome e esse c&#243;digo no campo de senha para criar uma nova senha.<br/>Mantenha pelo menos dois Administradores ativos na Empresa para evitar ficar sem acesso.</p> : null}</> : null}<p className="security-note"><ShieldCheck size={20} aria-hidden="true" /><span>Sessão protegida por cookie seguro. Nunca compartilhe sua senha.</span></p><button className="link-button master-login-link" type="button" onClick={onMaster}>Acesso interno · equipe Primor</button><footer className="auth-footer">© Primor · Sistema de execução no PDV</footer></section></main>;
 }
 
@@ -243,7 +251,7 @@ function PdvsScreen() {
   const { confirm, dialog } = useSystemConfirm();
   const [rows, setRows] = useState<Pdv[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
-  const [form, setForm] = useState({ name: "", clifor: "", address: "", city: "", state: "", regionId: "", coordinates: "" });
+  const [form, setForm] = useState({ name: "", clifor: "", address: "", city: "", state: "", regionId: "", pdvClass: "C", coordinates: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function load() {
@@ -279,6 +287,11 @@ function PdvsScreen() {
     }
     catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar a Região do PDV"); }
   }
+  async function updateClass(id: string, pdvClass: string) {
+    setError("");
+    try { await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify({ pdvClass }) }); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Erro ao atualizar a Classe do PDV"); }
+  }
   async function saveCoordinates(id: string, coordinates: { latitude: number; longitude: number } | null) {
     await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify(coordinates ?? { latitude: null, longitude: null }) }); await load();
   }
@@ -293,6 +306,7 @@ function PdvsScreen() {
       <label>Região<select value={form.regionId} onChange={(event) => setForm({ ...form, regionId: event.target.value })} required>
         <option value="">Selecione</option>{regions.filter((region) => region.active).map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
       </select></label>
+      <label>Classe<select value={form.pdvClass} onChange={(event) => setForm({ ...form, pdvClass: event.target.value })}><option value="A">A · mais importante</option><option value="B">B</option><option value="C">C · padrão</option></select></label>
       <label>Endereço<input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} /></label>
       <label>Cidade<input value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} /></label>
       <label>UF<input maxLength={2} value={form.state} onChange={(event) => setForm({ ...form, state: event.target.value.toUpperCase() })} /></label>
@@ -300,12 +314,13 @@ function PdvsScreen() {
       <button className="primary-button" disabled={busy || !form.regionId}><Plus size={17} />Adicionar PDV</button>
     </form>
     <ErrorNotice error={error} />
-    <div className="table-wrap pdv-table"><table><thead><tr><th>PDV</th><th>Clifor</th><th>Endereço</th><th>Coordenada</th><th>Região</th><th>Status</th><th /></tr></thead>
+    <div className="table-wrap pdv-table"><table><thead><tr><th>PDV</th><th>Clifor</th><th>Endereço</th><th>Coordenada</th><th>Região</th><th>Classe</th><th>Status</th><th /></tr></thead>
       <tbody>{rows.map((row) => <tr key={row.id}><td data-label="PDV">{row.name}</td><td data-label="Clifor">{row.clifor}</td><td data-label="Endereço">{row.address || [row.city, row.state].filter(Boolean).join(" / ") || "—"}</td>
         <td data-label="Coordenada"><PdvCoordinatesCell name={row.name} latitude={row.latitude} longitude={row.longitude} onSave={(coordinates) => saveCoordinates(row.id, coordinates)} /></td>
         <td data-label="Região"><select value={row.region_id ?? ""} aria-label={`Região de ${row.name}`} onChange={(event) => updateRegion(row.id, event.target.value)}>
           {!row.region_id ? <option value="">Selecione uma Região</option> : null}{regions.filter((region) => region.active || region.id === row.region_id).map((region) => <option key={region.id} value={region.id}>{region.name}{region.active ? "" : " (inativa)"}</option>)}
         </select></td>
+        <td data-label="Classe"><select value={row.pdv_class ?? "C"} aria-label={`Classe de ${row.name}`} onChange={(event) => updateClass(row.id, event.target.value)}><option value="A">A</option><option value="B">B</option><option value="C">C</option></select></td>
         <td data-label="Status">{row.active ? "Ativo" : "Inativo"}</td><td data-label="Ação">{row.active ? <button className="link-button" type="button" onClick={() => deactivate(row.id)}>Desativar</button> : null}</td></tr>)}</tbody>
     </table>{!rows.length ? <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." /> : null}</div>
     {dialog}
@@ -415,6 +430,7 @@ function VisitsScreen() {
         <p>{record.kind==="validity"?`Validade ${record.expiration_date?.split("-").reverse().join("/")??"—"} · ${record.quantity} unidade(s)`:record.kind==="stockout"?(record.observation||"Ruptura registrada"):`Preço observado ${formatCurrency(record.observed_price)}${record.competitor_name?` · ${record.competitor_name}: ${formatCurrency(record.competitor_price)}`:""}`}</p>
         {record.extras.length?<dl>{record.extras.map((answer)=><div key={answer.key}><dt>{answer.label}</dt><dd>{typeof answer.value==="boolean"?(answer.value?"Sim":"Não"):String(answer.value)}</dd></div>)}</dl>:null}
       </article>)}</div>:<p className="form-note">Nenhum formulário registrado nesta Visita.</p>):null}
+      <Suspense fallback={<div className="visits-table-skeleton" aria-label="Carregando nota"><span className="skeleton-line"/></div>}><VisitScorePanel visitId={selected.id}/></Suspense>
       <Suspense fallback={<div className="visits-table-skeleton" aria-label="Carregando fotos"><span className="skeleton-line"/></div>}><VisitPhotosPanel visitId={selected.id}/></Suspense>
     </section>:null}
   </section>;
@@ -456,6 +472,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
   const [pendingNotice, setPendingNotice] = useState("");
   const [boxes, setBoxes] = useState("0");
   const [noProducts, setNoProducts] = useState(false);
+  const [allAvailable, setAllAvailable] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [cacheNotice, setCacheNotice] = useState("");
   const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null);
@@ -473,7 +490,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
 
   useEffect(() => {
     const draft = active ? readFinishDraft(browserStorage(), user.id, active.id) : null;
-    setBoxes(draft?.boxes || "0"); setNoProducts(draft?.noProducts ?? false); setVisitError("");
+    setBoxes(draft?.boxes || "0"); setNoProducts(draft?.noProducts ?? false); setAllAvailable(draft?.allAvailable ?? false); setVisitError("");
   }, [active?.id]);
 
   function applyPackage(data: FieldPackage, fromNetwork = false) {
@@ -652,6 +669,10 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
     return true;
   }
 
+  // "Todos disponíveis" só vale sem Ruptura listada e sem "Não encontrei produtos" (ticket 12, item 4; ticket 09).
+  const hasStockout = formRecords.some((record) => record.kind === "stockout");
+  const allAvailableOn = allAvailable && !hasStockout && !noProducts;
+
   async function finish(event: FormEvent) {
     event.preventDefault();
     if (!active) return;
@@ -661,7 +682,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
       setVisitError(""); setNotice(""); setVisitPhase("reading");
       try {
         const position = await readPositionResult();
-        const payload = { boxesGenerated: Number(boxes), noProductsFound: noProducts, ...positionFields(position) };
+        const payload = { boxesGenerated: Number(boxes), noProductsFound: noProducts, allAvailable: allAvailableOn, ...positionFields(position) };
         if (!online) { queueClosing("finish", payload, null); return; }
         setVisitPhase("sending");
         try {
@@ -798,8 +819,10 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
           <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando etapas"><span className="skeleton-block large"/></div>}><VisitChecklist key={active.id} visitId={active.id} online={online} onReadinessChange={setPhotoGate}/></Suspense>
           {closingPending ? <div className="closing-pending" role="status"><p><strong>Encerramento guardado neste aparelho.</strong> {closingPending.rejected ? closingPending.error : "Ele será enviado quando houver conexão e sessão."}</p><button className="ghost-button" type="button" onClick={() => { setPendingNotice(""); setShowPending(true); }}>Ver envios</button></div> : null}
           <form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" inputMode="numeric" value={boxes} onChange={(event) => { setBoxes(event.target.value); saveFinishDraft(browserStorage(), user.id, active.id, { boxes: event.target.value }); }} required /></label>
-            <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => { setNoProducts(event.target.checked); saveFinishDraft(browserStorage(), user.id, active.id, { noProducts: event.target.checked }); }} /> Não encontrei produtos</label>
+            <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => { setNoProducts(event.target.checked); if (event.target.checked) setAllAvailable(false); saveFinishDraft(browserStorage(), user.id, active.id, event.target.checked ? { noProducts: true, allAvailable: false } : { noProducts: false }); }} /> Não encontrei produtos</label>
             {formRecords.length>0?<p className="form-note">Já há Produtos registrados nesta Visita; mantenha essa opção desmarcada.</p>:null}
+            <label className="check-row"><input type="checkbox" checked={allAvailableOn} disabled={noProducts || hasStockout} onChange={(event) => { setAllAvailable(event.target.checked); saveFinishDraft(browserStorage(), user.id, active.id, { allAvailable: event.target.checked }); }} /> Todos disponíveis (nenhum Produto em ruptura)</label>
+            {hasStockout ? <p className="form-note">Há Ruptura registrada nesta Visita; "Todos disponíveis" fica desligado.</p> : !allAvailableOn && !noProducts ? <p className="form-note">Sem Ruptura listada nem "Todos disponíveis", a Disponibilidade da nota fica 0.</p> : null}
             <ErrorNotice error={visitError} />
             <button className="primary-button" type="submit" disabled={visitPhase !== null || Boolean(closingPending) || !photoGate.ready}><CheckCircle2 size={17} />{finishLabel}</button>
             {!photoGate.ready ? <p className="form-note">Complete as fotos e etapas acima para finalizar a Visita.</p> : null}
@@ -840,7 +863,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
 }
 
 
-function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) { const allowed = user.role === "diretoria" ? navItems.filter((item) => ["Resumo", "Desempenho", "Auditoria"].includes(item.label)) : user.role === "supervisor" ? navItems.filter((item) => ["Resumo", "Visitas", "Revisão", "Desempenho"].includes(item.label)) : navItems.filter((item) => item.label !== "GPS" || roleIsAdmin(user.role)); const [screen, setScreen] = useState<Screen>(user.role === "supervisor" ? "Revisão" : "Resumo"); const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ "Visão geral": true, "Operação de campo": true, Cadastros: true, Indicadores: true, Configuração: false, Segurança: false }); const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]); function render() { if (screen === "Resumo") return user.role === "diretoria" || user.role === "supervisor" ? <section className="panel single-panel"><EmptyState title={user.role === "diretoria" ? "Painel agregado em preparação" : "Resumo regional em preparação"} description={user.role === "diretoria" ? "A visão da Diretoria será exibida quando os dados agregados por Empresa e Região estiverem disponíveis." : "O resumo da Região será exibido quando os indicadores regionais estiverem disponíveis."} /></section> : <SummaryScreen user={user} open={setScreen} />; if (screen === "Usuários") return <UsersScreen user={user} />; if (screen === "PDVs") return <PdvsScreen />; if (screen === "Regiões") return <RegionsScreen />; if (screen === "Produtos") return <><ProductsScreen /><ProductAssignments /></>; if (screen === "Rotas") return <RoutesScreenDetailed />; if (screen === "Checklist") return <ChecklistScreen />; if (screen === "Campos dos Formulários") return <FormFieldsScreen />; if (screen === "Desempenho") return <PerformanceScreen aggregateOnly={user.role === "diretoria"} />; if (screen === "Revisão") return <ReviewScreen />; if (screen === "Degustação") return <DegustationScreen companyId={user.companyId} canDecide={roleIsAdmin(user.role)} />; if (screen === "Visitas") return <VisitsScreen />; if (screen === "GPS" && roleIsAdmin(user.role)) return <GpsScreen />; return <section className="panel single-panel"><EmptyState title={`${screen} em preparação`} description="Esta área já está protegida por perfil e aparecerá na navegação quando a regra de negócio for implementada." /></section>; } return <div className="app-layout"><aside className="sidebar"><div className="sidebar-head"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><p className="sidebar-system">Sistema de execução no PDV</p></div><div className="company-switch"><span>Empresa</span><strong>{user.companyName}</strong><small>{roleLabels[user.role]}</small></div><nav aria-label="Navegação principal">{groups.map((group) => <div className="nav-group" key={group}><button className="nav-group-title" type="button" onClick={() => setOpenGroups({ ...openGroups, [group]: !openGroups[group] })}>{group}<span>{openGroups[group] ? "−" : "+"}</span></button>{openGroups[group] ? allowed.filter((item) => item.group === group).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "nav-item active" : "nav-item"} key={item.label} onClick={() => setScreen(item.label)} type="button"><span><Icon size={16} /></span>{item.label}</button>; }) : null}</div>)}</nav><div className="sidebar-account"><span className="user-avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span><div><strong>{user.username}</strong><span>{user.email || "E-mail não cadastrado"}</span><small>{roleLabels[user.role]}</small></div></div><div className="sidebar-footer"><span className="status-dot online" />Sessão ativa<button className="logout-button" onClick={onLogout}>Sair do sistema</button></div><p className="sidebar-legal">© Primor · Uso interno</p></aside><main className="main-content">{user.support ? <div className="support-banner"><strong>Sessão de suporte Master ativa · {user.companyName}</strong><button className="ghost-button" type="button" onClick={async()=>{await requestJson("/api/master/support/end",{method:"POST"});window.location.reload();}}>Encerrar suporte e voltar à Central</button></div> : null}<header className="mobile-header"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><span className="mobile-user">{user.username}</span><button className="logout-button" onClick={onLogout}>Sair</button></header><Suspense fallback={<ScreenSkeleton/>}>{render()}</Suspense></main><nav className="bottom-nav admin-bottom-nav" aria-label="Navegação rápida">{allowed.filter((item) => ["Resumo", "Rotas", "Visitas", "GPS", "Usuários"].includes(item.label)).slice(0, 4).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "active" : ""} key={item.label} type="button" onClick={() => setScreen(item.label)}><Icon size={18} />{item.label}</button>; })}</nav></div>; }
+function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) { const allowed = user.role === "diretoria" ? navItems.filter((item) => ["Resumo", "Desempenho", "PDVs em atraso", "Auditoria"].includes(item.label)) : user.role === "supervisor" ? navItems.filter((item) => ["Resumo", "Visitas", "Revisão", "Desempenho", "PDVs em atraso"].includes(item.label)) : navItems.filter((item) => item.label !== "GPS" || roleIsAdmin(user.role)); const [screen, setScreen] = useState<Screen>(user.role === "supervisor" ? "Revisão" : "Resumo"); const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ "Visão geral": true, "Operação de campo": true, Cadastros: true, Indicadores: true, Configuração: false, Segurança: false }); const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]); function render() { if (screen === "Resumo") return user.role === "diretoria" || user.role === "supervisor" ? <section className="panel single-panel"><EmptyState title={user.role === "diretoria" ? "Painel agregado em preparação" : "Resumo regional em preparação"} description={user.role === "diretoria" ? "A visão da Diretoria será exibida quando os dados agregados por Empresa e Região estiverem disponíveis." : "O resumo da Região será exibido quando os indicadores regionais estiverem disponíveis."} /></section> : <SummaryScreen user={user} open={setScreen} />; if (screen === "Usuários") return <UsersScreen user={user} />; if (screen === "Aparelhos" && roleIsAdmin(user.role)) return <DeviceScreen />; if (screen === "PDVs") return <PdvsScreen />; if (screen === "Regiões") return <RegionsScreen />; if (screen === "Produtos") return <><ProductsScreen /><ProductAssignments /></>; if (screen === "Rotas") return <RoutesScreenDetailed />; if (screen === "Importar planilhas" && roleIsAdmin(user.role)) return <ImportScreen />; if (screen === "Checklist") return <ChecklistScreen />; if (screen === "Campos dos Formulários") return <FormFieldsScreen />; if (screen === "Desempenho") return <PerformanceScreen aggregateOnly={user.role === "diretoria"} />; if (screen === "PDVs em atraso") return <OverdueScreen aggregateOnly={user.role === "diretoria"} canEdit={roleIsAdmin(user.role)} />; if (screen === "Revisão") return <ReviewScreen />; if (screen === "Degustação") return <DegustationScreen companyId={user.companyId} canDecide={roleIsAdmin(user.role)} />; if (screen === "Visitas") return <VisitsScreen />; if (screen === "GPS" && roleIsAdmin(user.role)) return <GpsScreen />; return <section className="panel single-panel"><EmptyState title={`${screen} em preparação`} description="Esta área já está protegida por perfil e aparecerá na navegação quando a regra de negócio for implementada." /></section>; } return <div className="app-layout"><aside className="sidebar"><div className="sidebar-head"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><p className="sidebar-system">Sistema de execução no PDV</p></div><div className="company-switch"><span>Empresa</span><strong>{user.companyName}</strong><small>{roleLabels[user.role]}</small></div><nav aria-label="Navegação principal">{groups.map((group) => <div className="nav-group" key={group}><button className="nav-group-title" type="button" onClick={() => setOpenGroups({ ...openGroups, [group]: !openGroups[group] })}>{group}<span>{openGroups[group] ? "−" : "+"}</span></button>{openGroups[group] ? allowed.filter((item) => item.group === group).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "nav-item active" : "nav-item"} key={item.label} onClick={() => setScreen(item.label)} type="button"><span><Icon size={16} /></span>{item.label}</button>; }) : null}</div>)}</nav><div className="sidebar-account"><span className="user-avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span><div><strong>{user.username}</strong><span>{user.email || "E-mail não cadastrado"}</span><small>{roleLabels[user.role]}</small></div></div><div className="sidebar-footer"><span className="status-dot online" />Sessão ativa<button className="logout-button" onClick={onLogout}>Sair do sistema</button></div><p className="sidebar-legal">© Primor · Uso interno</p></aside><main className="main-content">{user.support ? <div className="support-banner"><strong>Sessão de suporte Master ativa · {user.companyName}</strong><button className="ghost-button" type="button" onClick={async()=>{await requestJson("/api/master/support/end",{method:"POST"});window.location.reload();}}>Encerrar suporte e voltar à Central</button></div> : null}<header className="mobile-header"><a className="brand" href="#resumo" onClick={() => setScreen("Resumo")}><img className="brand-mark" src={brandMark} alt="" /><span>Primor</span></a><span className="mobile-user">{user.username}</span><button className="logout-button" onClick={onLogout}>Sair</button></header><Suspense fallback={<ScreenSkeleton/>}>{render()}</Suspense></main><nav className="bottom-nav admin-bottom-nav" aria-label="Navegação rápida">{allowed.filter((item) => ["Resumo", "Rotas", "Visitas", "GPS", "Usuários"].includes(item.label)).slice(0, 4).map((item) => { const Icon = item.icon; return <button className={screen === item.label ? "active" : ""} key={item.label} type="button" onClick={() => setScreen(item.label)}><Icon size={18} />{item.label}</button>; })}</nav></div>; }
 
 function App() {
   const [auth,setAuth]=useState<{status:"loading"|"login"|"password"|"app"|"master-password"|"master";user?:User;master?:{id:string;username:string;email:string;mustChangePassword?:boolean};offlineStart?:boolean}>({status:"loading"});

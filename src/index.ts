@@ -12,21 +12,31 @@ import { verifyTurnstile } from "./turnstile";
 import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord } from "./form-record-storage";
 import { HTTPException } from "hono/http-exception";
 import { canAssignRole, canResetPasswordFor } from "./access-policy";
-import { passwordChangePending, temporaryPasswordExpired } from "./password-policy";
+import { d1Timestamp, passwordChangePending, temporaryPasswordExpired } from "./password-policy";
 import { readJsonObject } from "./json-body";
 import { describeMissingSchema, missingOperationalSchema } from "./operational-schema";
 import { parseDraftItems } from "./checklist-domain";
 import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "./checklist-storage";
 import { createPhotoRoutes } from "./photo-routes";
+import { createFrequencyRoutes } from "./frequency-routes";
+import { parsePdvClass } from "./visit-frequency";
+import { createDeviceRoutes } from "./device-routes";
+import { syncOnlyVerdict } from "./device-binding";
+import { bindAfterPasswordChange, gateDeviceLogin, syncOnlyNotice } from "./device-service";
+import { scoreCompletedVisitSafely } from "./execution-score-storage";
+import { createScoreRoutes } from "./score-routes";
+import { createImportRoutes } from "./import-routes";
 import { D1PhotoStorage } from "./photo-storage";
 import { readCoordinatePayload } from "./pdv-coordinates";
 import { parseGpsFilters } from "./gps-filters";
 import { accessContext, listLocationAccess, parseAccessContext, purgeExpiredLocationData, recordLocationAccess } from "./gps-access";
 import { queryGpsHistory, queryLiveLocations } from "./gps-storage";
+import { createScheduledRoutes } from "./scheduled-routes";
+import { handleScheduled } from "./scheduled-handler";
 
 type Bindings = { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
-type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
+type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; sync_only_until?: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
 type MasterRow = { id: string; username: string; email: string; active: number; password_hash?: string | null; must_change_password?: number; temporary_password_expires_at?: string | null; mfa_enabled?: number; mfa_verified?: number; mfa_secret_ciphertext?: string | null };
 type AuthContext = Context<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>;
 
@@ -54,7 +64,7 @@ function generateTemporaryPassword() { const alphabet = "ABCDEFGHJKLMNPQRSTUVWXY
 function roleIsAdmin(role: Role) { return role === "admin" || role === "admin_terceiro"; }
 function roleIsPromoter(role: Role) { return role === "promotor" || role === "promotor_terceiro"; }
 function validRole(value: unknown): value is Role { return ["admin", "admin_terceiro", "supervisor", "promotor", "promotor_terceiro", "diretoria"].includes(value as Role); }
-function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password), support: Boolean(user.support_master_id) }; }
+function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password), support: Boolean(user.support_master_id), ...(user.sync_only_until ? { syncOnlyUntil: user.sync_only_until } : {}) }; }
 function cleanText(value: unknown, max = 160) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
 function validAccuracy(value: unknown) { return value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100_000); }
 const BASE32_ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -89,7 +99,7 @@ async function currentUser(c: AuthContext) {
     return user;
   }
   const token = getCookie(c, sessionCookieName(c)); if (!token) return null;
-  const user=await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM sessions s JOIN auth_users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
+  const user=await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at,s.sync_only_until FROM sessions s JOIN auth_users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
   if(user)c.set("companyDb",await companyDatabase(c,user.company_id));
   return user;
 }
@@ -119,6 +129,9 @@ async function syncAuthUser(c:AuthContext,db:D1Database,userId:string){
 /** Enquanto a senha for provisória, só /me e /change-password usam `allowPasswordChange`; o resto recebe 403 `password_change_required`. */
 async function requireUser(c: AuthContext, options: { allowPasswordChange?: boolean } = {}) {
   const user = await currentUser(c); if (!user) { c.status(401); return null; }
+  const syncOnly = syncOnlyVerdict(user.sync_only_until, c.req.method, c.req.path, d1Timestamp(new Date()));
+  if (syncOnly.kind === "expired") { c.status(401); return null; }
+  if (syncOnly.kind === "forbidden") throw new HTTPException(403, { res: c.json({ error: `${syncOnlyNotice(syncOnly.until)} Não é possível usar o app neste Aparelho.`, code: "device_sync_only" }, 403) });
   if (!options.allowPasswordChange && passwordChangePending(user)) throw new HTTPException(403, { res: c.json({ error: "Crie sua senha pessoal para continuar", code: "password_change_required" }, 403) });
   return user;
 }
@@ -405,7 +418,7 @@ app.get("/health", async (c) => { let database = "unavailable"; try { await c.en
 app.get("/setup-status", async (c) => c.json({ initialized: true }));
 
 app.post("/login", async (c) => {
-  const body = await readJsonObject<{ username?: unknown; password?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.username_key=?1 AND c.status='active' AND cu.status='active'").bind(personNameKey(username)).first<UserRow>();
+  const body = await readJsonObject<{ username?: unknown; password?: unknown; deviceId?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.username_key=?1 AND c.status='active' AND cu.status='active'").bind(personNameKey(username)).first<UserRow>();
   const expired = Boolean(user && temporaryPasswordExpired(user, new Date()));
   if (!validPersonName(username) || typeof body.password !== "string" || !user?.password_hash || !user.active || expired || !(await verifyPassword(body.password, user?.password_hash ?? ""))) return c.json({ error: "Usuário ou senha inválidos" }, 401);
   let db:D1Database;
@@ -413,9 +426,12 @@ app.post("/login", async (c) => {
   const localUser=await db.prepare("SELECT id,company_id,password_hash,active FROM users WHERE id=?1 AND company_id=?2").bind(user.id,user.company_id).first<{id:string;company_id:string;password_hash:string|null;active:number}>();
   if(!localUser?.active||!localUser.password_hash||!(await verifyPassword(body.password,localUser.password_hash)))return c.json({error:"Usuário ou senha inválidos"},401);
   await syncAuthUser(c,db,user.id);
-  const token = crypto.randomUUID() + crypto.randomUUID(); await c.env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?1,?2,?3,datetime('now','+8 hours'))").bind(crypto.randomUUID(), user.id, await hashToken(token)).run(); setSessionCookie(c, token); return c.json({ user: publicUser(user) });
+  const gate = await gateDeviceLogin({ db, user, rawInstallId: body.deviceId, userAgent: c.req.header("user-agent"), passwordChangePending: passwordChangePending(user) });
+  if (gate.kind === "refused") return c.json(gate.refusal.body, gate.refusal.status);
+  const token = crypto.randomUUID() + crypto.randomUUID(); await c.env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at,device_hash,sync_only_until) VALUES (?1,?2,?3,datetime('now','+8 hours'),?4,?5)").bind(crypto.randomUUID(), user.id, await hashToken(token), gate.deviceHash, gate.syncOnlyUntil).run(); setSessionCookie(c, token);
+  return c.json({ user: { ...publicUser(user), ...(gate.syncOnlyUntil ? { syncOnlyUntil: gate.syncOnlyUntil } : {}) }, device: { state: gate.state, ...(gate.syncOnlyUntil ? { syncOnlyUntil: gate.syncOnlyUntil, notice: syncOnlyNotice(gate.syncOnlyUntil) } : {}) } });
 });
-app.post("/change-password", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); if (!user) return c.json({ error: "Não autenticado" }, 401); const body = await readJsonObject<{ password?: unknown; confirmation?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); if (!validNewPassword(body.password, user.username) || body.password !== body.confirmation || await verifyPassword(body.password as string, user.password_hash ?? "")) return bad(c, "A nova senha deve ter 8-128 caracteres, ser diferente da provisória e coincidir nos dois campos"); await operationDatabase(c).prepare("UPDATE users SET password_hash=?1,must_change_password=0,temporary_password_expires_at=NULL,first_access_at=datetime('now') WHERE id=?2").bind(await hashPassword(body.password as string), user.id).run(); await syncAuthUser(c,operationDatabase(c),user.id); return c.json({ user: { ...publicUser(user), mustChangePassword: false } }); });
+app.post("/change-password", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); if (!user) return c.json({ error: "Não autenticado" }, 401); const body = await readJsonObject<{ password?: unknown; confirmation?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); if (!validNewPassword(body.password, user.username) || body.password !== body.confirmation || await verifyPassword(body.password as string, user.password_hash ?? "")) return bad(c, "A nova senha deve ter 8-128 caracteres, ser diferente da provisória e coincidir nos dois campos"); await operationDatabase(c).prepare("UPDATE users SET password_hash=?1,must_change_password=0,temporary_password_expires_at=NULL,first_access_at=datetime('now') WHERE id=?2").bind(await hashPassword(body.password as string), user.id).run(); await syncAuthUser(c,operationDatabase(c),user.id); const sessionToken = getCookie(c, sessionCookieName(c)); const deviceRefusal = await bindAfterPasswordChange(operationDatabase(c), c.env.DB, user, sessionToken ? await hashToken(sessionToken) : null, c.req.header("user-agent")); if (deviceRefusal) { await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash=?1").bind(await hashToken(sessionToken as string)).run(); clearPrivateCookie(c, sessionCookieName(c)); return c.json(deviceRefusal.body, deviceRefusal.status); } return c.json({ user: { ...publicUser(user), mustChangePassword: false } }); });
 app.get("/me", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); return user ? c.json({ user: publicUser(user) }) : c.json({ error: "Não autenticado" }, 401); });
 app.post("/logout", async (c) => { const token = getCookie(c, sessionCookieName(c)); if (token) await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash=?1").bind(await hashToken(token)).run(); clearPrivateCookie(c, sessionCookieName(c)); return c.json({ ok: true }); });
 
@@ -801,7 +817,7 @@ app.patch("/users/:id", async (c) => {
 app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
 app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,username,role,region_id FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
 
-app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
+app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.pdv_class,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
 app.post("/pdvs", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -818,6 +834,8 @@ app.post("/pdvs", async (c) => {
   if (!name || !clifor || !regionId) return bad(c, "Nome, Código Clifor e Região são obrigatórios");
   const coordinates = readCoordinatePayload(body);
   if (!coordinates.ok) return bad(c, coordinates.error, 422);
+  const pdvClass = body.pdvClass === undefined ? { ok: true as const, value: "C" as const } : parsePdvClass(body.pdvClass);
+  if (!pdvClass.ok) return bad(c, pdvClass.error, 422);
   const pdvCoordinates = coordinates.patch.kind === "set" ? coordinates.patch : { latitude: null, longitude: null };
   const region = await operationDatabase(c).prepare("SELECT id FROM regions WHERE id=?1 AND company_id=?2 AND active=1")
     .bind(regionId, actor.company_id).first();
@@ -825,11 +843,11 @@ app.post("/pdvs", async (c) => {
   try {
     const id = crypto.randomUUID();
     await operationDatabase(c).prepare(`INSERT INTO pdvs
-      (id,company_id,name,clifor,address,neighborhood,city,state,channel,network,latitude,longitude,region_id)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`)
+      (id,company_id,name,clifor,address,neighborhood,city,state,channel,network,latitude,longitude,region_id,pdv_class)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)`)
       .bind(id, actor.company_id, name, clifor, cleanText(body.address), cleanText(body.neighborhood),
         cleanText(body.city), cleanText(body.state, 2), cleanText(body.channel), cleanText(body.network),
-        pdvCoordinates.latitude, pdvCoordinates.longitude, regionId).run();
+        pdvCoordinates.latitude, pdvCoordinates.longitude, regionId, pdvClass.value).run();
     return c.json({ id }, 201);
   } catch {
     return bad(c, "Código Clifor já cadastrado", 409);
@@ -862,6 +880,8 @@ app.patch("/pdvs/:id", async (c) => {
   const coordinates = readCoordinatePayload(body);
   if (!coordinates.ok) return bad(c, coordinates.error, 422);
   const coordinatesUpdate = coordinates.patch.kind === "set" ? coordinates.patch : null;
+  const pdvClass = body.pdvClass === undefined ? null : parsePdvClass(body.pdvClass);
+  if (pdvClass && !pdvClass.ok) return bad(c, pdvClass.error, 422);
   const pdv = await operationDatabase(c).prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2")
     .bind(c.req.param("id"), actor.company_id).first<{ id: string }>();
   if (!pdv) return c.json({ error: "PDV não encontrado" }, 404);
@@ -894,7 +914,8 @@ app.patch("/pdvs/:id", async (c) => {
   const updatePdv = operationDatabase(c).prepare(`UPDATE pdvs SET
     name=COALESCE(?1,name),address=COALESCE(?2,address),city=COALESCE(?3,city),state=COALESCE(?4,state),
     active=COALESCE(?5,active),region_id=CASE WHEN ?6=1 THEN ?7 ELSE region_id END,
-    latitude=CASE WHEN ?10=1 THEN ?11 ELSE latitude END,longitude=CASE WHEN ?10=1 THEN ?12 ELSE longitude END
+    latitude=CASE WHEN ?10=1 THEN ?11 ELSE latitude END,longitude=CASE WHEN ?10=1 THEN ?12 ELSE longitude END,
+    pdv_class=COALESCE(?13,pdv_class),activated_at=CASE WHEN ?5=1 AND active=0 THEN datetime('now') ELSE activated_at END
     WHERE id=?8 AND company_id=?9`)
     .bind(body.name ? cleanText(body.name) : null,
       body.address === undefined ? null : cleanText(body.address),
@@ -902,7 +923,8 @@ app.patch("/pdvs/:id", async (c) => {
       body.state === undefined ? null : cleanText(body.state, 2),
       body.active === undefined ? null : body.active ? 1 : 0,
       hasRegionUpdate ? 1 : 0, regionId, pdv.id, actor.company_id,
-      coordinatesUpdate ? 1 : 0, coordinatesUpdate?.latitude ?? null, coordinatesUpdate?.longitude ?? null);
+      coordinatesUpdate ? 1 : 0, coordinatesUpdate?.latitude ?? null, coordinatesUpdate?.longitude ?? null,
+      pdvClass?.ok ? pdvClass.value : null);
   await operationDatabase(c).batch([
     ...routeStops.map((stop) => operationDatabase(c).prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?3,removed_order_index=order_index,order_index=-order_index WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?4) AND removed_at IS NULL").bind(stop.route_stop_id, actor.id, "region_transfer", actor.company_id)),
     updatePdv,
@@ -1482,6 +1504,7 @@ app.patch("/visits/:id/finish", async (c) => {
   let body: {
     boxesGenerated?: unknown;
     noProductsFound?: unknown;
+    allAvailable?: unknown;
     latitude?: unknown;
     longitude?: unknown;
     accuracy?: unknown;
@@ -1519,6 +1542,8 @@ app.patch("/visits/:id/finish", async (c) => {
   });
   if (coordinates.length) return c.json({ error: coordinates[0] }, 422);
   if (!validAccuracy(body.accuracy)) return c.json({ error: "Precisão de localização inválida" }, 422);
+  if (body.allAvailable !== undefined && typeof body.allAvailable !== "boolean") return bad(c, "Informe Todos disponíveis como verdadeiro ou falso");
+  const allAvailable = body.allAvailable === true;
 
   const formCounts=await operationDatabase(c).prepare(`SELECT
     (SELECT COUNT(*) FROM visit_validities WHERE company_id=?1 AND visit_id=?2) AS validity_count,
@@ -1529,6 +1554,9 @@ app.patch("/visits/:id/finish", async (c) => {
     return bad(c,"Há registros de produtos nesta Visita. Desmarque 'Não encontrei produtos' para concluir",422);
   if(!body.noProductsFound && Number(formCounts?.validity_count??0)<1)
     return bad(c,"Registre ao menos uma Validade ou confirme que não encontrou produtos",422);
+  if(allAvailable && body.noProductsFound)return bad(c,"Todos disponíveis não vale com 'Não encontrei produtos'",422);
+  if(allAvailable && Number(formCounts?.stockout_count??0)>0)
+    return bad(c,"Há Ruptura registrada nesta Visita. Desmarque 'Todos disponíveis' para concluir",422);
 
   // Keep the online demo completable until photo and checklist capture are wired to strict completion.
   if (visit.checklist_version_id) {
@@ -1595,6 +1623,7 @@ app.patch("/visits/:id/finish", async (c) => {
       facadePhotoCount: Number(facade?.count ?? 0),
       validityCount: Number(formCounts?.validity_count ?? 0),
       noProductsFound: body.noProductsFound,
+      allAvailable,
       boxesGenerated: Number(boxes),
       requiredChecklistCount: items.results.filter((item) => Boolean(item.required)).length,
       completedRequiredChecklistCount,
@@ -1611,28 +1640,30 @@ app.patch("/visits/:id/finish", async (c) => {
 
     try {
     const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),local_date=?1,
-        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6
+        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6,all_available=?10
         WHERE id=?7 AND company_id=?8 AND promoter_id=?9 AND status='IN_PROGRESS'`)
         .bind(localDate, Number(boxes), body.noProductsFound ? 1 : 0,
           typeof body.latitude === "number" ? body.latitude : null,
           typeof body.longitude === "number" ? body.longitude : null,
           typeof body.accuracy === "number" ? body.accuracy : null,
-          visit.id, actor.company_id, actor.id).run();
+          visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0).run();
       if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
     } catch {
       return c.json({ error: "Não foi possível concluir a Visita" }, 500);
     }
+    await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
     return c.json({ ok: true, localDate });
   }
 
   const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),boxes_generated=?1,
-    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
+    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5,all_available=?9 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
     .bind(Number(boxes), body.noProductsFound ? 1 : 0,
       typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
       typeof body.accuracy === "number" ? body.accuracy : null,
-      visit.id, actor.company_id, actor.id).run();
+      visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0).run();
   if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+  await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true });
 });
 
@@ -1858,6 +1889,13 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
 });
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 
+app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
+app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
+app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword }));
+
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));
 app.onError((error, c) => { if (error instanceof HTTPException) return error.getResponse(); console.error(JSON.stringify({ error: error.name, message: error.message, path: c.req.path })); return c.json({ error: "Erro interno" }, 500); });
-export default app;
+// O Worker responde HTTP (fetch) e roda as rotinas agendadas (scheduled). `app` continua sendo o app Hono, usado direto pelos testes.
+export default Object.assign(app, { scheduled: handleScheduled });
