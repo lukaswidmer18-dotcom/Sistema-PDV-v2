@@ -30,6 +30,7 @@ const FormFieldsScreen = lazy(() => import("./form-fields-screen").then((module)
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
 const VisitChecklist = lazy(() => import("./visit-checklist").then((module) => ({ default: module.VisitChecklist })));
 const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
+const MonthCard = lazy(() => import("./promoter-month-card").then((module) => ({ default: module.MonthCard })));
 const VisitScorePanel = lazy(() => import("./visit-score-panel").then((module) => ({ default: module.VisitScorePanel })));
 const PerformanceScreen = lazy(() => import("./performance-screen").then((module) => ({ default: module.PerformanceScreen })));
 const OverdueScreen = lazy(() => import("./overdue-screen").then((module) => ({ default: module.OverdueScreen })));
@@ -443,6 +444,7 @@ const NO_POSITION_PREFIX = "Sem posição:";
 
 function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onLogout: () => void; offlineStart?: boolean }) {
   const [tab, setTab] = useState<PromoterTab>("Rota");
+  const [scoreVisitId, setScoreVisitId] = useState<string | null>(null);
   useEffect(() => { warmPromoterChunks([() => import("./visit-forms")]); }, []);
   const [routes, setRoutes] = useState<RouteRow[]>([]);
   const [visits, setVisits] = useState<Visit[]>([]);
@@ -794,6 +796,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
         {routeState === "loading" ? <div className="screen-skeleton" role="status" aria-label="Carregando sua Rota"><span className="skeleton-block large"/></div> : null}
         {routeState === "error" ? <section className="panel route-error" role="alert"><p className="eyebrow">Rota</p><h2>Não foi possível carregar sua Rota</h2><p>{loadError}</p><button className="primary-button" type="button" onClick={() => void refreshNow()} disabled={refreshing}>{refreshing ? "Tentando..." : "Tentar de novo"}</button></section> : null}
         {routeState === "ready" || routeState === "empty" ? <div className="route-toolbar"><button className="ghost-button" type="button" onClick={() => void refreshNow()} disabled={refreshing || !online}>{refreshing ? "Atualizando..." : "Atualizar Rota"}</button></div> : null}
+        <Suspense fallback={null}><MonthCard online={online} refreshKey={history.length} /></Suspense>
         <section className="promoter-list">{routeState === "empty" ? <EmptyState title="Sem Rota hoje" description="Seu Admin ainda não montou uma Rota para hoje." /> : todaysRoutes.map((row) => {
           const done = doneIds.has(row.pdv_id);
           const here = active?.pdv_id === row.pdv_id;
@@ -842,9 +845,10 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
           <button className="primary-button" type="button" onClick={() => void startJourney()} disabled={!online || journeyPhase !== null || !gpsConsent}><CalendarDays size={17} />{journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Iniciando..." : "Iniciar Jornada"}</button>
         </>}
       </section> : null}
-      {tab === "Histórico" ? (history.length ? <section className="panel data-panel"><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Data</th><th>Status</th><th>Caixas</th><th>Motivo</th></tr></thead><tbody>
-        {history.map((visit) => <tr key={visit.id}><td>{visit.pdv_name}</td><td>{formatDate(visit.started_at)}</td><td>{visitStatusLabel(visit.status)}</td><td>{visit.boxes_generated ?? "—"}</td><td>{visit.incomplete_reason || "—"}</td></tr>)}
-      </tbody></table></div></section> : <section className="panel single-panel"><EmptyState title={loading ? "Carregando..." : "Nenhuma Visita nos últimos 7 dias"} description={loading ? "Buscando seu histórico." : "As Visitas que você concluir ou encerrar como incompleta aparecem aqui."} /></section>) : null}
+      {tab === "Histórico" ? (history.length ? <section className="panel data-panel"><div className="table-wrap"><table><thead><tr><th>PDV</th><th>Data</th><th>Status</th><th>Caixas</th><th>Nota</th><th>Motivo</th></tr></thead><tbody>
+        {history.map((visit) => <tr key={visit.id}><td>{visit.pdv_name}</td><td>{formatDate(visit.started_at)}</td><td>{visitStatusLabel(visit.status)}</td><td>{visit.boxes_generated ?? "—"}</td><td>{visit.status === "COMPLETED" ? <button className="link-button inline" type="button" aria-expanded={scoreVisitId === visit.id} onClick={() => setScoreVisitId(scoreVisitId === visit.id ? null : visit.id)}>{scoreVisitId === visit.id ? "Ocultar nota" : online ? "Ver nota" : "Nota ao voltar a conexão"}</button> : "Sem nota"}</td><td>{visit.incomplete_reason || "—"}</td></tr>)}
+      </tbody></table></div>
+      {scoreVisitId && history.some((visit) => visit.id === scoreVisitId) ? <Suspense fallback={<div className="visits-table-skeleton" aria-label="Carregando nota"><span className="skeleton-line"/></div>}><VisitScorePanel visitId={scoreVisitId} /></Suspense> : null}</section> : <section className="panel single-panel"><EmptyState title={loading ? "Carregando..." : "Nenhuma Visita nos últimos 7 dias"} description={loading ? "Buscando seu histórico." : "As Visitas que você concluir ou encerrar como incompleta aparecem aqui."} /></section>) : null}
       {tab === "Perfil" ? <section className="panel profile-panel"><h2>{user.username}</h2><p>{roleLabels[user.role]} · {user.companyName}</p>
         <p className="form-note">A Rota salva pode ser consultada sem conexão. Registros e encerramentos feitos sem conexão ficam guardados e são enviados depois.</p>
         {outbox.count > 0 ? <p className="form-note" role="status">{outbox.count} a enviar. <button className="link-button inline" type="button" onClick={() => { setPendingNotice(""); setShowPending(true); }}>Ver envios</button></p> : null}

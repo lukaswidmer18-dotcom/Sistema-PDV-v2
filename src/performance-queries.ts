@@ -19,6 +19,16 @@ const STOPS=`WITH stops AS (
   ) base LEFT JOIN json_each(?4) cutoff ON cutoff.key=base.region_id
 )`;
 
+/**
+ * Paradas encerradas do Promotor sem Visita completa (as que contam como não visitadas na Cobertura).
+ * Parâmetros: ?1 Empresa, ?2 início, ?3 fim, ?4 JSON de cortes (como `planned`) e ?5 Promotor.
+ */
+export const uncoveredStopsQuery=`${STOPS}
+  SELECT s.route_date,p.name AS pdv_name,p.clifor
+  FROM stops s JOIN route_stops rs ON rs.id=s.stop_id JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=s.company_id
+  WHERE s.promoter_id=?5 AND s.closed=1 AND s.covered=0
+  ORDER BY s.route_date DESC,p.name LIMIT 100`;
+
 const COMPLETED="v.status='COMPLETED' AND v.annulled_at IS NULL";
 const VISIT_DAY="COALESCE(v.local_date,substr(v.started_at,1,10))";
 const VISIT_REGION="COALESCE(j.region_id,u.region_id)";
