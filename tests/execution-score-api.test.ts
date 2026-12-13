@@ -16,8 +16,13 @@ async function record(user: TestUser, visitId: string, body: Record<string, unkn
   const result = await h.request(`/api/visits/${visitId}/form-records`, { method: "POST", token: user.token, body: { clientId: uuid(), ...body } });
   expect(result.status, result.text).toBe(201);
 }
-const finish = (user: TestUser, visitId: string, noProductsFound = false) =>
-  h.request(`/api/visits/${visitId}/finish`, { method: "PATCH", token: user.token, body: { boxesGenerated: 1, noProductsFound } });
+const finish = (user: TestUser, visitId: string, noProductsFound = false, extra: Record<string, unknown> = {}) =>
+  h.request(`/api/visits/${visitId}/finish`, { method: "PATCH", token: user.token, body: { boxesGenerated: 1, noProductsFound, ...extra } });
+const availabilityOf = async (user: TestUser, visitId: string) => {
+  const result = await scoreOf(user, visitId);
+  expect(result.status, result.text).toBe(200);
+  return result.json.pillars.find((pillar: { key: string }) => pillar.key === "availability");
+};
 const scoreOf = (user: TestUser, visitId: string) => h.request(`/api/visits/${visitId}/score`, { token: user.token });
 
 /** 4 Produtos vinculados ao PDV p1: a (sug. 10), b (sug. 20), c (sug. 5) e d (sem sugerido). */
@@ -92,6 +97,52 @@ describe("nota gravada na conclusão da Visita", () => {
     const recalculated = await h.request(`/api/visits/${id}/score/recalculate`, { method: "POST", token: admin.token });
     expect(recalculated.status).toBe(200);
     expect((await scoreOf(admin, id)).json.state).toBe("scored");
+  });
+});
+
+describe("Todos disponíveis (etapa de Ruptura)", () => {
+  it("conclui a etapa sem listar Produto: Disponibilidade 100", async () => {
+    const id = startVisit(ana.id, "p1");
+    await record(ana, id, { kind: "validity", productId: "a", expirationDate: "2027-06-01", quantity: 2 });
+    expect((await finish(ana, id, false, { allAvailable: true })).status).toBe(200);
+    expect(await availabilityOf(admin, id)).toMatchObject({ value: 100, detail: "0 de 4 Produtos sem gôndola" });
+    expect(h.company.sqlite.prepare("SELECT all_available AS a FROM visits WHERE id=?").get(id)).toMatchObject({ a: 1 });
+  });
+
+  it("sem Ruptura listada e sem a marca a Disponibilidade vale 0", async () => {
+    const id = startVisit(ana.id, "p1");
+    await record(ana, id, { kind: "validity", productId: "a", expirationDate: "2027-06-01", quantity: 2 });
+    expect((await finish(ana, id)).status).toBe(200);
+    expect(await availabilityOf(admin, id)).toMatchObject({ value: 0, detail: "Etapa de Ruptura não concluída" });
+    expect(h.company.sqlite.prepare("SELECT all_available AS a FROM visits WHERE id=?").get(id)).toMatchObject({ a: 0 });
+  });
+
+  it("recusa a marca com Ruptura registrada, com Não encontrei produtos ou com valor que não é booleano", async () => {
+    const withStockout = startVisit(ana.id, "p1");
+    await record(ana, withStockout, { kind: "stockout", productId: "a" });
+    await record(ana, withStockout, { kind: "validity", productId: "b", expirationDate: "2027-06-01", quantity: 1 });
+    const conflict = await finish(ana, withStockout, false, { allAvailable: true });
+    expect(conflict.status).toBe(422);
+    expect(conflict.json.error).toContain("Ruptura registrada");
+
+    const noProducts = startVisit(ana.id, "p1");
+    expect((await finish(ana, noProducts, true, { allAvailable: true })).status).toBe(422);
+
+    const text = startVisit(ana.id, "p1");
+    await record(ana, text, { kind: "validity", productId: "a", expirationDate: "2027-06-01", quantity: 1 });
+    expect((await finish(ana, text, false, { allAvailable: "sim" })).status).toBe(400);
+    for (const id of [withStockout, noProducts, text]) {
+      expect(h.company.sqlite.prepare("SELECT status FROM visits WHERE id=?").get(id)).toMatchObject({ status: "IN_PROGRESS" });
+    }
+  });
+
+  it("o recálculo do Admin mantém a marca e Visita sem o campo continua valendo como antes", async () => {
+    const id = startVisit(ana.id, "p1");
+    await record(ana, id, { kind: "validity", productId: "a", expirationDate: "2027-06-01", quantity: 2 });
+    expect((await finish(ana, id, false, { allAvailable: true })).status).toBe(200);
+    const again = await h.request(`/api/visits/${id}/score/recalculate`, { method: "POST", token: admin.token, body: {} });
+    expect(again.status, again.text).toBe(200);
+    expect(await availabilityOf(admin, id)).toMatchObject({ value: 100 });
   });
 });
 

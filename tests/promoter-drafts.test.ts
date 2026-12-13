@@ -110,7 +110,10 @@ describe("rascunhos do formulário e do encerramento", () => {
     const storage = createMemoryStorage();
     saveFinishDraft(storage, "ana", "v1", { boxes: "3" });
     saveFinishDraft(storage, "ana", "v1", { incompleteReason: "Loja fechada" });
-    expect(readFinishDraft(storage, "ana", "v1")).toEqual({ boxes: "3", noProducts: false, incompleteReason: "Loja fechada" });
+    expect(readFinishDraft(storage, "ana", "v1")).toEqual({ boxes: "3", noProducts: false, allAvailable: false, incompleteReason: "Loja fechada" });
+    saveFinishDraft(storage, "ana", "v1", { allAvailable: true });
+    expect(readFinishDraft(storage, "ana", "v1")).toMatchObject({ allAvailable: true });
+    saveFinishDraft(storage, "ana", "v1", { allAvailable: false });
     saveFinishDraft(storage, "ana", "v1", { boxes: "0", incompleteReason: "" });
     expect(readFinishDraft(storage, "ana", "v1")).toBeNull();
     saveFinishDraft(storage, "ana", "v1", { noProducts: true });

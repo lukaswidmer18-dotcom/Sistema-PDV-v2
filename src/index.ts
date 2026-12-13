@@ -1504,6 +1504,7 @@ app.patch("/visits/:id/finish", async (c) => {
   let body: {
     boxesGenerated?: unknown;
     noProductsFound?: unknown;
+    allAvailable?: unknown;
     latitude?: unknown;
     longitude?: unknown;
     accuracy?: unknown;
@@ -1541,6 +1542,8 @@ app.patch("/visits/:id/finish", async (c) => {
   });
   if (coordinates.length) return c.json({ error: coordinates[0] }, 422);
   if (!validAccuracy(body.accuracy)) return c.json({ error: "Precisão de localização inválida" }, 422);
+  if (body.allAvailable !== undefined && typeof body.allAvailable !== "boolean") return bad(c, "Informe Todos disponíveis como verdadeiro ou falso");
+  const allAvailable = body.allAvailable === true;
 
   const formCounts=await operationDatabase(c).prepare(`SELECT
     (SELECT COUNT(*) FROM visit_validities WHERE company_id=?1 AND visit_id=?2) AS validity_count,
@@ -1551,6 +1554,9 @@ app.patch("/visits/:id/finish", async (c) => {
     return bad(c,"Há registros de produtos nesta Visita. Desmarque 'Não encontrei produtos' para concluir",422);
   if(!body.noProductsFound && Number(formCounts?.validity_count??0)<1)
     return bad(c,"Registre ao menos uma Validade ou confirme que não encontrou produtos",422);
+  if(allAvailable && body.noProductsFound)return bad(c,"Todos disponíveis não vale com 'Não encontrei produtos'",422);
+  if(allAvailable && Number(formCounts?.stockout_count??0)>0)
+    return bad(c,"Há Ruptura registrada nesta Visita. Desmarque 'Todos disponíveis' para concluir",422);
 
   // Keep the online demo completable until photo and checklist capture are wired to strict completion.
   if (visit.checklist_version_id) {
@@ -1617,6 +1623,7 @@ app.patch("/visits/:id/finish", async (c) => {
       facadePhotoCount: Number(facade?.count ?? 0),
       validityCount: Number(formCounts?.validity_count ?? 0),
       noProductsFound: body.noProductsFound,
+      allAvailable,
       boxesGenerated: Number(boxes),
       requiredChecklistCount: items.results.filter((item) => Boolean(item.required)).length,
       completedRequiredChecklistCount,
@@ -1633,13 +1640,13 @@ app.patch("/visits/:id/finish", async (c) => {
 
     try {
     const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),local_date=?1,
-        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6
+        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6,all_available=?10
         WHERE id=?7 AND company_id=?8 AND promoter_id=?9 AND status='IN_PROGRESS'`)
         .bind(localDate, Number(boxes), body.noProductsFound ? 1 : 0,
           typeof body.latitude === "number" ? body.latitude : null,
           typeof body.longitude === "number" ? body.longitude : null,
           typeof body.accuracy === "number" ? body.accuracy : null,
-          visit.id, actor.company_id, actor.id).run();
+          visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0).run();
       if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
     } catch {
       return c.json({ error: "Não foi possível concluir a Visita" }, 500);
@@ -1649,12 +1656,12 @@ app.patch("/visits/:id/finish", async (c) => {
   }
 
   const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),boxes_generated=?1,
-    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
+    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5,all_available=?9 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
     .bind(Number(boxes), body.noProductsFound ? 1 : 0,
       typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
       typeof body.accuracy === "number" ? body.accuracy : null,
-      visit.id, actor.company_id, actor.id).run();
+      visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0).run();
   if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
   await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true });

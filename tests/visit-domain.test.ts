@@ -97,4 +97,11 @@ describe("Checklist e conclusão", () => {
     expect(validateVisitCompletion(complete)).toEqual([]);
     expect(validateVisitCompletion({ ...complete, facadePhotoCount: 0, validityCount: 0, completedRequiredChecklistCount: 1 })).toHaveLength(3);
   });
+
+  it('"Todos disponíveis" não vale com Ruptura registrada nem com Não encontrei produtos', () => {
+    const complete = { facadePhotoCount: 1, validityCount: 1, noProductsFound: false, boxesGenerated: 0, requiredChecklistCount: 0, completedRequiredChecklistCount: 0 };
+    expect(validateVisitCompletion({ ...complete, allAvailable: true })).toEqual([]);
+    expect(validateVisitCompletion({ ...complete, allAvailable: true, stockoutCount: 1 })).toEqual(["Todos disponíveis exclui Ruptura registrada"]);
+    expect(validateVisitCompletion({ ...complete, validityCount: 0, noProductsFound: true, allAvailable: true })).toContain("Todos disponíveis não vale com Não encontrei produtos");
+  });
 });

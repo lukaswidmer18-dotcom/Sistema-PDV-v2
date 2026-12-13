@@ -33,7 +33,7 @@ export type FormDraft = {
   /** Identificador do envio; o servidor o usa para não duplicar o registro se o mesmo envio chegar duas vezes. */
   clientId: string;
 };
-export type FinishDraft = { boxes: string; noProducts: boolean; incompleteReason: string };
+export type FinishDraft = { boxes: string; noProducts: boolean; /** "Todos disponíveis" da etapa de Ruptura. */ allAvailable: boolean; incompleteReason: string };
 type DraftsDocument = { version: 1; forms: Record<string, FormDraft>; finish: Record<string, FinishDraft> };
 
 const PENDING_KINDS: readonly PendingKind[] = ["form-record", "finish", "incomplete"];
@@ -139,7 +139,7 @@ function readDrafts(storage: StorageLike, userId: string): DraftsDocument {
     }
   }
   if (isRecord(value) && isRecord(value.finish)) {
-    for (const [key, raw] of Object.entries(value.finish)) if (isRecord(raw)) finish[key] = { boxes: asString(raw.boxes), noProducts: raw.noProducts === true, incompleteReason: asString(raw.incompleteReason) };
+    for (const [key, raw] of Object.entries(value.finish)) if (isRecord(raw)) finish[key] = { boxes: asString(raw.boxes), noProducts: raw.noProducts === true, allAvailable: raw.allAvailable === true, incompleteReason: asString(raw.incompleteReason) };
   }
   return { version: 1, forms, finish };
 }
@@ -172,9 +172,9 @@ export function clearFormDraft(storage: StorageLike, userId: string, visitId: st
 export const readFinishDraft = (storage: StorageLike, userId: string, visitId: string): FinishDraft | null => readDrafts(storage, userId).finish[visitId] ?? null;
 export function saveFinishDraft(storage: StorageLike, userId: string, visitId: string, patch: Partial<FinishDraft>): boolean {
   const document = readDrafts(storage, userId);
-  const base: FinishDraft = document.finish[visitId] ?? { boxes: "", noProducts: false, incompleteReason: "" };
+  const base: FinishDraft = document.finish[visitId] ?? { boxes: "", noProducts: false, allAvailable: false, incompleteReason: "" };
   const next: FinishDraft = { ...base, ...patch };
-  const untouched = (next.boxes === "" || next.boxes === "0") && !next.noProducts && !next.incompleteReason;
+  const untouched = (next.boxes === "" || next.boxes === "0") && !next.noProducts && !next.allAvailable && !next.incompleteReason;
   const { [visitId]: _removed, ...finish } = document.finish;
   return writeDrafts(storage, userId, { ...document, finish: untouched ? finish : { ...finish, [visitId]: next } });
 }

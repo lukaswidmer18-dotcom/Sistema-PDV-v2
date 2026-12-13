@@ -56,10 +56,10 @@ export async function saveScoreConfig(db: D1Database, companyId: string, actorId
   return { errors: [], stored: await loadScoreConfig(db, companyId) };
 }
 
-type VisitRow = { id: string; pdv_id: string; status: string; annulled_at: string | null; no_products_found: number | null; local_date: string | null; started_at: string };
+type VisitRow = { id: string; pdv_id: string; status: string; annulled_at: string | null; no_products_found: number | null; all_available: number | null; local_date: string | null; started_at: string };
 
 const loadVisit = (db: D1Database, companyId: string, visitId: string) => db.prepare(
-  "SELECT id,pdv_id,status,annulled_at,no_products_found,local_date,started_at FROM visits WHERE id=?1 AND company_id=?2",
+  "SELECT id,pdv_id,status,annulled_at,no_products_found,all_available,local_date,started_at FROM visits WHERE id=?1 AND company_id=?2",
 ).bind(visitId, companyId).first<VisitRow>();
 
 async function currentLinkedProducts(db: D1Database, companyId: string, pdvId: string): Promise<ScoreProduct[]> {
@@ -80,8 +80,8 @@ async function gatherScoreInput(db: D1Database, companyId: string, visit: VisitR
     visitDate: visit.local_date ?? visit.started_at.slice(0, 10),
     linkedProducts,
     stockoutProductIds: stockouts.results.map((row) => row.product_id),
-    // Ainda não existe o marcador "Todos disponíveis" (ticket 12, item 4): até existir, a etapa só conta como concluída com ao menos uma Ruptura listada.
-    stockoutStepConcluded: stockouts.results.length > 0,
+    // A etapa de Ruptura se conclui listando Produtos ou com "Todos disponíveis" (ticket 12, item 4). Visitas anteriores à 0032 têm a marca em 0.
+    stockoutStepConcluded: stockouts.results.length > 0 || Boolean(visit.all_available),
     validities: validities.results.map((row) => ({ productId: row.product_id, expirationDate: row.expiration_date })),
     priceChecks: prices.results.map((row) => ({ productId: row.product_id, observedPrice: Number(row.observed_price) })),
     checklistItems: [],

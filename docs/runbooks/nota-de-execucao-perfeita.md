@@ -17,7 +17,7 @@ Os exemplos numéricos abaixo são conferidos por `tests/execution-score.test.ts
 
 | Pilar | Fórmula | Observações |
 |---|---|---|
-| Disponibilidade | (vinculados − em ruptura) ÷ vinculados × 100 | Etapa de Ruptura nunca concluída vale 0. Ruptura de Produto fora da lista da época é ignorada. |
+| Disponibilidade | (vinculados − em ruptura) ÷ vinculados × 100 | A etapa de Ruptura se conclui listando Produtos em ruptura ou com **"Todos disponíveis"** (`visits.all_available`, migration 0032). Etapa nunca concluída vale 0. Ruptura de Produto fora da lista da época é ignorada. |
 | Validade | Produtos que passam ÷ vinculados × 100 | Passa o Produto com ao menos um registro de Validade, nenhuma unidade vencida ou vencendo em até 30 dias e que não esteja em ruptura. |
 | Preço | Produtos com preço sugerido e preço pesquisado entre −5% e +5% ÷ Produtos vinculados com preço sugerido × 100 | Produto com sugerido e sem registro reprova. Produto sem sugerido não pontua. |
 | Pilares do Checklist | itens que pontuam e foram acertados ÷ itens que pontuam no Pilar × 100 | Item sem resposta vale 0. Sim/Não: resposta igual à certa. Múltipla escolha: opção entre as certas. Foto: existe. Texto não pontua. |
@@ -78,9 +78,7 @@ O detalhe da Visita do Admin mostra a nota e a decomposição por Pilar (`src/vi
 
 ## Dúvidas decididas pelo critério mais conservador (o dono confirma)
 
-1. **Etapa de Ruptura concluída.** O app ainda não tem o "Todos disponíveis" nem grava a conclusão da etapa. Até existir, a etapa só conta como concluída
-   com **ao menos um Produto listado em ruptura**; quem encontrou tudo disponível recebe Disponibilidade 0. O cálculo já aceita o marcador
-   (`stockoutStepConcluded`); falta o botão no app e uma coluna/evento para guardá-lo.
+1. **Etapa de Ruptura concluída (resolvido em 12/12/2026).** O app tem o botão "Todos disponíveis" na tela de encerramento da Visita; ele chega ao servidor em `PATCH /api/visits/:id/finish` (`allAvailable`) e fica em `visits.all_available`. É exclusivo com "Não encontrei produtos" e com Ruptura registrada (422 nos dois casos). Sem Ruptura listada e sem a marca, a Disponibilidade continua 0, e o app avisa o Promotor. Visitas anteriores à 0032 ficam com a marca em 0, como antes; o Admin pode recalcular se o fato estiver nos registros.
 2. **Lista de Produtos da época.** O ticket pede a lista gravada quando a Visita **começa**; hoje ela é gravada quando a Visita é **concluída**
    (o início de Visita não foi alterado para não colidir com outros trabalhos). Mudança de vínculo no meio da Visita entra na nota.
 3. **"Não encontrei produtos" contra "PDV sem Produtos vinculados".** O cadastro vence: sem Produtos vinculados, os três Pilares saem da Visita em vez de valerem 0.

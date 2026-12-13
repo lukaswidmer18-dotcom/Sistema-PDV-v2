@@ -472,6 +472,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
   const [pendingNotice, setPendingNotice] = useState("");
   const [boxes, setBoxes] = useState("0");
   const [noProducts, setNoProducts] = useState(false);
+  const [allAvailable, setAllAvailable] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [cacheNotice, setCacheNotice] = useState("");
   const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null);
@@ -489,7 +490,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
 
   useEffect(() => {
     const draft = active ? readFinishDraft(browserStorage(), user.id, active.id) : null;
-    setBoxes(draft?.boxes || "0"); setNoProducts(draft?.noProducts ?? false); setVisitError("");
+    setBoxes(draft?.boxes || "0"); setNoProducts(draft?.noProducts ?? false); setAllAvailable(draft?.allAvailable ?? false); setVisitError("");
   }, [active?.id]);
 
   function applyPackage(data: FieldPackage, fromNetwork = false) {
@@ -668,6 +669,10 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
     return true;
   }
 
+  // "Todos disponíveis" só vale sem Ruptura listada e sem "Não encontrei produtos" (ticket 12, item 4; ticket 09).
+  const hasStockout = formRecords.some((record) => record.kind === "stockout");
+  const allAvailableOn = allAvailable && !hasStockout && !noProducts;
+
   async function finish(event: FormEvent) {
     event.preventDefault();
     if (!active) return;
@@ -677,7 +682,7 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
       setVisitError(""); setNotice(""); setVisitPhase("reading");
       try {
         const position = await readPositionResult();
-        const payload = { boxesGenerated: Number(boxes), noProductsFound: noProducts, ...positionFields(position) };
+        const payload = { boxesGenerated: Number(boxes), noProductsFound: noProducts, allAvailable: allAvailableOn, ...positionFields(position) };
         if (!online) { queueClosing("finish", payload, null); return; }
         setVisitPhase("sending");
         try {
@@ -814,8 +819,10 @@ function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onL
           <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando etapas"><span className="skeleton-block large"/></div>}><VisitChecklist key={active.id} visitId={active.id} online={online} onReadinessChange={setPhotoGate}/></Suspense>
           {closingPending ? <div className="closing-pending" role="status"><p><strong>Encerramento guardado neste aparelho.</strong> {closingPending.rejected ? closingPending.error : "Ele será enviado quando houver conexão e sessão."}</p><button className="ghost-button" type="button" onClick={() => { setPendingNotice(""); setShowPending(true); }}>Ver envios</button></div> : null}
           <form className="record-form" onSubmit={finish}><label>Caixas abertas<input type="number" min="0" step="1" inputMode="numeric" value={boxes} onChange={(event) => { setBoxes(event.target.value); saveFinishDraft(browserStorage(), user.id, active.id, { boxes: event.target.value }); }} required /></label>
-            <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => { setNoProducts(event.target.checked); saveFinishDraft(browserStorage(), user.id, active.id, { noProducts: event.target.checked }); }} /> Não encontrei produtos</label>
+            <label className="check-row"><input type="checkbox" checked={noProducts} disabled={formRecords.length>0} onChange={(event) => { setNoProducts(event.target.checked); if (event.target.checked) setAllAvailable(false); saveFinishDraft(browserStorage(), user.id, active.id, event.target.checked ? { noProducts: true, allAvailable: false } : { noProducts: false }); }} /> Não encontrei produtos</label>
             {formRecords.length>0?<p className="form-note">Já há Produtos registrados nesta Visita; mantenha essa opção desmarcada.</p>:null}
+            <label className="check-row"><input type="checkbox" checked={allAvailableOn} disabled={noProducts || hasStockout} onChange={(event) => { setAllAvailable(event.target.checked); saveFinishDraft(browserStorage(), user.id, active.id, { allAvailable: event.target.checked }); }} /> Todos disponíveis (nenhum Produto em ruptura)</label>
+            {hasStockout ? <p className="form-note">Há Ruptura registrada nesta Visita; "Todos disponíveis" fica desligado.</p> : !allAvailableOn && !noProducts ? <p className="form-note">Sem Ruptura listada nem "Todos disponíveis", a Disponibilidade da nota fica 0.</p> : null}
             <ErrorNotice error={visitError} />
             <button className="primary-button" type="submit" disabled={visitPhase !== null || Boolean(closingPending) || !photoGate.ready}><CheckCircle2 size={17} />{finishLabel}</button>
             {!photoGate.ready ? <p className="form-note">Complete as fotos e etapas acima para finalizar a Visita.</p> : null}

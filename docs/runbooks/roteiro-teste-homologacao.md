@@ -74,7 +74,7 @@ Guia: `docs/runbooks/nota-de-execucao-perfeita.md`.
 
 1. Como Promotor, conclua uma Visita com Ruptura, Validade e Preço registrados. Como Admin, abra Visitas → Detalhes: aparece a nota e a decomposição por Pilar (peso padrão 50/30/20).
 2. Desempenho: "Nota média" e a coluna por Promotor, por PDV e por Região. Visita incompleta ou anulada fica "Sem nota", que é diferente de 0.
-3. **Atenção ao interpretar:** o app ainda não tem o botão "Todos disponíveis". Quem encontra tudo disponível recebe Disponibilidade 0 (a etapa só conta como feita com ao menos um Produto em ruptura). Não use a nota para julgar Promotor real até o dono do produto decidir isso.
+3. **"Todos disponíveis":** na tela de encerramento da Visita, marque "Todos disponíveis" sem listar Ruptura: Disponibilidade 100. Sem Ruptura listada e sem a marca, 0 (o app avisa). A marca não vale junto com "Não encontrei produtos" nem com Ruptura registrada (o app a desliga; o servidor recusa com 422). Exige a migration 0032 (ainda não aplicada na homologação).
 4. Mudar pesos só pela API (`PUT /api/score/config`, soma 100); não há tela. Visitas anteriores à 0028 aparecem como "nota pendente" até o Admin recalcular uma a uma.
 
 ## 9. Vínculo do Aparelho (Admin → Cadastros → Aparelhos)
@@ -99,13 +99,12 @@ Guia: `docs/runbooks/rotinas-agendadas.md`. Cron `7 * * * *`: encerra Jornada e 
 
 ## Decisões pendentes do dono do produto (levantadas ao construir)
 
-1. **Disponibilidade 0** quando tudo está disponível (falta o botão "Todos disponíveis" e guardar a conclusão da etapa).
-2. **Desvincular Aparelho** mantém 7 dias de envio por padrão; inverter para cortar na hora?
-3. **Supervisor** não é vinculado a Aparelho (usa o mesmo login do painel); separar sessões de app e painel antes.
-4. **Retenção** não percorre Empresa suspensa; o nome do Vendedor da Degustação ainda não é apagado; o PDF da Degustação conta 12 meses da data do evento (talvez da decisão).
-5. **Admin Terceiro** pode liberar Aparelho, importar planilha e mexer em pesos: intencional (ticket 05)?
-6. **Importação:** limite de 5.000 linhas (ticket dizia 10.000); Rota tudo-ou-nada por Promotor e dia; login "indisponível" revela que o nome existe em outra Empresa.
-7. **Frequência:** filtro de Promotor (última Visita dele ou Rota dele de hoje em diante); PDVs já existentes ficam Classe C (30 dias) até o Admin classificar.
+1. **Desvincular Aparelho** mantém 7 dias de envio por padrão; inverter para cortar na hora?
+2. **Supervisor** não é vinculado a Aparelho (usa o mesmo login do painel); separar sessões de app e painel antes.
+3. **Retenção** não percorre Empresa suspensa; o nome do Vendedor da Degustação ainda não é apagado; o PDF da Degustação conta 12 meses da data do evento (talvez da decisão).
+4. **Admin Terceiro** pode liberar Aparelho, importar planilha e mexer em pesos: intencional (ticket 05)?
+5. **Importação:** limite de 5.000 linhas (ticket dizia 10.000); Rota tudo-ou-nada por Promotor e dia; login "indisponível" revela que o nome existe em outra Empresa.
+6. **Frequência:** filtro de Promotor (última Visita dele ou Rota dele de hoje em diante); PDVs já existentes ficam Classe C (30 dias) até o Admin classificar.
 
 ## O que ainda bloqueia teste com dados reais
 

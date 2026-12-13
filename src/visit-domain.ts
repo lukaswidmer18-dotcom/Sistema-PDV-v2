@@ -12,6 +12,8 @@ export type VisitCompletionInput = {
   facadePhotoCount: number;
   validityCount: number;
   noProductsFound: boolean;
+  /** "Todos disponíveis": conclui a etapa de Ruptura sem listar Produto. */
+  allAvailable?: boolean;
   boxesGenerated: number;
   requiredChecklistCount: number;
   completedRequiredChecklistCount: number;
@@ -199,6 +201,8 @@ export function validateVisitCompletion(input: VisitCompletionInput): string[] {
   if (input.noProductsFound && ((input.stockoutCount ?? 0) > 0 || (input.priceCheckCount ?? 0) > 0)) {
     errors.push("Não encontrei produtos exclui Ruptura e Pesquisa de preço");
   }
+  if (input.allAvailable && input.noProductsFound) errors.push("Todos disponíveis não vale com Não encontrei produtos");
+  if (input.allAvailable && (input.stockoutCount ?? 0) > 0) errors.push("Todos disponíveis exclui Ruptura registrada");
   return errors;
 }
 

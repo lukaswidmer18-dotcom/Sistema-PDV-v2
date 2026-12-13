@@ -60,7 +60,7 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 
 ## Open questions
 
-- Decidir o que o código assumiu em 12/12/2026: Disponibilidade 0 quando tudo está disponível, padrão de 7 dias de envio ao desvincular Aparelho, Supervisor sem vínculo de Aparelho, retenção para Empresa suspensa, Admin Terceiro nas novas telas, limite de 5.000 linhas na planilha (lista completa no roteiro de homologação).
+- Decidir o que o código assumiu em 12/12/2026: padrão de 7 dias de envio ao desvincular Aparelho, Supervisor sem vínculo de Aparelho, retenção para Empresa suspensa, Admin Terceiro nas novas telas, limite de 5.000 linhas na planilha (lista completa no roteiro de homologação).
 - Concluir a separação por um D1 operacional por Empresa prevista na ADR 0004 antes de cadastrar Clientes independentes em produção.
 - Exigir MFA no login Master antes de usar a Central com dados reais.
 
