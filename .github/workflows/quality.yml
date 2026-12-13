@@ -26,6 +26,9 @@ jobs:
       - name: Run domain tests
         run: npm test
 
+      - name: Run contract suite
+        run: npm run test:contracts
+
       - name: Check TypeScript
         run: npm run typecheck
 
