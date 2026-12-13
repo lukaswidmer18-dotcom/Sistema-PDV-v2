@@ -6,8 +6,8 @@ Credenciais não ficam no repositório. Para entrar como Admin da homologação,
 
 ## Estado aplicado na homologação
 
-- Migrations 0001–0024 e 0026 a 0031 aplicadas nos três bancos (controle, Empresa homologação, Empresa Sabor da Terra). Não existe 0025. Em 12/12/2026 a D1 real confirmou as tabelas novas (`import_batches`, `score_configs`, `visit_scores`, `user_devices`, `device_release_requests`, `device_events`, `scheduled_runs`) e as colunas `pdvs.pdv_class`, `pdvs.activated_at`, `sessions.device_hash` e `sessions.sync_only_until`.
-- Código publicado em homologação (versão `01dafb53-d190-4f40-b5c1-bca950ac711b`, branch `feat/primor-fase1-lacunas`), com o Cron Trigger `7 * * * *` ligado só aqui.
+- Migrations 0001–0024 e 0026 a 0032 aplicadas nos três bancos (controle, Empresa homologação, Empresa Sabor da Terra). Não existe 0025. Em 12/12/2026 a D1 real confirmou as tabelas novas (`import_batches`, `score_configs`, `visit_scores`, `user_devices`, `device_release_requests`, `device_events`, `scheduled_runs`) e as colunas `pdvs.pdv_class`, `pdvs.activated_at`, `sessions.device_hash` e `sessions.sync_only_until`. A 0032 (`visits.all_available`) foi aplicada em 12/12/2026 e a coluna existe nos três bancos.
+- Código publicado em homologação (versão `ab1754b8-2a13-483c-84ac-beda9da9036a`, branch `feat/todos-disponiveis`, que inclui a `feat/primor-fase1-lacunas`), com o Cron Trigger `7 * * * *` ligado só aqui.
 - Fumaça externa depois do deploy: página inicial, manifest, `sw.js` e configuração pública da Degustação respondem 200; as rotas novas (`/api/devices`, `/api/imports`, `/api/frequency/overdue`, `/api/score/config`, `/api/visits/:id/score`, `/api/master/scheduled/runs`) respondem 401 sem login. **Nenhuma tela nova foi aberta com usuário logado nem em aparelho real; o cron ainda não foi conferido.**
 - `pragma_table_info` e `json_each` confirmados na D1 real (usados pela verificação de provisionamento e pelo Desempenho).
 - Turnstile: chave de site configurada; o secret é um Worker secret (ver `degustacao-turnstile.md`).
@@ -74,7 +74,7 @@ Guia: `docs/runbooks/nota-de-execucao-perfeita.md`.
 
 1. Como Promotor, conclua uma Visita com Ruptura, Validade e Preço registrados. Como Admin, abra Visitas → Detalhes: aparece a nota e a decomposição por Pilar (peso padrão 50/30/20).
 2. Desempenho: "Nota média" e a coluna por Promotor, por PDV e por Região. Visita incompleta ou anulada fica "Sem nota", que é diferente de 0.
-3. **"Todos disponíveis":** na tela de encerramento da Visita, marque "Todos disponíveis" sem listar Ruptura: Disponibilidade 100. Sem Ruptura listada e sem a marca, 0 (o app avisa). A marca não vale junto com "Não encontrei produtos" nem com Ruptura registrada (o app a desliga; o servidor recusa com 422). Exige a migration 0032 (ainda não aplicada na homologação).
+3. **"Todos disponíveis":** na tela de encerramento da Visita, marque "Todos disponíveis" sem listar Ruptura: Disponibilidade 100. Sem Ruptura listada e sem a marca, 0 (o app avisa). A marca não vale junto com "Não encontrei produtos" nem com Ruptura registrada (o app a desliga; o servidor recusa com 422). Exige a migration 0032 (já aplicada na homologação).
 4. Mudar pesos só pela API (`PUT /api/score/config`, soma 100); não há tela. Visitas anteriores à 0028 aparecem como "nota pendente" até o Admin recalcular uma a uma.
 
 ## 9. Vínculo do Aparelho (Admin → Cadastros → Aparelhos)
