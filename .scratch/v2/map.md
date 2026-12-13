@@ -67,7 +67,7 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 ## Próximos passos
 
 - Abrir as telas novas em navegador logado na homologação e rodar o roteiro (`docs/runbooks/roteiro-teste-homologacao.md`, seções 6 a 10); conferir uma execução real do Cron.
-- Ainda sem código: antifraude (ticket 10), Pendências com Web Push (ticket 25), fila offline com assinatura por registro (ticket 08), Ranking e telas do Promotor para a nota, Pilares do Checklist, desfazer e geocodificação da importação, Revisão da Rota e Repetição.
+- Ainda sem código: antifraude (ticket 10), Pendências com Web Push (ticket 25), fila offline com assinatura por registro (ticket 08), Justificativa e Cobertura com Justificativa, resultado da Visita e "nota ao sincronizar" no app, Pilares do Checklist, desfazer e geocodificação da importação, Revisão da Rota e Repetição.
 - Primeira especificação técnica: [Visita completa](specs/01-visita-completa.md). Detalhar os demais módulos e converter as especificações em tarefas de implementação com `/to-spec` e `/to-tickets`.
 - Concluir os itens humanos dos tickets 16, 18, 19 e 28 e rodar o protótipo de aparelhos reais do ticket 17. Esses itens já têm perguntas e critérios registrados nos próprios tickets.
 

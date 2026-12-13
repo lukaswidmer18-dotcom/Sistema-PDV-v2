@@ -75,7 +75,9 @@ Guia: `docs/runbooks/nota-de-execucao-perfeita.md`.
 1. Como Promotor, conclua uma Visita com Ruptura, Validade e Preço registrados. Como Admin, abra Visitas → Detalhes: aparece a nota e a decomposição por Pilar (peso padrão 50/30/20).
 2. Desempenho: "Nota média" e a coluna por Promotor, por PDV e por Região. Visita incompleta ou anulada fica "Sem nota", que é diferente de 0.
 3. **"Todos disponíveis":** na tela de encerramento da Visita, marque "Todos disponíveis" sem listar Ruptura: Disponibilidade 100. Sem Ruptura listada e sem a marca, 0 (o app avisa). A marca não vale junto com "Não encontrei produtos" nem com Ruptura registrada (o app a desliga; o servidor recusa com 422). Exige a migration 0032 (já aplicada na homologação).
-4. Mudar pesos só pela API (`PUT /api/score/config`, soma 100); não há tela. Visitas anteriores à 0028 aparecem como "nota pendente" até o Admin recalcular uma a uma.
+4. **Ranking (Admin):** Desempenho → aba por Promotor: colunas Posição e Ranking (50% Nota média + 50% Cobertura). Promotor sem Rota fechada no período aparece "Sem posição" com o motivo, nunca 0. Para ver posição é preciso Rota de dia já fechado (depois das 03:00 do dia seguinte).
+5. **"Seu mês" (Promotor):** aba Rota → cartão no topo com Nota média, Cobertura, posição ("2º de 5") e "Ver N PDV(s) não visitado(s)". Não pode aparecer nome nem nota de colega. Sem conexão o cartão some e a Rota funciona. Aba Histórico → "Ver nota" numa Visita completa mostra os Pilares.
+6. Mudar pesos só pela API (`PUT /api/score/config`, soma 100); não há tela. Visitas anteriores à 0028 aparecem como "nota pendente" até o Admin recalcular uma a uma.
 
 ## 9. Vínculo do Aparelho (Admin → Cadastros → Aparelhos)
 
@@ -114,5 +116,5 @@ Guia: `docs/runbooks/rotinas-agendadas.md`. Cron `7 * * * *`: encerra Jornada e 
 - Limite de CPU do plano Workers Free com PDF de 5 MiB: confirmar o plano e medir em homologação. O Cron com várias Empresas também não cabe nas 50 subrequisições do plano gratuito.
 - Sem limite por IP (sem WAF/DO) nem CSP; há limite por Empresa (pendentes, bytes, 60/hora).
 - Retenção de 12 meses: a rotina existe só na homologação e nunca rodou em dado vencido; produção não tem Cron e o jurídico ainda não validou os prazos.
-- Antifraude (ticket 10), Pendências e Web Push (ticket 25, precisa de chaves VAPID), fila offline completa com assinatura por registro (ticket 08), Ranking e telas do Promotor para a nota, desfazer da importação e geocodificação continuam sem código.
+- Antifraude (ticket 10), Pendências e Web Push (ticket 25, precisa de chaves VAPID), fila offline completa com assinatura por registro (ticket 08), Cobertura com Justificativa (a Justificativa não existe) e as telas de resultado e de "nota ao sincronizar" do Promotor para a nota, desfazer da importação e geocodificação continuam sem código.
 - Telas React testadas por testes de lógica e fumaça local, não em aparelhos reais (ticket 17). As telas novas (Importar planilhas, PDVs em atraso, Aparelhos, nota no detalhe da Visita) nem foram abertas num navegador.

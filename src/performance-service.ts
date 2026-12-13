@@ -1,6 +1,7 @@
 import { aggregatePerformanceQueries, performanceQueries } from "./performance-queries";
 import { figuresFromSums, loadRegionScoreSums, loadScoreSummary } from "./execution-score-queries";
 import { localDateInTimeZone } from "./visit-domain";
+import { buildRanking } from "./ranking";
 import { routeDayCutoffs, summarizeAggregatePerformance, summarizePerformance, type DailyRow, type PlannedRow, type RegionPlannedRow, type RegionVisitRow, type VisitRow } from "./performance-domain";
 
 /**
@@ -33,7 +34,7 @@ export async function loadPerformance(db: D1Database, scope: PerformanceScope, n
     const sums = await loadRegionScoreSums(db, companyId, from, to);
     const visibleIds = new Set(summary.regions.map((region) => region.id));
     return {
-      from, to, promoters: [] as never[], ...summary,
+      from, to, promoters: [] as never[], ranking: { ranked: 0, unranked: 0 }, ...summary,
       totals: { ...summary.totals, ...figuresFromSums([sums.total]) },
       regions: summary.regions.map((region) => ({ ...region, ...figuresFromSums(sums.regions.filter((row) => row.id === region.id)) })),
       otherRegions: summary.otherRegions ? { ...summary.otherRegions, ...figuresFromSums(sums.regions.filter((row) => !visibleIds.has(row.id))) } : null,
@@ -52,9 +53,16 @@ export async function loadPerformance(db: D1Database, scope: PerformanceScope, n
   const summary = summarizePerformance(planned.results, visits.results, daily.results, period);
   const scores = await loadScoreSummary(db, companyId, from, to, regionId);
   const scoreByPromoter = new Map(scores.promoters.map((row) => [row.id, row]));
+  const promoters = summary.promoters.map((row) => ({ ...row, score: scoreByPromoter.get(row.id)?.score ?? null, scoredVisits: scoreByPromoter.get(row.id)?.scoredVisits ?? 0 }));
+  // Ranking (ticket 12, itens 14 e 15): Nota média 50 + Cobertura 50. No Supervisor ele cobre só os Promotores da Região dele.
+  const ranking = buildRanking(promoters.map((row) => ({ id: row.id, name: row.name, planned: row.planned, covered: row.covered, score: row.score })));
+  const positionById = new Map(ranking.entries.map((entry) => [entry.id, entry]));
+  const reasonById = new Map(ranking.unranked.map((entry) => [entry.id, entry.reason]));
+  const ranked = promoters.map((row) => ({ ...row, position: positionById.get(row.id)?.position ?? null, rankScore: positionById.get(row.id)?.rankScore ?? null, noPositionReason: reasonById.get(row.id) ?? null }))
+    .sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name, "pt-BR"));
   return {
     from, to, totals: { ...summary.totals, ...scores.total }, daily: summary.daily,
-    promoters: summary.promoters.map((row) => ({ ...row, score: scoreByPromoter.get(row.id)?.score ?? null, scoredVisits: scoreByPromoter.get(row.id)?.scoredVisits ?? 0 })),
+    promoters: ranked, ranking: { ranked: ranking.entries.length, unranked: ranking.unranked.length },
     scoreByPdv: scores.pdvs, scoreByRegion: scores.regions,
   };
 }

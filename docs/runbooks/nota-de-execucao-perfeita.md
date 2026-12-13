@@ -71,10 +71,24 @@ A data de referência da Validade é o dia local da Visita.
 | `POST /api/visits/:id/score/recalculate` | Admin | Recalcula (veja acima). |
 | `GET /api/score/config` | Admin | Pesos vigentes (padrão se nunca configurado). |
 | `PUT /api/score/config` | Admin | Nova versão `{ "weights": { "availability", "validity", "price" } }`; recusa soma diferente de 100, pesos fracionados ou fora de 0 a 100. |
+| `GET /api/me/month` | Promotor | Seu mês: `score`, `coverage`, `position`, `total`, `noPositionReason` e `uncovered`. Nunca devolve colega. |
 | `GET /api/performance` | Admin, Supervisor, Diretoria (como antes) | Acrescenta `totals.score`/`scoredVisits`, `promoters[].score`, `scoreByPdv`, `scoreByRegion`. Diretoria: só `totals.score` e `regions[].score`/`otherRegions.score` (mesma regra de Região pequena). |
 
 A tela de Desempenho mostra a "Nota média" e a coluna por Promotor (ou por Região, para a Diretoria), mais a tabela por PDV e por Região para Admin e Supervisor.
 O detalhe da Visita do Admin mostra a nota e a decomposição por Pilar (`src/visit-score-panel.tsx`).
+
+## Ranking dos Promotores e "Seu mês"
+
+Itens 14, 15 e 17 do ticket 12. Código: `src/ranking.ts` (conta), `src/promoter-month.ts` e `src/month-routes.ts` (Promotor), `src/promoter-month-card.tsx` (tela).
+
+- **Conta:** 50% Nota média + 50% Cobertura, de 0 a 100, uma casa decimal. Pesos fixos, iguais em todas as Empresas.
+- **Nota média** é a média das notas das Visitas completas do mês. Promotor com Rota fechada e nenhuma Visita com nota entra com Nota média 0 na conta (sem redistribuir peso); a tela continua dizendo "Sem nota".
+- **Cobertura** é a que o Desempenho já usa: paradas de Rota encerradas com Visita completa ÷ paradas encerradas. O dia da Rota fecha às 03:00 locais do dia seguinte.
+- **Posição:** só quem tem ao menos uma parada encerrada. Quem não tem fica "Sem posição: sem Rota fechada no período", nunca 0 nem 100. Empate no mesmo valor divide a posição (1, 1, 3). Sem mínimo de Visitas e sem ajuste por território.
+- **Quem vê o quê:** o Admin vê todos os Promotores da Empresa e o Supervisor os da Região dele, com nome, posição, Ranking, Nota média e Cobertura (tela Desempenho, aba por Promotor). O Promotor vê só a própria posição ("12º de 40") e o total, sem nome nem nota de colega. A Diretoria não recebe Ranking por nome.
+- **Período:** o Promotor vê o mês corrente (do dia 1 até hoje, no fuso da Região dele). Admin e Supervisor escolhem o período (até 31 dias) na tela.
+- **"Seu mês" no app do Promotor:** cartão no topo da aba Rota com Nota média, Cobertura, posição e a lista dos PDVs de Rota fechada sem Visita completa (que contam como não visitados). `GET /api/me/month`, só Promotor. Sem conexão o cartão fica de fora e a Rota segue normal. No Histórico, a Visita completa tem "Ver nota" com os Pilares e o que não pontuou.
+- **Ainda sem Justificativa:** o sistema não tem a tabela nem o fluxo de Justificativa (ticket 09). Enquanto isso, todo PDV de Rota fechada sem Visita completa conta como não visitado. Quando a Justificativa aprovada existir, ela sai do denominador da Cobertura e o Ranking não muda, porque recebe os números prontos.
 
 ## Dúvidas decididas pelo critério mais conservador (o dono confirma)
 
@@ -94,7 +108,8 @@ O detalhe da Visita do Admin mostra a nota e a decomposição por Pilar (`src/vi
 - **Fluxo de correção e anulação pelo Admin.** Não existe no código (só a coluna `annulled_at`). As médias já excluem Visita anulada e o recálculo está exposto,
   mas ele precisa ser chamado depois de cada correção quando o fluxo existir.
 - **Visitas concluídas antes da migration 0028** aparecem como "nota pendente" até o Admin recalcular uma a uma (usa a configuração vigente e a lista atual); não há carga em lote.
-- **Ranking, Cobertura com Justificativa e telas do Promotor** (itens 9, 14 a 18 do ticket): fora desta entrega. A Cobertura mostrada no Desempenho segue a conta anterior.
+- **Cobertura com Justificativa** (item 9) e **Ranking de Regiões** (item 17 do ticket 20): fora desta entrega; a Justificativa não existe no sistema.
+- **Telas do Promotor** (itens 16 a 18): o cartão "Seu mês" e "Ver nota" no Histórico existem; faltam a nota na tela de resultado logo após encerrar a Visita, "nota ao sincronizar" para Visita ainda na fila, a marca "Anulada" com o motivo e "corrigida pelo Admin em dd/mm" no app (hoje a "Anulada" aparece só dentro da nota). O desenho tela a tela é o do ticket 29.
 - **Configuração padrão na criação da Empresa:** hoje ela é implícita (sem linha em `score_configs`, versão 0), não criada pelo comando técnico de criar Empresa.
 - **Painel do Admin para os pesos:** só a API existe; a tela de configuração não foi feita.
 - **Período padrão** da tela de Desempenho continua sendo os últimos 7 dias (o ticket fala no mês corrente).
