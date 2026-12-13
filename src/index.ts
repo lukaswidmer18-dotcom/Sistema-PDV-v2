@@ -7,7 +7,7 @@ import { validateExtraAnswers } from "./form-fields-domain";
 import { companyLocalDate, loadPerformance } from "./performance-service";
 import { listReviewFlags, resolveReviewFlag, supervisorRegion } from "./review-queue";
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, deriveReceiptCode, hasActivePdfContent, isPdfBytes, isUuid, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
-import { decideDegustation, degustationUsage, findDegustationByReceipt, findDegustationBySubmission, insertDegustationRequest, listDegustationRequests, purgeDegustationPdf, readDegustationPdf } from "./degustation-storage";
+import { decideDegustation, degustationRequestExists, degustationUsage, findDegustationByReceipt, findDegustationBySubmission, insertDegustationRequest, listDegustationRequests, purgeDegustationPdf, readDegustationPdf } from "./degustation-storage";
 import { verifyTurnstile } from "./turnstile";
 import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord } from "./form-record-storage";
 import { HTTPException } from "hono/http-exception";
@@ -94,14 +94,14 @@ async function currentUser(c: AuthContext) {
     const support = await c.env.DB.prepare(`SELECT ss.id,ss.company_id,ss.master_user_id,ss.reason FROM support_sessions ss JOIN master_users m ON m.id=ss.master_user_id AND m.active=1
       WHERE ss.token_hash=?1 AND ss.expires_at>datetime('now') AND ss.ended_at IS NULL`).bind(await hashToken(supportToken)).first<{id:string;company_id:string;master_user_id:string;reason:string}>();
     if(!support)return null;
-    const db=await companyDatabase(c,support.company_id);c.set("companyDb",db);
+    const db=await sessionCompanyDatabase(c,support.company_id);c.set("companyDb",db);
     const user=await db.prepare(`SELECT u.id,u.company_id,c.name AS company_name,'Suporte Primor' AS username,NULL AS email,'admin' AS role,u.active,NULL AS password_hash,0 AS must_change_password,NULL AS temporary_password_expires_at,?2 AS support_master_id,?3 AS support_session_id,?4 AS support_reason
       FROM users u JOIN companies c ON c.id=u.company_id WHERE u.company_id=?1 AND u.role='admin' AND u.active=1 ORDER BY u.created_at LIMIT 1`).bind(support.company_id,support.master_user_id,support.id,support.reason).first<UserRow>();
     return user;
   }
   const token = getCookie(c, sessionCookieName(c)); if (!token) return null;
   const user=await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at,s.sync_only_until FROM sessions s JOIN auth_users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
-  if(user)c.set("companyDb",await companyDatabase(c,user.company_id));
+  if(user)c.set("companyDb",await sessionCompanyDatabase(c,user.company_id));
   return user;
 }
 async function companyDatabase(c:AuthContext,companyId:string){
@@ -112,6 +112,14 @@ async function companyDatabase(c:AuthContext,companyId:string){
   const db=c.env[binding];
   if(!db||typeof (db as D1Database).prepare!=="function")throw new Error("Banco D1 da Empresa não está provisionado");
   return db as D1Database;
+}
+/** Banco da Empresa da sessão. Sem banco utilizável a requisição falha fechada (503 controlado) e nunca cai no banco de controle. */
+async function sessionCompanyDatabase(c:AuthContext,companyId:string){
+  try{return await companyDatabase(c,companyId);}
+  catch(error){
+    console.error(JSON.stringify({error:"company_database_unavailable",companyId,reason:error instanceof Error?error.message:"desconhecido",path:c.req.path}));
+    throw new HTTPException(503,{res:c.json({error:"Empresa sem banco operacional provisionado",code:"company_database_unavailable"},503)});
+  }
 }
 function companyBindingName(companyId:string){return `COMPANY_${companyId.replace(/[^a-zA-Z0-9]/g,"_").toUpperCase()}`;}
 function operationDatabase(c:AuthContext){
@@ -347,7 +355,8 @@ app.post("/master/companies/:id/admin", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
   const companyId = c.req.param("id"); const company = await c.env.DB.prepare("SELECT id,customer_id FROM companies WHERE id=?1").bind(companyId).first<{ id: string; customer_id: string | null }>();
   if (!company) return c.json({ error: "Empresa não encontrada" }, 404);
-  const db=await companyDatabase(c,companyId);
+  let db:D1Database;
+  try{db=await companyDatabase(c,companyId);}catch{return c.json({error:"Provisione o banco da Empresa antes de criar o primeiro Admin"},409);}
   const existing = await db.prepare("SELECT COUNT(*) AS count FROM users WHERE company_id=?1 AND role='admin'").bind(companyId).first<{ count: number }>();
   if (Number(existing?.count ?? 0)) return c.json({ error: "Esta Empresa já tem um Admin" }, 409);
   const body = await readJsonObject<{ username?: unknown; email?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
@@ -815,7 +824,7 @@ app.patch("/users/:id", async (c) => {
   await syncAuthUser(c,operationDatabase(c),target.id);
   return c.json({ ok: true });
 });
-app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
+app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); const removed = await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); if (Number(removed.meta?.changes ?? 0) === 0) return bad(c, "Usuário não encontrado", 404); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
 app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,username,role,region_id FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
 
 app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.pdv_class,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
@@ -932,7 +941,7 @@ app.patch("/pdvs/:id", async (c) => {
   ]);
   return c.json({ ok: true });
 });
-app.delete("/pdvs/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); await operationDatabase(c).prepare("UPDATE pdvs SET active=0 WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
+app.delete("/pdvs/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const removed = await operationDatabase(c).prepare("UPDATE pdvs SET active=0 WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); if (Number(removed.meta?.changes ?? 0) === 0) return bad(c, "PDV não encontrado", 404); return c.json({ ok: true }); });
 
 app.get("/products", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,name,brand,sku,suggested_price,active FROM products WHERE company_id=?1 ORDER BY name").bind(actor.company_id).all(); return c.json({ products: rows.results }); });
 app.post("/products", async (c) => {
@@ -956,7 +965,7 @@ app.post("/products", async (c) => {
     return c.json({ id }, 201);
   } catch { return bad(c, "SKU já cadastrado", 409); }
 });
-app.patch("/products/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await readJsonObject(c.req); if (!b) return bad(c, "Corpo da requisição inválido"); await operationDatabase(c).prepare("UPDATE products SET name=COALESCE(?1,name),brand=COALESCE(?2,brand),active=COALESCE(?3,active) WHERE id=?4 AND company_id=?5").bind(b.name ? cleanText(b.name) : null, b.brand === undefined ? null : cleanText(b.brand), b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"), actor.company_id).run(); return c.json({ ok: true }); });
+app.patch("/products/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const b = await readJsonObject(c.req); if (!b) return bad(c, "Corpo da requisição inválido"); const updated = await operationDatabase(c).prepare("UPDATE products SET name=COALESCE(?1,name),brand=COALESCE(?2,brand),active=COALESCE(?3,active) WHERE id=?4 AND company_id=?5").bind(b.name ? cleanText(b.name) : null, b.brand === undefined ? null : cleanText(b.brand), b.active === undefined ? null : b.active ? 1 : 0, c.req.param("id"), actor.company_id).run(); if (Number(updated.meta?.changes ?? 0) === 0) return bad(c, "Produto não encontrado", 404); return c.json({ ok: true }); });
 
 app.get("/pdvs/:id/products", async (c) => {
   const actor = await requireUser(c);
@@ -1878,14 +1887,19 @@ app.patch("/degustation/requests/:id/decision", async (c) => {
   const decision = validateDecision(await readJsonObject<{ status?: unknown; note?: unknown }>(c.req) ?? {});
   if (!decision.status || !decision.note) return bad(c, decision.error || "Decisão inválida");
   const saved = await decideDegustation(operationDatabase(c), { id: c.req.param("id"), companyId: auth.actor.company_id, actorId: auth.actor.id, supportSessionId: auth.actor.support_session_id ?? null, status: decision.status, note: decision.note });
-  return saved ? c.json({ ok: true }) : c.json({ error: "Solicitação já analisada ou não encontrada" }, 409);
+  if (saved) return c.json({ ok: true });
+  return await degustationRequestExists(operationDatabase(c), auth.actor.company_id, c.req.param("id"))
+    ? c.json({ error: "Solicitação já analisada" }, 409)
+    : c.json({ error: "Solicitação não encontrada" }, 404);
 });
 
 // Depois da decisão o PDF (dado de terceiros) pode ser apagado; o registro e a decisão ficam.
 app.delete("/degustation/requests/:id/pdf", async (c) => {
   const auth = await requireDegustationAdmin(c); if (!auth.actor) return auth.error;
   const id = c.req.param("id");
-  const purged = isUuid(id) && await purgeDegustationPdf(operationDatabase(c), auth.actor.company_id, id);
+  const db = operationDatabase(c);
+  if (!isUuid(id) || !(await degustationRequestExists(db, auth.actor.company_id, id))) return c.json({ error: "Solicitação não encontrada" }, 404);
+  const purged = await purgeDegustationPdf(db, auth.actor.company_id, id);
   return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));

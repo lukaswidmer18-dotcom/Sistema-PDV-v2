@@ -229,7 +229,7 @@ describe("análise pelo Admin", () => {
     await submitOk();
     const id = await firstRequestId();
     const response = await call(`/api/degustation/requests/${id}/decision`, { method: "PATCH", body: JSON.stringify({ status: "APPROVED", note: "indevido" }) }, `${COMPANY_B.slice(0, 4)}-admin`);
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(404);
     expect(tenantA.sqlite.prepare("SELECT status FROM degustation_requests WHERE id=?").get(id)).toEqual({ status: "PENDING" });
   });
 });
@@ -320,8 +320,8 @@ describe("descarte do anexo pelo Admin", () => {
     await call(`/api/degustation/requests/${id}/decision`, { method: "PATCH", body: JSON.stringify({ status: "REJECTED", note: "Fora do calendário" }) }, adminA());
     expect((await call(purgeUrl(id), { method: "DELETE" })).status).toBe(401);
     for (const role of ["supervisor", "diretoria", "promotor"]) expect((await call(purgeUrl(id), { method: "DELETE" }, `${COMPANY_A.slice(0, 4)}-${role}`)).status).toBe(403);
-    expect((await call(purgeUrl(id), { method: "DELETE" }, `${COMPANY_B.slice(0, 4)}-admin`)).status).toBe(409);
+    expect((await call(purgeUrl(id), { method: "DELETE" }, `${COMPANY_B.slice(0, 4)}-admin`)).status).toBe(404);
     expect(tenantA.sqlite.prepare("SELECT COUNT(*) AS n FROM degustation_pdf_chunks").get()).toEqual({ n: 1 });
-    expect((await call(purgeUrl("nao-e-id"), { method: "DELETE" }, adminA())).status).toBe(409);
+    expect((await call(purgeUrl("nao-e-id"), { method: "DELETE" }, adminA())).status).toBe(404);
   });
 });
