@@ -80,6 +80,11 @@ export async function readDegustationPdf(db: D1Database, companyId: string, id: 
   return { status: "ok", filename: meta.pdf_filename, bytes };
 }
 
+/** O pedido existe nesta Empresa? Separa "não encontrado" (404) de "já analisado" (409) sem revelar pedido de outra Empresa. */
+export async function degustationRequestExists(db: D1Database, companyId: string, id: string): Promise<boolean> {
+  return Boolean(await db.prepare("SELECT 1 AS found FROM degustation_requests WHERE id=?1 AND company_id=?2").bind(id, companyId).first());
+}
+
 /** Só decide pedido pendente. Devolve false se já foi decidido, não existe ou é de outra Empresa. */
 export async function decideDegustation(db: D1Database, input: { id: string; companyId: string; actorId: string; supportSessionId: string | null; status: "APPROVED" | "REJECTED"; note: string }): Promise<boolean> {
   const result = await db.prepare(`UPDATE degustation_requests SET status=?1,decision_note=?2,decided_by=?3,decided_support_session_id=?4,decided_at=datetime('now')
