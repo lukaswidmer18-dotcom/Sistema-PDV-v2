@@ -6,7 +6,7 @@ Visão do Admin: a Empresa A nunca vê nada da Empresa B, mesmo com ids copiados
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent (implementado em 13/12/2026; falta o aceite do dono do produto)
+**Status:** resolved (implementado e aceito pelo dono do produto em 13/12/2026)
 
 - [x] O teste semeia dados distintos em duas Empresas e dados "envenenados" nas tabelas operacionais do banco de controle, e, com a sessão da Empresa A, percorre todos os endpoints operacionais de leitura e de escrita (Regiões, PDVs, Produtos, Rotas, Jornadas, Visitas, fotos, Degustação, GPS, Desempenho, Revisão, Importação, Aparelhos, Frequência, nota e Ranking) e só devolve dado da Empresa A
 - [x] Pedir por id um recurso da Empresa B com a sessão da Empresa A devolve "não encontrado" (404), nunca 403 nem o recurso, e uma escrita com id da Empresa B não altera nada na Empresa B
@@ -15,7 +15,7 @@ Visão do Admin: a Empresa A nunca vê nada da Empresa B, mesmo com ids copiados
 - [x] Um teste varre os pontos do código que usam o banco de controle fora do caminho de autenticação e do Master, e falha se aparecer leitura ou gravação de tabela operacional por ele; a lista de usos permitidos fica explícita no teste
 - [x] Está registrado, por conferência no banco de homologação (e leitura somente, sem copiar dado), se o banco de controle guarda linhas nas tabelas operacionais herdadas das primeiras migrations; se guardar, o resultado e o plano de retirada (migração de "contrair" 30 dias depois) ficam no ticket e na ADR 0004
 - [x] A criação de uma Empresa nova pelo comando técnico (registrar banco, provisionar, ativar) tem teste do caminho feliz e do caso em que o esquema do banco está incompleto
-- [ ] O mapa deixa de listar "concluir a separação por um D1 por Empresa" em "Open questions" quando este ticket for aceito
+- [x] O mapa deixa de listar "concluir a separação por um D1 por Empresa" em "Open questions" quando este ticket for aceito
 
 ## Andamento
 
