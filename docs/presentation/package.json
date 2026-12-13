@@ -1,0 +1,11 @@
+{
+  "name": "primor-presentation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node apresentacao-primor.js"
+  },
+  "dependencies": {
+    "pptxgenjs": "4.0.1"
+  }
+}

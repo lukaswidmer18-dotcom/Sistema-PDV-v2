@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#17191d" />
+    <title>Primor · Painel — prévia de design</title>
+    <link rel="icon" href="./primor-tecla.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+      <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.5 5H13a4 4 0 0 1 0 8H10a4 4 0 0 0 0 8h5.5"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16.5 9"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="m10.3 4.4-7 12.1A2 2 0 0 0 5 19.5h14a2 2 0 0 0 1.7-3L13.7 4.4a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4m0 3h.01"/></symbol>
+      <symbol id="i-store" viewBox="0 0 24 24"><path d="M3 10v10h18V10M2 10l2-6h16l2 6M2 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0 2 2 0 0 0 2 0M9 20v-6h6v6"/></symbol>
+      <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Z"/><path d="m3.5 8.5 8.5 5 8.5-5M12 13.5V21M7.5 5.5l9 5"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2m16 0v-2a4 4 0 0 0-3-3.9M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-1a4 4 0 0 0 0-7.8"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 3 3 6-7"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6m-12 5h8m-8 4h8"/></symbol>
+      <symbol id="i-cup" viewBox="0 0 24 24"><path d="M8 21h8m-4-4v4M7 4h10l-1 8a4 4 0 0 1-8 0L7 4Zm10 2h3a2 2 0 0 1 0 4h-3M6 4h12M9 2h6"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1a1.7 1.7 0 1 1-2.4 2.4l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a1.7 1.7 0 1 1-3.4 0v-.2a1.7 1.7 0 0 0-2.9-1.2l-.1.1a1.7 1.7 0 1 1-2.4-2.4l.1-.1A1.7 1.7 0 0 0 4.2 12H4a1.7 1.7 0 1 1 0-3.4h.2a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a1.7 1.7 0 1 1 2.4-2.4l.1.1a1.7 1.7 0 0 0 2.9-1.2V2a1.7 1.7 0 1 1 3.4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a1.7 1.7 0 1 1 2.4 2.4l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.2a1.7 1.7 0 1 1 0 3.4h-.2a1.7 1.7 0 0 0-1.2 2.9Z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 13h4"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    </svg>
+
+    <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+    <div class="preview-label"><span class="preview-dot"></span> PRÉVIA VISUAL · DADOS FICTÍCIOS · NÃO É PRODUÇÃO</div>
+    <div class="dashboard-shell">
+      <aside class="sidebar glass-panel">
+        <a class="brand" href="#inicio"><img src="./primor-tecla.svg" alt="" /><span>Primor<small>Sistema de execução no PDV</small></span></a>
+        <button class="company-select" type="button"><span class="company-avatar">ET</span><span class="company-copy"><small>EMPRESA</small><strong>Empresa Teste</strong></span><span class="chevron">⌄</span></button>
+        <nav class="side-nav" aria-label="Navegação de demonstração">
+          <p class="nav-caption">VISÃO GERAL</p>
+          <button class="nav-item active" data-screen="Resumo"><svg><use href="#i-grid"/></svg>Resumo</button>
+          <p class="nav-caption">OPERAÇÃO DE CAMPO</p>
+          <button class="nav-item" data-screen="Rotas"><svg><use href="#i-route"/></svg>Rotas</button>
+          <button class="nav-item" data-screen="Visitas"><svg><use href="#i-check"/></svg>Visitas<span class="nav-count">5</span></button>
+          <button class="nav-item" data-screen="Revisão"><svg><use href="#i-alert"/></svg>Revisão<span class="nav-count alert">3</span></button>
+          <p class="nav-caption">CADASTROS</p>
+          <button class="nav-item" data-screen="PDVs"><svg><use href="#i-store"/></svg>PDVs</button>
+          <button class="nav-item" data-screen="Produtos"><svg><use href="#i-box"/></svg>Produtos</button>
+          <button class="nav-item" data-screen="Usuários"><svg><use href="#i-users"/></svg>Usuários</button>
+          <p class="nav-caption">INDICADORES</p>
+          <button class="nav-item" data-screen="Desempenho"><svg><use href="#i-chart"/></svg>Desempenho</button>
+          <button class="nav-item" data-screen="Degustação"><svg><use href="#i-cup"/></svg>Degustação</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <button class="nav-item muted" data-screen="Configuração"><svg><use href="#i-settings"/></svg>Configuração</button>
+          <div class="profile-row"><span class="profile-avatar">L</span><span class="profile-copy"><strong>Lukas Widmer</strong><small>Administrador</small></span><button class="icon-button" aria-label="Mais opções"><svg><use href="#i-more"/></svg></button></div>
+          <div class="session-state"><span class="online-dot"></span>Sessão ativa <span class="session-separator">·</span> Ambiente de teste</div>
+        </div>
+      </aside>
+
+      <main class="main-column" id="inicio">
+        <header class="topbar"><div class="crumb"><span class="crumb-icon"><svg><use href="#i-grid"/></svg></span><span>Visão geral</span><span class="slash">/</span><strong>Resumo</strong></div><div class="top-actions"><label class="search-box"><svg><use href="#i-search"/></svg><input id="search" type="search" placeholder="Buscar PDV ou promotor" /><kbd>⌘ K</kbd></label><button class="icon-button notification-button" id="notify" aria-label="Notificações"><svg><use href="#i-bell"/></svg><i></i></button><span class="top-avatar">LW</span></div></header>
+        <section class="welcome-row"><div><div class="eyebrow"><span class="pulse"></span> PAINEL DE OPERAÇÃO <span class="eyebrow-divider">·</span> QUARTA-FEIRA, 10 DE DEZEMBRO</div><h1>Bom dia, Lukas.</h1><p>Acompanhe as lojas e veja o que precisa de atenção hoje.</p></div><button class="primary-button" id="new-route"><svg><use href="#i-plus"/></svg>Nova rota</button></section>
+
+        <section class="metric-grid" aria-label="Indicadores de demonstração">
+          <article class="metric-card glass-panel"><div class="metric-top"><span class="metric-icon blue"><svg><use href="#i-check"/></svg></span><span class="metric-trend positive">+12,5%</span></div><span class="metric-label">Visitas hoje</span><div class="metric-value">38 <small>de 44</small></div><div class="metric-foot"><span>Execução da rota</span><span class="mini-spark spark-blue">▂▃▂▅▄▇▆</span></div></article>
+          <article class="metric-card glass-panel"><div class="metric-top"><span class="metric-icon orange"><svg><use href="#i-alert"/></svg></span><span class="metric-trend neutral">Atenção</span></div><span class="metric-label">Em andamento</span><div class="metric-value">05 <small>visitas</small></div><div class="metric-foot"><span>2 acima de 30 min</span><span class="mini-spark spark-orange">▂▅▄▃▆▅▇</span></div></article>
+          <article class="metric-card glass-panel"><div class="metric-top"><span class="metric-icon violet"><svg><use href="#i-users"/></svg></span><span class="metric-trend positive">+2 hoje</span></div><span class="metric-label">Promotores ativos</span><div class="metric-value">18 <small>na rua</small></div><div class="metric-foot"><span>Equipe de campo</span><span class="mini-spark spark-violet">▃▂▄▅▃▆▇</span></div></article>
+          <article class="metric-card glass-panel"><div class="metric-top"><span class="metric-icon green"><svg><use href="#i-chart"/></svg></span><span class="metric-trend positive">No ritmo</span></div><span class="metric-label">Cobertura</span><div class="metric-value">82<small>%</small></div><div class="metric-foot"><span>Visitas concluídas</span><span class="mini-spark spark-green">▂▃▄▃▅▆▇</span></div></article>
+        </section>
+
+        <section class="charts-grid">
+          <article class="panel glass-panel trend-panel"><div class="panel-heading"><div><p class="eyebrow">EXECUÇÃO DE CAMPO</p><h2>Visitas concluídas <span class="heading-period">· últimos 7 dias</span></h2></div><div class="segmented" role="group" aria-label="Período"><button class="period active" data-period="7 dias">7 dias</button><button class="period" data-period="30 dias">30 dias</button></div></div><div class="chart-summary"><strong>38 <span>visitas</span></strong><span class="trend-note">↑ 12,5% <small>vs. semana anterior</small></span></div><svg class="trend-chart" viewBox="0 0 640 220" role="img" aria-label="Gráfico ilustrativo de visitas concluídas nos últimos sete dias"><defs><linearGradient id="area-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#6385ff" stop-opacity=".34"/><stop offset="1" stop-color="#6385ff" stop-opacity="0"/></linearGradient><linearGradient id="line-stroke"><stop stop-color="#6aa7ff"/><stop offset="1" stop-color="#947aff"/></linearGradient></defs><path class="chart-gridline" d="M0 30H640M0 80H640M0 130H640M0 180H640"/><path class="chart-area" d="M10 162 C55 145 55 107 100 121 S165 163 205 124 S269 52 310 75 S371 143 411 99 S468 55 505 79 S562 136 600 72 S620 65 635 38 L635 190 L10 190Z"/><path class="chart-line" d="M10 162 C55 145 55 107 100 121 S165 163 205 124 S269 52 310 75 S371 143 411 99 S468 55 505 79 S562 136 600 72 S620 65 635 38"/><circle class="chart-point" cx="310" cy="75" r="5"/><circle class="chart-point latest" cx="635" cy="38" r="5"/><text x="8" y="212">QUI</text><text x="105" y="212">SEX</text><text x="205" y="212">SÁB</text><text x="305" y="212">DOM</text><text x="405" y="212">SEG</text><text x="505" y="212">TER</text><text x="605" y="212">QUA</text></svg></article>
+          <article class="panel glass-panel status-panel"><div class="panel-heading"><div><p class="eyebrow">ACOMPANHAMENTO</p><h2>Estado das visitas</h2></div><button class="icon-button" aria-label="Mais opções"><svg><use href="#i-more"/></svg></button></div><div class="status-total"><strong>44</strong><span>visitas planejadas</span></div><div class="status-bars"><div class="status-row"><span class="status-dot completed"></span><span>Concluídas</span><strong>38</strong><div class="bar-track"><i style="--bar:86%;--fill:#5c91ff"></i></div></div><div class="status-row"><span class="status-dot progress"></span><span>Em andamento</span><strong>5</strong><div class="bar-track"><i style="--bar:42%;--fill:#f5a65f"></i></div></div><div class="status-row"><span class="status-dot pending"></span><span>Pendentes</span><strong>1</strong><div class="bar-track"><i style="--bar:18%;--fill:#9b83ff"></i></div></div></div><div class="panel-foot"><span>Atualizado agora</span><span class="live-indicator"><i></i> ao vivo</span></div></article>
+        </section>
+
+        <section class="lower-grid">
+          <article class="panel glass-panel visits-panel"><div class="panel-heading"><div><p class="eyebrow">ÚLTIMA ATIVIDADE</p><h2>Visitas recentes</h2></div><button class="text-button" id="all-visits">Ver todas <svg><use href="#i-arrow"/></svg></button></div><div class="visit-table-wrap"><table class="visit-table"><thead><tr><th>PDV / PROMOTOR</th><th>HORÁRIO</th><th>STATUS</th><th></th></tr></thead><tbody id="visit-rows">
+            <tr data-search="supermercado estrela carla menezes"><td><span class="store-icon store-blue"><svg><use href="#i-store"/></svg></span><span class="visit-name"><strong>Supermercado Estrela</strong><small>Carla Menezes · Zona Norte</small></span></td><td>13:24</td><td><span class="status-pill done">Concluída</span></td><td><button class="icon-button row-more" aria-label="Mais opções"><svg><use href="#i-more"/></svg></button></td></tr>
+            <tr data-search="mercado bom preço rafael costa centro"><td><span class="store-icon store-orange"><svg><use href="#i-store"/></svg></span><span class="visit-name"><strong>Mercado Bom Preço</strong><small>Rafael Costa · Centro</small></span></td><td>13:18</td><td><span class="status-pill progress-pill">Em andamento</span></td><td><button class="icon-button row-more" aria-label="Mais opções"><svg><use href="#i-more"/></svg></button></td></tr>
+            <tr data-search="emporio central juliana rocha zona sul"><td><span class="store-icon store-violet"><svg><use href="#i-store"/></svg></span><span class="visit-name"><strong>Empório Central</strong><small>Juliana Rocha · Zona Sul</small></span></td><td>13:06</td><td><span class="status-pill done">Concluída</span></td><td><button class="icon-button row-more" aria-label="Mais opções"><svg><use href="#i-more"/></svg></button></td></tr>
+            <tr data-search="rede popular unidade 12 diego lima leste"><td><span class="store-icon store-green"><svg><use href="#i-store"/></svg></span><span class="visit-name"><strong>Rede Popular · Unidade 12</strong><small>Diego Lima · Zona Leste</small></span></td><td>12:52</td><td><span class="status-pill review-pill">Revisão</span></td><td><button class="icon-button row-more" aria-label="Mais opções"><svg><use href="#i-more"/></svg></button></td></tr>
+          </tbody></table><p class="no-results" id="no-results" hidden>Nenhuma visita corresponde à busca.</p></div></article>
+          <article class="panel glass-panel quick-panel"><div class="panel-heading"><div><p class="eyebrow">ATALHOS</p><h2>Próximos passos</h2></div></div><button class="quick-row" data-screen="PDVs"><span class="quick-number">01</span><span><strong>Cadastrar novo PDV</strong><small>Amplie sua cobertura</small></span><svg><use href="#i-arrow"/></svg></button><button class="quick-row" data-screen="Usuários"><span class="quick-number">02</span><span><strong>Convidar promotor</strong><small>Equipe de campo</small></span><svg><use href="#i-arrow"/></svg></button><button class="quick-row" data-screen="Rotas"><span class="quick-number">03</span><span><strong>Planejar uma rota</strong><small>Organize as visitas</small></span><svg><use href="#i-arrow"/></svg></button></article>
+        </section>
+      </main>
+
+      <aside class="right-rail">
+        <article class="panel glass-panel coverage-panel"><div class="panel-heading"><div><p class="eyebrow">META OPERACIONAL</p><h2>Cobertura da rota</h2></div><span class="period-chip">HOJE</span></div><div class="gauge-wrap"><svg viewBox="0 0 220 132" role="img" aria-label="Cobertura demonstrativa de 82 por cento"><defs><linearGradient id="gauge-stroke"><stop stop-color="#6ba7ff"/><stop offset="1" stop-color="#8f7bff"/></linearGradient></defs><path class="gauge-track" d="M22 112 A88 88 0 0 1 198 112"/><path class="gauge-value" d="M22 112 A88 88 0 0 1 198 112" pathLength="100" stroke-dasharray="82 100"/></svg><div class="gauge-number"><strong>82<span>%</span></strong><small>da meta de hoje</small></div></div><div class="gauge-scale"><span>0</span><span>Meta 90%</span><span>100</span></div><div class="coverage-progress"><span style="width:82%"></span></div><p class="coverage-foot"><span>36 de 44 visitas concluídas</span><strong>+8,2%</strong></p></article>
+        <article class="panel glass-panel attention-panel"><div class="panel-heading"><div><p class="eyebrow">FILA DE REVISÃO</p><h2>Precisa de atenção</h2></div><span class="attention-count">3</span></div><div class="attention-list">
+          <button class="attention-item" data-screen="Revisão"><span class="attention-icon orange"><svg><use href="#i-alert"/></svg></span><span class="attention-copy"><strong>Foto de fachada</strong><small>Mercado do Vale · há 8 min</small></span><span class="attention-state bounced">Revisar</span></button>
+          <button class="attention-item" data-screen="Revisão"><span class="attention-icon violet"><svg><use href="#i-file"/></svg></span><span class="attention-copy"><strong>Visita sem observação</strong><small>Super Mais · há 22 min</small></span><span class="attention-state waiting">Pendente</span></button>
+          <button class="attention-item" data-screen="Revisão"><span class="attention-icon blue"><svg><use href="#i-check"/></svg></span><span class="attention-copy"><strong>Validade do produto</strong><small>Empório Sul · há 35 min</small></span><span class="attention-state waiting">Pendente</span></button>
+        </div><button class="outline-button" id="review-queue">Abrir fila de revisão <svg><use href="#i-arrow"/></svg></button></article>
+        <article class="mini-note"><span class="note-spark">✦</span><span><strong>Prévia de interface</strong><small>Indicadores e nomes são fictícios. A tela não consulta nem altera dados do sistema.</small></span></article>
+      </aside>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./preview.js" defer></script>
+  </body>
+</html>
