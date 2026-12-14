@@ -4,6 +4,13 @@ import { localDateInTimeZone } from "../src/visit-domain";
 import { createTestDatabase } from "./d1-sqlite";
 
 /** JPEG sintético válido para os testes: assinatura FF D8 FF, preenchimento determinístico e marcador de fim FF D9. */
+let photoSeed = 0;
+/**
+ * Semente única por foto de teste. O conteúdo depende da semente módulo 251, então sorteá-la repetia o conteúdo de vez em quando
+ * e o servidor recusava a segunda foto como "duplicate_photo" (falha intermitente no CI). Contador não repete dentro de 251 fotos.
+ */
+export function nextPhotoSeed(): number { photoSeed = (photoSeed % 250) + 1; return photoSeed; }
+
 export function makeJpeg(size = 4096, seed = 1): Uint8Array {
   const bytes = new Uint8Array(size);
   for (let index = 0; index < size; index += 1) bytes[index] = (index * 31 + seed * 17) % 251;
@@ -87,7 +94,7 @@ export async function createWorld() {
     return rows.map((row) => row.id);
   }
   function photoForm(fields: { kind: string; clientId?: string; checklistItemId?: string; bytes?: Uint8Array; sha256?: string | null; filename?: string }) {
-    const bytes = fields.bytes ?? makeJpeg(4096, Math.floor(Math.random() * 1000));
+    const bytes = fields.bytes ?? makeJpeg(4096, nextPhotoSeed());
     const form = new FormData();
     form.set("kind", fields.kind);
     form.set("clientId", fields.clientId ?? crypto.randomUUID());
