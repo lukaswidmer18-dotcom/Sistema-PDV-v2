@@ -5,6 +5,7 @@ import { browserStorage, clearFinishDraft, closingPendingId, readFinishDraft } f
 import { geoFailureMessage, type GeoResult, positionFields, readPositionResult } from "./geo-position";
 import { requestJson } from "./app-helpers";
 import { type Journey } from "./app-types";
+import type { LunchState } from "./lunch";
 import { ApiError, errorMessage, isNetworkFailure, isRetryableLater } from "./api-client";
 import type { User } from "./app-types";
 import type { PromoterData } from "./use-promoter-data";
@@ -17,6 +18,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     setError,
     setJourney,
     setJourneyKnown,
+    setLunch,
     setTab,
     refreshJourney,
     journey,
@@ -29,6 +31,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     formRecords,
   } = data;
   const [journeyPhase, setJourneyPhase] = useState<ActionPhase>(null);
+
+  const [lunchBusy, setLunchBusy] = useState(false);
 
   const [visitError, setVisitError] = useState("");
 
@@ -116,10 +120,29 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           return;
         }
         setJourney(null);
+        setLunch(null);
         noPositionNotice(position, "Jornada encerrada.");
         await refreshQuietly();
       } finally {
         setJourneyPhase(null);
+      }
+    });
+  }
+
+  /** Saída e retorno do Almoço: o servidor grava o próprio relógio; o app não manda horário nem posição. */
+  async function registerLunch(step: "leave" | "return") {
+    await withLock(async () => {
+      setError("");
+      setNotice("");
+      setLunchBusy(true);
+      try {
+        const data = await requestJson<{ lunch: LunchState }>(`/api/journeys/lunch/${step}`, { method: "POST", body: "{}" });
+        setLunch(data.lunch);
+      } catch (cause) {
+        setError(errorMessage(cause, step === "leave" ? "Não foi possível registrar a saída para o Almoço" : "Não foi possível registrar o retorno do Almoço"));
+        if (isNetworkFailure(cause) || cause instanceof ApiError) void refreshJourney();
+      } finally {
+        setLunchBusy(false);
       }
     });
   }
@@ -294,6 +317,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
 
   return {
     journeyPhase,
+    lunchBusy,
     visitError,
     startingPdv,
     visitPhase,
@@ -310,6 +334,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     setPhotoGate,
     startJourney,
     finishJourney,
+    leaveLunch: () => registerLunch("leave"),
+    returnLunch: () => registerLunch("return"),
     start,
     hasStockout,
     allAvailableOn,

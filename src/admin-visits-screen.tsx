@@ -4,6 +4,7 @@ import { type FieldPackage } from "./field-package";
 import { formatCurrency, formatDate, requestJson, visitStatusLabel } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading, VisitScorePanel } from "./app-shared";
 import { formSections } from "./form-fields-model";
+import { AdminLunchPanel } from "./admin-lunch-panel";
 
 const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
 
@@ -137,6 +138,7 @@ export function VisitsScreen() {
           Próxima
         </button>
       </nav>
+      <AdminLunchPanel />
       {selected ? (
         <section className="visit-detail" aria-label={`Registros da visita em ${selected.pdv_name}`}>
           <div className="visit-detail-head">

@@ -27,6 +27,8 @@ import { createFrequencyRoutes } from "./frequency-routes";
 import { parsePdvClass } from "./visit-frequency";
 import { createDeviceRoutes } from "./device-routes";
 import { createConsentRoutes } from "./consent-routes";
+import { createLunchRoutes } from "./lunch-routes";
+import { hasOpenLunch, isLunchEnabled, lunchOfJourney } from "./lunch";
 import { createSecondFactorRoutes } from "./second-factor-routes";
 import { createSecurityLogRoutes } from "./security-log-routes";
 import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
@@ -1171,8 +1173,11 @@ app.get("/journeys/current", async (c) => {
   if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente Promotores têm Jornada" }, 403);
   const journey = await operationDatabase(c).prepare(`SELECT id,local_date,time_zone,started_at,started_latitude,started_longitude,started_accuracy,location_notice_accepted_at,ended_at
     FROM journeys WHERE company_id=?1 AND promoter_id=?2 AND ended_at IS NULL LIMIT 1`)
-    .bind(actor.company_id, actor.id).first();
-  return c.json({ journey });
+    .bind(actor.company_id, actor.id).first<{ id: string }>();
+  // Almoço: só o estado (opção ligada e, se houver, os dois instantes). Nunca coordenada.
+  const lunchOn = await isLunchEnabled(operationDatabase(c), actor.company_id);
+  const lunch = lunchOn && journey ? await lunchOfJourney(operationDatabase(c), actor.company_id, journey.id) : null;
+  return c.json({ journey, lunchEnabled: lunchOn, lunch });
 });
 
 app.post("/journeys", async (c) => {
@@ -1236,10 +1241,13 @@ app.patch("/journeys/:id/finish", async (c) => {
   const activeVisit = await operationDatabase(c).prepare("SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2 AND status='IN_PROGRESS' LIMIT 1")
     .bind(actor.company_id, actor.id).first();
   if (activeVisit) return bad(c, "Encerre a Visita em andamento antes de encerrar a Jornada", 409);
+  if (await hasOpenLunch(operationDatabase(c), actor.company_id, c.req.param("id"))) return c.json({ error: "Registre o retorno do Almoço antes de encerrar a Jornada", code: "lunch_open" }, 409);
   await dropLocationWithoutConsent(c, actor, body);
   const endedAt = new Date().toISOString().replace("T", " ").slice(0, 19);
   const result = await operationDatabase(c).prepare(`UPDATE journeys SET ended_at=?1,ended_latitude=?2,ended_longitude=?3,ended_accuracy=?4
-    WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND ended_at IS NULL`)
+    WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND ended_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM journey_lunches l WHERE l.journey_id=journeys.id AND l.company_id=journeys.company_id AND l.returned_at IS NULL
+        AND EXISTS (SELECT 1 FROM lunch_settings s WHERE s.company_id=journeys.company_id AND s.enabled=1))`)
     .bind(endedAt, typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
       typeof body.accuracy === "number" ? body.accuracy : null,
@@ -1517,6 +1525,7 @@ app.post("/visits", async (c) => {
     WHERE company_id=?1 AND promoter_id=?2 AND ended_at IS NULL LIMIT 1`)
     .bind(actor.company_id, actor.id).first<{ id: string; region_id: string; local_date: string; time_zone: string }>();
   if (!journey) return bad(c, "Inicie a Jornada antes da Visita", 409);
+  if (await hasOpenLunch(operationDatabase(c), actor.company_id, journey.id)) return c.json({ error: "Registre o retorno do Almoço antes de iniciar uma Visita", code: "lunch_open" }, 409);
   const currentLocalDate = localDateInTimeZone(new Date(), journey.time_zone);
   if (!currentLocalDate || currentLocalDate !== journey.local_date) return bad(c, "A Jornada é de outro dia. Encerre-a e inicie uma nova Jornada", 409);
   const pdv = await operationDatabase(c).prepare("SELECT id,region_id FROM pdvs WHERE id=?1 AND company_id=?2 AND active=1")
@@ -1550,13 +1559,17 @@ app.post("/visits", async (c) => {
   // A Visita guarda a versão publicada do Checklist de quando começou; null só se a Empresa nunca publicou (conclusão simples).
   const publishedChecklist = await db.prepare("SELECT id FROM checklist_versions WHERE company_id=?1 AND state='PUBLISHED' AND is_current=1 LIMIT 1")
     .bind(actor.company_id).first<{ id: string }>();
+  // O Almoço aberto entra na própria condição do INSERT: uma saída para o almoço feita no meio do pedido derruba a Visita em vez de coexistir com ela.
   const statements=[db.prepare(`INSERT INTO visits
     (id,company_id,promoter_id,pdv_id,route_stop_id,journey_id,local_date,time_zone,status,sequence_justification,checklist_version_id)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'IN_PROGRESS',?9,?10)`)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,'IN_PROGRESS',?9,?10
+    WHERE NOT EXISTS (SELECT 1 FROM journey_lunches l WHERE l.journey_id=?6 AND l.company_id=?2 AND l.returned_at IS NULL
+      AND EXISTS (SELECT 1 FROM lunch_settings s WHERE s.company_id=?2 AND s.enabled=1))`)
     .bind(id, actor.company_id, actor.id, pdvId, route?.route_stop_id ?? null, journey.id, today, journey.time_zone, justification || null, publishedChecklist?.id ?? null)];
-  if(!route||expected?.pdv_id!==pdvId)statements.push(db.prepare("INSERT INTO visit_review_flags (id,company_id,visit_id,reason,audience) VALUES (?1,?2,?3,'route_deviation','BOTH')")
+  if(!route||expected?.pdv_id!==pdvId)statements.push(db.prepare("INSERT INTO visit_review_flags (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,'route_deviation','BOTH' WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2)")
     .bind(crypto.randomUUID(),actor.company_id,id));
-  await db.batch(statements);
+  const started = await db.batch(statements);
+  if (Number(started[0]?.meta.changes) !== 1) return c.json({ error: "Registre o retorno do Almoço antes de iniciar uma Visita", code: "lunch_open" }, 409);
   return c.json({ id, status: "IN_PROGRESS", checklistVersionId: publishedChecklist?.id ?? null }, 201);
 });
 app.post("/visits/:id/form-records", async (c) => {
@@ -2062,6 +2075,7 @@ app.route("/", createSecondFactorRoutes<{ Bindings: Bindings; Variables: { compa
   },
 }));
 app.route("/", createConsentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
+app.route("/", createLunchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
