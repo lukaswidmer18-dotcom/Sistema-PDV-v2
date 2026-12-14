@@ -24,6 +24,11 @@ export type GpsMapProps = {
   /** Pede para centralizar e abrir o balão de uma feição (id da feição); nonce repete o pedido para o mesmo id. */
   focus: { id: string; nonce: number } | null;
   onTileHealth: (health: TileHealth) => void;
+  /**
+   * Chave "Mapa de fundo (terceiro)" da Empresa. Falso: nenhum pedido sai para a OpenStreetMap e os pontos ficam sobre fundo em branco.
+   * Vale só na criação do mapa; o chamador só desenha o mapa depois de saber o valor.
+   */
+  thirdPartyTiles: boolean;
 };
 
 type Tracked = { layer: L.Layer & { openPopup: () => unknown }; latlng: L.LatLngExpression };
@@ -74,7 +79,7 @@ function accuracyCircle(feature: LiveFeature | EvidenceFeature, color: string): 
   return L.circle([feature.latitude, feature.longitude], { radius: feature.accuracy, color, weight: 1, opacity: 0.7, fillColor: color, fillOpacity: 0.12, interactive: false });
 }
 
-export function GpsMap({ model, mode, fitKey, settled, focus, onTileHealth }: GpsMapProps) {
+export function GpsMap({ model, mode, fitKey, settled, focus, onTileHealth, thirdPartyTiles }: GpsMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -84,6 +89,7 @@ export function GpsMap({ model, mode, fitKey, settled, focus, onTileHealth }: Gp
   const rebuildingRef = useRef(false);
   const modelRef = useRef(model);
   const healthRef = useRef(onTileHealth);
+  const thirdPartyTilesRef = useRef(thirdPartyTiles);
   modelRef.current = model;
   healthRef.current = onTileHealth;
 
@@ -92,18 +98,20 @@ export function GpsMap({ model, mode, fitKey, settled, focus, onTileHealth }: Gp
     if (!element) return undefined;
     const map = L.map(element, { center: [DEFAULT_MAP_CENTER[0], DEFAULT_MAP_CENTER[1]], zoom: DEFAULT_MAP_ZOOM, preferCanvas: true, attributionControl: false });
     L.control.attribution({ prefix: LEAFLET_ATTRIBUTION_PREFIX }).addTo(map);
-    const tiles = L.tileLayer(TILE_URL_TEMPLATE, {
-      attribution: TILE_ATTRIBUTION, maxZoom: TILE_MAX_ZOOM, referrerPolicy: TILE_REFERRER_POLICY, crossOrigin: TILE_CROSS_ORIGIN,
-    });
-    const counts = { loaded: 0, failed: 0 };
-    let lastHealth: TileHealth = "unknown";
-    const report = () => {
-      const next = evaluateTileHealth(counts);
-      if (next !== lastHealth) { lastHealth = next; healthRef.current(next); }
-    };
-    tiles.on("tileload", () => { counts.loaded += 1; report(); });
-    tiles.on("tileerror", () => { counts.failed += 1; report(); });
-    tiles.addTo(map);
+    if (thirdPartyTilesRef.current) {
+      const tiles = L.tileLayer(TILE_URL_TEMPLATE, {
+        attribution: TILE_ATTRIBUTION, maxZoom: TILE_MAX_ZOOM, referrerPolicy: TILE_REFERRER_POLICY, crossOrigin: TILE_CROSS_ORIGIN,
+      });
+      const counts = { loaded: 0, failed: 0 };
+      let lastHealth: TileHealth = "unknown";
+      const report = () => {
+        const next = evaluateTileHealth(counts);
+        if (next !== lastHealth) { lastHealth = next; healthRef.current(next); }
+      };
+      tiles.on("tileload", () => { counts.loaded += 1; report(); });
+      tiles.on("tileerror", () => { counts.failed += 1; report(); });
+      tiles.addTo(map);
+    }
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     const settle = window.setTimeout(() => map.invalidateSize(), 0);

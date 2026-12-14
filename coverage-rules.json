@@ -47,7 +47,10 @@
     { "file": "src/lunch.ts", "area": "Almoço opcional" },
     { "file": "src/lunch-routes.ts", "area": "Almoço opcional" },
     { "file": "src/lunch-panel.ts", "area": "Almoço opcional" },
-    { "file": "src/master-lunch-copy.ts", "area": "Almoço opcional" },
+    { "file": "src/company-switch-catalog.ts", "area": "Chaves por Empresa" },
+    { "file": "src/company-switches.ts", "area": "Chaves por Empresa" },
+    { "file": "src/company-switch-routes.ts", "area": "Chaves por Empresa" },
+    { "file": "src/gps-policy.ts", "area": "Chaves por Empresa" },
 
     { "file": "src/second-factor.ts", "area": "Verificação em duas etapas" },
     { "file": "src/user-second-factor.ts", "area": "Verificação em duas etapas" },

@@ -47,6 +47,9 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const [lunch, setLunch] = useState<LunchState | null>(null);
 
+  /** Chave "Localização" da Empresa: desligada, o app não lê nem envia posição. Ligada até o servidor dizer o contrário. */
+  const [locationEnabled, setLocationEnabled] = useState(true);
+
   const [journeyWarning, setJourneyWarning] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -75,7 +78,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const outbox = useOutbox(user.id);
 
-  const gps = useJourneyGps(journey, online);
+  const gps = useJourneyGps(journey, online, locationEnabled);
 
   const { confirm, dialog } = useSystemConfirm();
 
@@ -108,9 +111,10 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
   /** Consulta a Jornada aberta. Se falhar, mantém o último estado conhecido em vez de apagá-lo. */
   async function refreshJourney() {
     try {
-      const current = await requestJson<{ journey: Journey | null; lunchEnabled?: boolean; lunch?: LunchState | null }>("/api/journeys/current");
+      const current = await requestJson<{ journey: Journey | null; lunchEnabled?: boolean; lunch?: LunchState | null; locationEnabled?: boolean }>("/api/journeys/current");
       setJourney(current.journey);
       setLunchEnabled(current.lunchEnabled === true);
+      setLocationEnabled(current.locationEnabled !== false);
       setLunch(current.journey ? (current.lunch ?? null) : null);
       setJourneyKnown(true);
       setJourneyWarning("");
@@ -270,6 +274,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     journeyKnown,
     setJourneyKnown,
     lunchEnabled,
+    locationEnabled,
     lunch,
     setLunch,
     journeyWarning,

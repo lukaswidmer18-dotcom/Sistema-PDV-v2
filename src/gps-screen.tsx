@@ -8,6 +8,7 @@ import type { TileHealth } from "./gps-map-config";
 import { defaultFilterState, fitKeyOf, validateFilterRange, type GpsFilterState, type GpsView } from "./gps-screen-model";
 import { HistoryTable, LiveTable } from "./gps-tables";
 import { useGpsData, useGpsDirectories } from "./gps-use-data";
+import { useCompanySwitches } from "./use-company-switches";
 
 // Leaflet entra num bloco próprio: só baixa quando esta tela abre, e a tela (filtros e tabelas) funciona mesmo se o bloco falhar.
 const GpsMap = lazy(() => import("./gps-map").then((module) => ({ default: module.GpsMap })));
@@ -39,6 +40,7 @@ export function GpsScreen() {
   const [filters, setFilters] = useState<GpsFilterState>(() => defaultFilterState(new Date()));
   const [tileHealth, setTileHealth] = useState<TileHealth>("unknown");
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const switches = useCompanySwitches();
 
   const rangeError = view === "Histórico" ? validateFilterRange(filters) : null;
   const directories = useGpsDirectories(filters.showPdvs);
@@ -74,6 +76,8 @@ export function GpsScreen() {
     {data.error ? <p className="gps-notice is-error" role="alert">{data.error} <button className="link-button" type="button" onClick={refresh}>Tentar de novo</button></p> : null}
     {directories.error ? <p className="gps-notice is-warning" role="status">{directories.error}. Os filtros e os pinos de PDV podem estar incompletos.</p> : null}
     {data.truncated ? <p className="gps-notice is-warning" role="status">Resultado cortado no limite de {view === "Ao vivo" ? "Promotores" : "posições"} por consulta. Refine o período, o Promotor ou a Região para ver o restante.</p> : null}
+    {switches && !switches.location ? <p className="gps-notice is-warning" role="status">A localização está desligada para esta Empresa: o app não envia posição e o painel não mostra posições, mesmo as já guardadas. Quem liga é o Master.</p> : null}
+    {switches && switches.location && !switches.thirdPartyMap ? <p className="gps-notice" role="status">O mapa de fundo de terceiro está desligado para esta Empresa: os pontos aparecem sobre fundo em branco, sem buscar nada fora do sistema.</p> : null}
     {tileHealth === "failing" ? <p className="gps-notice is-warning" role="status">Não foi possível carregar o mapa de fundo (OpenStreetMap). Os pontos continuam sobre o fundo em branco e todas as posições estão nas tabelas abaixo.</p> : null}
     {model.skippedWithoutCoordinates ? <p className="gps-notice" role="status">{pluralize(model.skippedWithoutCoordinates, "registro sem coordenada válida não aparece", "registros sem coordenada válida não aparecem")} no mapa.</p> : null}
     {filters.showPdvs && model.pdvsWithoutCoordinates ? <p className="gps-notice" role="status">{pluralize(model.pdvsWithoutCoordinates, "PDV ativo está sem coordenada e não aparece", "PDVs ativos estão sem coordenada e não aparecem")} no mapa. Cadastre a coordenada em PDVs.</p> : null}
@@ -82,7 +86,7 @@ export function GpsScreen() {
     <div className={`gps-map-area${data.loading ? " is-loading" : ""}`} aria-busy={data.loading}>
       <MapBoundary>
         <Suspense fallback={<div className="screen-skeleton" aria-label="Carregando mapa"><span className="skeleton-block large" /></div>}>
-          <GpsMap model={model} mode={view === "Ao vivo" ? "live" : "history"} fitKey={fitKeyOf(view, filters)} settled={settled} focus={focus} onTileHealth={setTileHealth} />
+          {switches ? <GpsMap model={model} mode={view === "Ao vivo" ? "live" : "history"} fitKey={fitKeyOf(view, filters)} settled={settled} focus={focus} onTileHealth={setTileHealth} thirdPartyTiles={switches.thirdPartyMap} /> : <div className="screen-skeleton" aria-label="Carregando mapa"><span className="skeleton-block large" /></div>}
         </Suspense>
       </MapBoundary>
       {showEmpty ? <p className="gps-empty" role="status">{view === "Ao vivo"
