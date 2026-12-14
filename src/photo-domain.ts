@@ -33,9 +33,9 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
 export type PhotoErrorCode =
   | "unauthenticated" | "forbidden" | "invalid_request" | "visit_not_found" | "visit_closed" | "not_jpeg" | "too_small" | "too_large"
   | "hash_mismatch" | "facade_required" | "no_checklist" | "item_not_found" | "item_inactive" | "max_photos" | "storage_full"
-  | "duplicate_photo" | "client_conflict" | "photo_not_found" | "photo_corrupt";
+  | "duplicate_photo" | "client_conflict" | "photo_not_found" | "photo_corrupt" | "photo_expired";
 
-export type PhotoRejection = { status: 400 | 401 | 403 | 404 | 409 | 413 | 422 | 500 | 507; code: PhotoErrorCode; message: string };
+export type PhotoRejection = { status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 500 | 507; code: PhotoErrorCode; message: string };
 
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value);

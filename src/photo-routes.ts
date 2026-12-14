@@ -24,8 +24,8 @@ export interface PhotoRouteDeps<E extends PhotoEnv> {
   operationDatabase: (c: Context<E>) => D1Database;
   roleIsAdmin: (role: never) => boolean;
   roleIsPromoter: (role: never) => boolean;
-  /** Permite trocar o armazenamento (R2 no futuro, teto pequeno nos testes). */
-  createStorage?: (db: D1Database) => PhotoStorage;
+  /** Escolhe o armazenamento: R2 quando o bucket está ligado ao Worker, D1 caso contrário (e teto pequeno nos testes). */
+  createStorage?: (db: D1Database, c: Context<E>) => PhotoStorage;
 }
 
 const PRIVATE_HEADERS = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" } as const;
@@ -55,7 +55,7 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
   const routes = new Hono<E>();
   const isAdmin = (role: string) => (deps.roleIsAdmin as (role: string) => boolean)(role);
   const isPromoter = (role: string) => (deps.roleIsPromoter as (role: string) => boolean)(role);
-  const storageFor = (db: D1Database) => deps.createStorage?.(db) ?? new D1PhotoStorage(db);
+  const storageFor = (db: D1Database, c: Context<E>) => deps.createStorage?.(db, c) ?? new D1PhotoStorage(db);
 
   /** Autoriza leitura da Visita: Admin da Empresa, Supervisor da própria Região, Promotor dono. Outros perfis não veem. */
   async function authorizeRead(c: Context<E>, db: D1Database, actor: PhotoActor, visitId: string) {
@@ -66,7 +66,7 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
     if (isPromoter(actor.role) && visit.promoter_id !== actor.id) return { error: fail(c, 404, "visit_not_found", "Visita não encontrada.") };
     if (actor.role === "supervisor") {
       const region = await db.prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1").bind(actor.id, actor.company_id).first<{ region_id: string | null }>();
-      if (!region?.region_id || region.region_id !== visit.region_id) return { error: fail(c, 403, "forbidden", "Sem permissão.") };
+      if (!region?.region_id || region.region_id !== visit.region_id) return { error: fail(c, 404, "visit_not_found", "Visita não encontrada.") };
     }
     return { visit };
   }
@@ -100,7 +100,7 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
     const sha256 = await sha256OfBytes(bytes);
     if (fields.declaredSha256 && fields.declaredSha256 !== sha256) return fail(c, 422, "hash_mismatch", "A foto chegou alterada ou corrompida. Tente enviar de novo.");
 
-    const storage = storageFor(db);
+    const storage = storageFor(db, c);
     // Reenvio da mesma foto (mesmo clientId) devolve o resultado original, mesmo que o item já esteja no limite.
     const existing = await storage.findByClientId(actor.company_id, visit.id, fields.clientId);
     if (existing) {
@@ -149,9 +149,10 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
     const access = await authorizeRead(c, db, actor, c.req.param("id"));
     if (access.error) return access.error;
     const visit = access.visit;
-    const storage = storageFor(db);
-    const [photos, removed, version] = await Promise.all([
+    const storage = storageFor(db, c);
+    const [photos, expired, removed, version] = await Promise.all([
       storage.list(actor.company_id, visit.id),
+      storage.listExpired(actor.company_id, visit.id),
       db.prepare("SELECT COUNT(*) AS n FROM visit_photos WHERE company_id=?1 AND visit_id=?2 AND removed_at IS NOT NULL").bind(actor.company_id, visit.id).first<{ n: number }>(),
       visit.checklist_version_id
         ? db.prepare("SELECT id,version_number FROM checklist_versions WHERE id=?1 AND company_id=?2").bind(visit.checklist_version_id, actor.company_id).first<{ id: string; version_number: number }>()
@@ -165,6 +166,7 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
       visit: { id: visit.id, status: visit.status },
       checklist: version ? { id: version.id, version: version.version_number, items } : null,
       photos: photos.map(publicPhoto),
+      expiredPhotos: expired,
       removedCount: Number(removed?.n ?? 0),
     }, 200, PRIVATE_HEADERS);
   });
@@ -176,8 +178,9 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
     const access = await authorizeRead(c, db, actor, c.req.param("id"));
     if (access.error) return access.error;
     const photoId = c.req.param("photoId");
-    const result = isUuid(photoId) ? await storageFor(db).read(actor.company_id, access.visit.id, photoId) : ({ status: "missing" } as const);
+    const result = isUuid(photoId) ? await storageFor(db, c).read(actor.company_id, access.visit.id, photoId) : ({ status: "missing" } as const);
     if (result.status === "missing") return fail(c, 404, "photo_not_found", "Foto não encontrada.");
+    if (result.status === "expired") return fail(c, 410, "photo_expired", "Foto expirada: as fotos são guardadas por 12 meses.");
     if (result.status === "corrupt") {
       console.error(JSON.stringify({ error: "visit_photo_corrupt", visit: access.visit.id, photo: photoId }));
       return fail(c, 500, "photo_corrupt", "A foto está corrompida no armazenamento.");
@@ -200,7 +203,7 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
     const visit = isUuid(visitId) ? await loadVisit(db, actor.company_id, visitId) : null;
     if (!visit || visit.promoter_id !== actor.id || !isUuid(photoId)) return fail(c, 404, "photo_not_found", "Foto não encontrada.");
     if (visit.status !== "IN_PROGRESS") return fail(c, 409, "visit_closed", "A Visita já foi encerrada; as fotos não podem mais ser removidas.");
-    const removed = await storageFor(db).remove(actor.company_id, visit.id, photoId);
+    const removed = await storageFor(db, c).remove(actor.company_id, visit.id, photoId);
     return removed ? c.json({ ok: true }, 200, PRIVATE_HEADERS) : fail(c, 404, "photo_not_found", "Foto não encontrada ou já removida.");
   });
 

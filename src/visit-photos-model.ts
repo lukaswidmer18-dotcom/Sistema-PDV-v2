@@ -35,6 +35,8 @@ export type VisitPhotosSnapshot = {
   visit: { id: string; status: string };
   checklist: { id: string; version: number; items: ChecklistItemView[] } | null;
   photos: ServerPhoto[];
+  /** Fotos que passaram dos 12 meses: só o registro existe. Ausente em respostas antigas. */
+  expiredPhotos?: { id: string; kind: PhotoKind; checklistItemId: string | null; capturedAt: string }[];
   removedCount: number;
 };
 

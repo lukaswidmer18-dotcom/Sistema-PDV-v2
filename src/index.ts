@@ -18,6 +18,9 @@ import { describeMissingSchema, missingOperationalSchema } from "./operational-s
 import { parseDraftItems } from "./checklist-domain";
 import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "./checklist-storage";
 import { createPhotoRoutes } from "./photo-routes";
+import { R2PhotoStorage } from "./photo-r2-storage";
+import { migratePhotosToR2 } from "./photo-migration";
+import { D1PhotoStorage } from "./photo-storage";
 import { createFrequencyRoutes } from "./frequency-routes";
 import { parsePdvClass } from "./visit-frequency";
 import { createDeviceRoutes } from "./device-routes";
@@ -27,7 +30,6 @@ import { scoreCompletedVisitSafely } from "./execution-score-storage";
 import { createScoreRoutes } from "./score-routes";
 import { createMonthRoutes } from "./month-routes";
 import { createImportRoutes } from "./import-routes";
-import { D1PhotoStorage } from "./photo-storage";
 import { readCoordinatePayload } from "./pdv-coordinates";
 import { parseGpsFilters } from "./gps-filters";
 import { accessContext, listLocationAccess, parseAccessContext, purgeExpiredLocationData, recordLocationAccess } from "./gps-access";
@@ -35,7 +37,7 @@ import { queryGpsHistory, queryLiveLocations } from "./gps-storage";
 import { createScheduledRoutes } from "./scheduled-routes";
 import { handleScheduled } from "./scheduled-handler";
 
-type Bindings = { DB: D1Database; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
+type Bindings = { DB: D1Database; PHOTOS?: R2Bucket; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; sync_only_until?: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
 type MasterRow = { id: string; username: string; email: string; active: number; password_hash?: string | null; must_change_password?: number; temporary_password_expires_at?: string | null; mfa_enabled?: number; mfa_verified?: number; mfa_secret_ciphertext?: string | null };
@@ -385,6 +387,19 @@ app.post("/master/companies/:id/provision", async (c) => {
   await c.env.DB.prepare("UPDATE companies SET d1_binding_name=?1,d1_provisioned=1 WHERE id=?2").bind(binding,companyId).run();
   await writeMasterAudit(c,master.id,"company.database.provision",{customerId:company.customer_id??undefined,companyId,detail:"Binding validado e banco operacional ativado"});
   return c.json({ok:true,binding});
+});
+app.post("/master/companies/:id/photos/migrate", async (c) => {
+  const master=await requireMaster(c);if(!master)return c.json({error:"Não autenticado"},401);
+  const companyId=c.req.param("id");
+  const company=await c.env.DB.prepare("SELECT id,customer_id FROM companies WHERE id=?1").bind(companyId).first<{id:string;customer_id:string|null}>();
+  if(!company)return c.json({error:"Empresa não encontrada"},404);
+  if(!c.env.PHOTOS)return c.json({error:"O bucket de fotos (R2) não está ligado a esta versão do Worker"},409);
+  let db:D1Database;
+  try{db=await companyDatabase(c,companyId);}catch{return c.json({error:"Empresa sem banco operacional provisionado"},409);}
+  const body=await readJsonObject<{limit?:unknown;after?:unknown}>(c.req)??{};
+  const result=await migratePhotosToR2(db,c.env.PHOTOS,companyId,{limit:typeof body.limit==="number"?body.limit:undefined,after:typeof body.after==="string"?body.after:undefined});
+  await writeMasterAudit(c,master.id,"company.photos.migrate",{customerId:company.customer_id??undefined,companyId,detail:`${result.migrated} migradas, ${result.divergent.length} divergentes, ${result.remaining} restantes`});
+  return c.json(result);
 });
 app.get("/master/audit", async (c) => {
   if (!await requireMaster(c)) return c.json({ error: "Não autenticado" }, 401);
@@ -1902,7 +1917,7 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
   const purged = await purgeDegustationPdf(db, auth.actor.company_id, id);
   return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
-app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
+app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

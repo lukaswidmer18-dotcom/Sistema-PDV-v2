@@ -88,13 +88,13 @@ describe("retenção das fotos da Visita", () => {
     expect(count(ctx.sqlite, "SELECT COUNT(*) AS n FROM visit_photo_blobs WHERE photo_id='recent'")).toBe(1);
   });
 
-  it("a foto expirada some da leitura e libera o espaço da Empresa; as removidas e rejeitadas não são tocadas", async () => {
+  it("a foto expirada deixa de ser lida (vira expirada) e libera o espaço da Empresa; as removidas e rejeitadas não são tocadas", async () => {
     addPhoto(ctx.sqlite, { id: "old", visitId: "v1", capturedAt: "2025-01-10T12:05:00.000Z" });
     addPhoto(ctx.sqlite, { id: "rej", visitId: "v1", capturedAt: "2025-01-10T12:06:00.000Z", state: "REJECTED" });
     const storage = new D1PhotoStorage(ctx.d1);
     expect((await storage.usage("c1")).photoCount).toBe(1);
     await expireVisitPhotos(ctx.d1, "c1", NOW);
-    expect(await storage.read("c1", "v1", "old")).toEqual({ status: "missing" });
+    expect(await storage.read("c1", "v1", "old")).toEqual({ status: "expired" });
     expect((await storage.usage("c1")).photoCount).toBe(0);
     expect(one(ctx.sqlite, "SELECT upload_state FROM visit_photos WHERE id='rej'")).toEqual({ upload_state: "REJECTED" });
   });
