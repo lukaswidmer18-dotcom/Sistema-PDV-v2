@@ -10,7 +10,7 @@ import { LoadingScreen, ScreenSkeleton } from "./app-shared";
 import { ChangePasswordScreen, LoginScreen } from "./auth-screens";
 import { MfaSetupScreen } from "./mfa-setup-screen";
 import { recoveryRemainingNotice, statusForUser } from "./second-factor-flow";
-import { MasterChangePasswordScreen, MasterLoginScreen } from "./master-auth-screens";
+import { MasterChangePasswordScreen, MasterLoginScreen, type MasterUser } from "./master-auth-screens";
 import { PromoterApp } from "./promoter-app";
 import { AdminApp } from "./admin-app";
 import { createRoot } from "react-dom/client";
@@ -20,11 +20,20 @@ const DegustationPublic = lazy(() => import("./degustation-public").then((module
 
 const MasterCenter = lazy(() => import("./master-center").then((module) => ({ default: module.MasterCenter })));
 
+/** Ordem do primeiro acesso do Master: senha pessoal, depois o autenticador, depois a Central. */
+function masterStatus(user: Pick<MasterUser, "mustChangePassword" | "mfaSetupRequired">) {
+  if (user.mustChangePassword) return "master-password" as const;
+  return user.mfaSetupRequired ? ("master-mfa-setup" as const) : ("master" as const);
+}
+
+const MASTER_MFA_ENDPOINTS = { setup: "/api/master/mfa/setup", confirm: "/api/master/mfa/confirm" } as const;
+const MASTER_MFA_INTRO = "O acesso Master abre a Central de todos os Clientes. Além da senha, ele pede um código de 6 dígitos de um aplicativo autenticador (Google Authenticator, Microsoft Authenticator, 1Password ou parecido) a cada entrada.";
+
 function App() {
   const [auth, setAuth] = useState<{
-    status: "loading" | "login" | "password" | "mfa-setup" | "app" | "master-password" | "master";
+    status: "loading" | "login" | "password" | "mfa-setup" | "app" | "master-password" | "master-mfa-setup" | "master";
     user?: User;
-    master?: { id: string; username: string; email: string; mustChangePassword?: boolean };
+    master?: MasterUser;
     offlineStart?: boolean;
   }>({ status: "loading" });
   const [masterMode, setMasterMode] = useState(false);
@@ -55,10 +64,8 @@ function App() {
           return;
         }
         try {
-          const result = await requestJson<{ user: { id: string; username: string; email: string; mustChangePassword: boolean } }>(
-            "/api/master/me",
-          );
-          setAuth({ status: result.user.mustChangePassword ? "master-password" : "master", master: result.user });
+          const result = await requestJson<{ user: MasterUser }>("/api/master/me");
+          setAuth({ status: masterStatus(result.user), master: result.user });
         } catch {
           setAuth({ status: "login" });
         }
@@ -103,7 +110,10 @@ function App() {
         {masterMode ? (
           <MasterLoginScreen
             onBack={() => setMasterMode(false)}
-            onAuthenticated={(user) => setAuth({ status: user.mustChangePassword ? "master-password" : "master", master: user })}
+            onAuthenticated={(user, info) => {
+              setRecoveryNotice(recoveryRemainingNotice(info?.recoveryCodesRemaining));
+              setAuth({ status: masterStatus(user), master: user });
+            }}
           />
         ) : (
           <LoginScreen onMaster={() => setMasterMode(true)} onAuthenticated={enterApp} />
@@ -114,20 +124,39 @@ function App() {
     return (
       <MasterChangePasswordScreen
         username={auth.master!.username}
-        onChanged={() => setAuth({ status: "master", master: { ...auth.master!, mustChangePassword: false } })}
+        onChanged={() => setAuth({ status: masterStatus({ mustChangePassword: false, mfaSetupRequired: auth.master!.mfaSetupRequired }), master: { ...auth.master!, mustChangePassword: false } })}
+      />
+    );
+  if (auth.status === "master-mfa-setup")
+    return (
+      <MfaSetupScreen
+        endpoints={MASTER_MFA_ENDPOINTS}
+        intro={MASTER_MFA_INTRO}
+        onDone={() => setAuth({ status: "master", master: { ...auth.master!, mfaSetupRequired: false } })}
+        onLogout={() => {
+          void logout();
+        }}
       />
     );
   if (auth.status === "master")
     return (
-      <Suspense fallback={<ScreenSkeleton />}>
-        <MasterCenter
-          id={auth.master!.id}
-          username={auth.master!.username}
-          onLogout={() => {
-            void logout();
-          }}
-        />
-      </Suspense>
+      <>
+        {recoveryNotice ? (
+          <p className="recovery-notice" role="status">
+            <span>{recoveryNotice}</span>
+            <button type="button" onClick={() => setRecoveryNotice(null)}>Entendi</button>
+          </p>
+        ) : null}
+        <Suspense fallback={<ScreenSkeleton />}>
+          <MasterCenter
+            id={auth.master!.id}
+            username={auth.master!.username}
+            onLogout={() => {
+              void logout();
+            }}
+          />
+        </Suspense>
+      </>
     );
   if (auth.status === "password") return <ChangePasswordScreen user={auth.user!} onChanged={enterApp} />;
   if (auth.status === "mfa-setup")

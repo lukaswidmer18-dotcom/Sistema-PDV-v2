@@ -10,6 +10,7 @@ import {
   type ScheduledLimits,
 } from "./scheduled-jobs";
 import { purgeLoginAttempts } from "./login-throttle";
+import { purgeSecurityLog } from "./security-log";
 import { toDbTimestamp } from "./scheduled-time";
 
 export type ScheduledEnv = { DB: D1Database } & Record<string, unknown>;
@@ -18,8 +19,8 @@ export type StepName = "visits" | "journeys" | "locations" | "degustation" | "ph
 export type StepResult = { step: StepName; ok: boolean; counters?: Record<string, number | boolean>; error?: string };
 export type CompanyStatus = "ok" | "partial" | "failed";
 export type CompanyRun = { companyId: string; status: CompanyStatus; steps: StepResult[] };
-/** Limpeza do banco de controle (uma vez por dia): contadores de login parados há mais de 24 horas. `error` leva só o código da falha. */
-export type ControlCleanup = { loginAttempts: { purged: number } } | { error: string };
+/** Limpeza do banco de controle (uma vez por dia): contadores de login parados há mais de 24 horas e eventos de segurança com mais de 12 meses. `error` leva só o código da falha. */
+export type ControlCleanup = { loginAttempts: { purged: number }; securityLog: { events: number; orphanAccess: number } } | { error: string };
 export type ScheduledRun = { runId: string; trigger: ScheduledTrigger; startedAt: string; finishedAt: string; companies: CompanyRun[]; control: ControlCleanup | null };
 export type ScheduledOptions = { trigger: ScheduledTrigger; now?: Date; limits?: ScheduledLimits; companyId?: string };
 
@@ -27,7 +28,7 @@ export type ScheduledOptions = { trigger: ScheduledTrigger; now?: Date; limits?:
 export const CONTROL_CLEANUP_HOUR_UTC = 6;
 
 async function cleanControl(control: D1Database, now: Date): Promise<ControlCleanup> {
-  try { return { loginAttempts: await purgeLoginAttempts(control, now) }; }
+  try { return { loginAttempts: await purgeLoginAttempts(control, now), securityLog: await purgeSecurityLog(control, now) }; }
   catch (error) { return { error: errorCode("database", error) }; }
 }
 

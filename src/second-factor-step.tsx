@@ -5,14 +5,17 @@ import type { User } from "./app-types";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { cleanTotpInput, loginStep, type LoginPayload } from "./second-factor-flow";
 
-/** Segundo passo do login de Admin e Diretoria: código do aplicativo ou, se perdeu o celular, um código de recuperação. */
-export function SecondFactorStep({
+/** Segundo passo do login de Admin, Diretoria e Master: código do aplicativo ou, se perdeu o celular, um código de recuperação. */
+export function SecondFactorStep<T = User>({
   challengeToken,
+  endpoint = "/api/login/mfa",
   onAuthenticated,
   onBack,
 }: {
   challengeToken: string;
-  onAuthenticated: (user: User, info: { recoveryCodesRemaining?: number }) => void;
+  /** Rota que confere o código: a dos usuários da Empresa (padrão) ou a do Master. */
+  endpoint?: string;
+  onAuthenticated: (user: T, info: { recoveryCodesRemaining?: number }) => void;
   onBack: () => void;
 }) {
   const [useRecovery, setUseRecovery] = useState(false);
@@ -27,7 +30,7 @@ export function SecondFactorStep({
     setBusy(true);
     setError("");
     try {
-      const payload = await requestJson<LoginPayload>("/api/login/mfa", {
+      const payload = await requestJson<LoginPayload<T>>(endpoint, {
         method: "POST",
         body: JSON.stringify(useRecovery ? { challengeToken, recoveryCode } : { challengeToken, code }),
       });

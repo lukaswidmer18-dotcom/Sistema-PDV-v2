@@ -82,6 +82,14 @@ const ALLOWED_PASSED: Record<string, string> = {
   "second-factor-routes.ts:confirmSetup": "ativa user_second_factor, grava user_recovery_codes e libera a sessão (controle)",
   "second-factor-routes.ts:resetSecondFactor": "apaga user_second_factor, códigos, desafios e sessões da pessoa (controle)",
   "scheduled-handler.ts:recordRun": "registra a execução do Cron em scheduled_runs (controle)",
+  "index.ts:createMasterChallenge": "grava master_login_challenges (controle)",
+  "index.ts:redeemMasterChallenge": "conclui o desafio em master_login_challenges, master_users e master_recovery_codes (controle)",
+  "index.ts:masterRecoveryCodesRemaining": "conta master_recovery_codes sem uso (controle)",
+  "index.ts:touchUserAccess": "grava primeiro e último acesso em user_access (controle)",
+  "index.ts:recordSecurityEvent": "grava security_events (controle)",
+  "second-factor-routes.ts:recordSecurityEvent": "registra o reinício do autenticador em security_events (controle)",
+  "security-log-routes.ts:listSecurityEvents": "lê security_events (controle) da Empresa do Admin",
+  "security-log-routes.ts:listUserAccess": "lê auth_users e user_access (controle) da Empresa do Admin",
 };
 
 describe("uso do banco de controle", () => {

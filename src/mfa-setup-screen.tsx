@@ -11,7 +11,10 @@ type Phase = "intro" | "confirm" | "codes";
  * Primeiro acesso de Admin e Diretoria, depois da senha pessoal: configura o aplicativo autenticador e mostra os 10 códigos
  * de recuperação uma única vez. Enquanto isto não termina a sessão só alcança esta tela (o servidor recusa o resto).
  */
-export function MfaSetupScreen({ onDone, onLogout }: { onDone: () => void; onLogout: () => void }) {
+const USER_ENDPOINTS = { setup: "/api/mfa/setup", confirm: "/api/mfa/confirm" } as const;
+const USER_INTRO = "Esta conta exporta dados de Promotores. Além da senha, ela pede um código de 6 dígitos de um aplicativo autenticador (Google Authenticator, Microsoft Authenticator, 1Password ou parecido) a cada entrada.";
+
+export function MfaSetupScreen({ onDone, onLogout, endpoints = USER_ENDPOINTS, intro = USER_INTRO }: { onDone: () => void; onLogout: () => void; endpoints?: { setup: string; confirm: string }; intro?: string }) {
   const [phase, setPhase] = useState<Phase>("intro");
   const [secret, setSecret] = useState("");
   const [uri, setUri] = useState("");
@@ -26,7 +29,7 @@ export function MfaSetupScreen({ onDone, onLogout }: { onDone: () => void; onLog
     setBusy(true);
     setError("");
     try {
-      const started = await requestJson<{ secret: string; otpauthUri: string }>("/api/mfa/setup", { method: "POST" });
+      const started = await requestJson<{ secret: string; otpauthUri: string }>(endpoints.setup, { method: "POST" });
       setSecret(started.secret);
       setUri(started.otpauthUri);
       setPhase("confirm");
@@ -42,7 +45,7 @@ export function MfaSetupScreen({ onDone, onLogout }: { onDone: () => void; onLog
     setBusy(true);
     setError("");
     try {
-      const done = await requestJson<{ recoveryCodes: string[] }>("/api/mfa/confirm", { method: "POST", body: JSON.stringify({ code }) });
+      const done = await requestJson<{ recoveryCodes: string[] }>(endpoints.confirm, { method: "POST", body: JSON.stringify({ code }) });
       setRecoveryCodes(done.recoveryCodes);
       setSecret("");
       setUri("");
@@ -76,10 +79,7 @@ export function MfaSetupScreen({ onDone, onLogout }: { onDone: () => void; onLog
 
         {phase === "intro" ? (
           <>
-            <p className="auth-copy">
-              Esta conta exporta dados de Promotores. Além da senha, ela pede um código de 6 dígitos de um aplicativo autenticador (Google Authenticator,
-              Microsoft Authenticator, 1Password ou parecido) a cada entrada.
-            </p>
+            <p className="auth-copy">{intro}</p>
             {error ? <p className="form-error" role="alert">{error}</p> : null}
             <button className="primary-button full-width" type="button" onClick={begin} disabled={busy}>
               <KeyRound size={20} aria-hidden="true" />

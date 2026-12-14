@@ -28,6 +28,9 @@ import { parsePdvClass } from "./visit-frequency";
 import { createDeviceRoutes } from "./device-routes";
 import { createConsentRoutes } from "./consent-routes";
 import { createSecondFactorRoutes } from "./second-factor-routes";
+import { createSecurityLogRoutes } from "./security-log-routes";
+import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
+import { createMasterChallenge, masterRecoveryCodesRemaining, redeemMasterChallenge } from "./master-second-factor";
 import { decryptSecret, encryptSecret, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, importCipherKey, matchTotpStep, normalizeRecoveryCode, otpauthUri, roleNeedsSecondFactor } from "./second-factor";
 import { CHALLENGE_TTL_MINUTES, createChallenge, secondFactorEnabled, userFactorKey } from "./user-second-factor";
 import { consentStateFor, hasAcceptedCurrentTerm, pendingPromoterIds } from "./consent-term";
@@ -149,7 +152,7 @@ async function requireUser(c: AuthContext, options: { allowPasswordChange?: bool
   return user;
 }
 async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active,m.password_hash,m.must_change_password,m.temporary_password_expires_at,m.mfa_enabled,s.mfa_verified,m.mfa_secret_ciphertext FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
-async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } if (master.must_change_password) { c.status(403); return null; } return master; }
+async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } if (master.must_change_password || !master.mfa_verified) { c.status(403); return null; } return master; }
 async function writeMasterAudit(c: AuthContext, masterId: string, action: string, options: { customerId?: string; companyId?: string; supportSessionId?: string; detail?: string } = {}) {
   await c.env.DB.prepare(`INSERT INTO master_audit_log (id,master_user_id,customer_id,company_id,support_session_id,action,detail) VALUES (?1,?2,?3,?4,?5,?6,?7)`)
     .bind(crypto.randomUUID(), masterId, options.customerId ?? null, options.companyId ?? null, options.supportSessionId ?? null, action, options.detail ?? null).run();
@@ -201,20 +204,34 @@ app.post("/master/login", async (c) => {
   const subject = validPersonName(username) ? personNameKey(username) : null;
   const blocked = await loginRefusal(c, "master", subject, "Nome ou senha invalidos");
   if (blocked) return blocked;
-  const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash,must_change_password,temporary_password_expires_at FROM master_users WHERE username_key=?1")
+  const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash,must_change_password,temporary_password_expires_at,mfa_enabled FROM master_users WHERE username_key=?1")
     .bind(personNameKey(username)).first<MasterRow & { password_hash: string | null }>();
   const expired = Boolean(master?.must_change_password && master.temporary_password_expires_at && master.temporary_password_expires_at <= new Date().toISOString().slice(0, 19).replace("T", " "));
   if (!validPersonName(username) || typeof body.password !== "string" || !master?.active || expired || !master.password_hash || !(await verifyPassword(body.password, master.password_hash))) {
-    if (subject) await recordLoginFailure(c.env.DB, "master", subject);
+    if (subject) await noteLoginFailure(c, "master", subject);
     return c.json({ error: "Nome ou senha invalidos" }, 401);
   }
-  await clearLoginFailures(c.env.DB, "master", personNameKey(master.username));
-  const token = crypto.randomUUID() + crypto.randomUUID();
-  await c.env.DB.prepare("INSERT INTO master_sessions (id,master_user_id,token_hash,expires_at,mfa_verified) VALUES (?1,?2,?3,datetime('now','+8 hours'),1)").bind(crypto.randomUUID(), master.id, await hashToken(token)).run();
-  await c.env.DB.prepare("UPDATE master_users SET last_login_at=datetime('now') WHERE id=?1").bind(master.id).run();
-  setPrivateCookie(c, masterCookieName(c), token, SESSION_TTL_SECONDS);
-  await writeMasterAudit(c, master.id, "master.login");
-  return c.json({ user: { id: master.id, username: master.username, email: master.email, mustChangePassword: Boolean(master.must_change_password) } });
+  if (!await mfaKey(c)) return c.json(MASTER_FACTOR_UNAVAILABLE, 503);
+  if (master.mfa_enabled) return c.json({ mfa: { required: true, challengeToken: await createMasterChallenge(c.env.DB, master.id), expiresInMinutes: CHALLENGE_TTL_MINUTES } });
+  return openMasterSession(c, master, { verified: false });
+});
+/** Segundo passo do login do Master: o código do aplicativo ou um de recuperação abre a sessão verificada. */
+app.post("/master/login/mfa", async (c) => {
+  if (!await allowLoginFromIp(c.env.LOGIN_RATE_LIMIT, c.req.header("CF-Connecting-IP"), "master")) return tooManyAttempts(c);
+  const body = await readJsonObject<{ challengeToken?: unknown; code?: unknown; recoveryCode?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
+  const key = await mfaKey(c); if (!key) return c.json(MASTER_FACTOR_UNAVAILABLE, 503);
+  const result = await redeemMasterChallenge(c.env.DB, key, body.challengeToken, { code: body.code, recoveryCode: body.recoveryCode });
+  if (!result.ok && result.reason === "key_mismatch") return c.json(MASTER_FACTOR_UNAVAILABLE, 503);
+  if (!result.ok && result.reason === "invalid_challenge") return c.json({ error: "A entrada expirou. Informe nome e senha de novo.", code: "mfa_challenge_invalid" }, 401);
+  if (!result.ok) {
+    const refused = result.masterId ? await c.env.DB.prepare("SELECT username FROM master_users WHERE id=?1").bind(result.masterId).first<{ username: string }>() : null;
+    if (refused) await noteLoginFailure(c, "master", personNameKey(refused.username));
+    return c.json({ error: "Código inválido ou já usado. Confira o horário do celular ou use um código de recuperação.", code: "mfa_code_invalid" }, 401);
+  }
+  const master = await c.env.DB.prepare("SELECT id,username,email,must_change_password FROM master_users WHERE id=?1 AND active=1").bind(result.masterId).first<{ id: string; username: string; email: string; must_change_password: number }>();
+  if (!master) return c.json({ error: "Nome ou senha invalidos" }, 401);
+  if (result.usedRecoveryCode) await writeMasterAudit(c, master.id, "master.mfa.recovery_used", { detail: `Restam ${result.recoveryCodesRemaining ?? 0} códigos de recuperação` });
+  return openMasterSession(c, master, { verified: true, recoveryCodesRemaining: result.recoveryCodesRemaining });
 });
 app.post("/master/change-password", async (c) => {
   const master = await currentMaster(c); if (!master) return c.json({ error: "Nao autenticado" }, 401);
@@ -289,7 +306,7 @@ app.post("/master/team/:id/reset-password", async (c) => {
   await writeMasterAudit(c,master.id,"master.password.reset",{detail:`Senha redefinida para conta ${id}`});
   return c.json({temporaryPassword});
 });
-app.get("/master/me", async (c) => { const master = await currentMaster(c); return master ? c.json({ user: { id: master.id, username: master.username, email: master.email, mustChangePassword: Boolean(master.must_change_password) } }) : c.json({ error: "Nao autenticado" }, 401); });
+app.get("/master/me", async (c) => { const master = await currentMaster(c); return master ? c.json({ user: { id: master.id, username: master.username, email: master.email, mustChangePassword: Boolean(master.must_change_password), mfaSetupRequired: !master.mfa_verified, ...(master.mfa_verified && master.mfa_enabled ? { recoveryCodesRemaining: await masterRecoveryCodesRemaining(c.env.DB, master.id) } : {}) } }) : c.json({ error: "Nao autenticado" }, 401); });
 app.post("/master/logout", async (c) => {
   const master = await currentMaster(c); const token = getCookie(c, masterCookieName(c));
   if (token) await c.env.DB.prepare("DELETE FROM master_sessions WHERE token_hash=?1").bind(await hashToken(token)).run();
@@ -457,6 +474,8 @@ app.get("/setup-status", async (c) => c.json({ initialized: true }));
 /** Abre a sessão completa (ou restrita à configuração do autenticador) e monta a resposta de login. */
 async function openLoginSession(c: AuthContext, user: UserRow, options: { deviceHash: string | null; syncOnlyUntil: string | null; deviceState: string; setupPending: boolean; recoveryCodesRemaining?: number }) {
   await clearLoginFailures(c.env.DB, "user", personNameKey(user.username));
+  await touchUserAccess(c.env.DB, { userId: user.id, companyId: user.company_id, role: user.role });
+  if (user.must_change_password) await recordSecurityEvent(c.env.DB, { companyId: user.company_id, userId: user.id, userName: user.username, type: "temporary_password_login" });
   const token = crypto.randomUUID() + crypto.randomUUID();
   await c.env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at,device_hash,sync_only_until,mfa_setup_pending) VALUES (?1,?2,?3,datetime('now','+8 hours'),?4,?5,?6)").bind(crypto.randomUUID(), user.id, await hashToken(token), options.deviceHash, options.syncOnlyUntil, options.setupPending ? 1 : 0).run();
   setSessionCookie(c, token);
@@ -470,6 +489,37 @@ async function secondFactorStep(c: AuthContext, user: UserRow, gate: { deviceHas
   const challengeToken = await createChallenge(c.env.DB, { userId: user.id, deviceHash: gate.deviceHash, syncOnlyUntil: gate.syncOnlyUntil });
   return c.json({ mfa: { required: true, challengeToken, expiresInMinutes: CHALLENGE_TTL_MINUTES } });
 }
+/** Quem agiu, para o registro de segurança: o Master em sessão de suporte vale como suporte, nunca como o Admin que ele emula. */
+function securityActor(actor: UserRow): SecurityActor { return actor.support_master_id ? { kind: "master", id: actor.support_master_id, name: actor.username } : { kind: "user", id: actor.id, name: actor.username }; }
+/**
+ * Soma um erro de login. O erro que bloqueia a conta (o 5º) apaga os desafios de segundo fator ainda abertos, para quem já tinha a
+ * senha não continuar tentando códigos neles durante o bloqueio, e, para uma pessoa da Empresa, entra no registro de segurança
+ * (uma vez por bloqueio).
+ */
+async function noteLoginFailure(c: AuthContext, scope: LoginScope, subject: string) {
+  const result = await recordLoginFailure(c.env.DB, scope, subject);
+  if (!result.lockedNow) return;
+  if (scope === "master") {
+    const master = await c.env.DB.prepare("SELECT id FROM master_users WHERE username_key=?1").bind(subject).first<{ id: string }>();
+    if (master) await c.env.DB.prepare("DELETE FROM master_login_challenges WHERE master_user_id=?1").bind(master.id).run();
+    return;
+  }
+  const user = await c.env.DB.prepare("SELECT id,company_id,username FROM auth_users WHERE username_key=?1").bind(subject).first<{ id: string; company_id: string; username: string }>();
+  if (!user) return;
+  await c.env.DB.prepare("DELETE FROM login_challenges WHERE user_id=?1").bind(user.id).run();
+  await recordSecurityEvent(c.env.DB, { companyId: user.company_id, userId: user.id, userName: user.username, type: "account_locked" });
+}
+/** Abre a sessão do Master. Sem o autenticador verificado ela nasce restrita: só troca de senha e configuração do autenticador respondem. */
+async function openMasterSession(c: AuthContext, master: { id: string; username: string; email: string; must_change_password?: number }, options: { verified: boolean; recoveryCodesRemaining?: number }) {
+  await clearLoginFailures(c.env.DB, "master", personNameKey(master.username));
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO master_sessions (id,master_user_id,token_hash,expires_at,mfa_verified) VALUES (?1,?2,?3,datetime('now','+8 hours'),?4)").bind(crypto.randomUUID(), master.id, await hashToken(token), options.verified ? 1 : 0).run();
+  await c.env.DB.prepare("UPDATE master_users SET last_login_at=datetime('now') WHERE id=?1").bind(master.id).run();
+  setPrivateCookie(c, masterCookieName(c), token, SESSION_TTL_SECONDS);
+  await writeMasterAudit(c, master.id, options.verified ? "master.login" : "master.login.setup_pending");
+  return c.json({ user: { id: master.id, username: master.username, email: master.email, mustChangePassword: Boolean(master.must_change_password), mfaSetupRequired: !options.verified }, ...(options.recoveryCodesRemaining === undefined ? {} : { recoveryCodesRemaining: options.recoveryCodesRemaining }) });
+}
+const MASTER_FACTOR_UNAVAILABLE = { error: "A verificação em duas etapas não está disponível neste ambiente. Avise o dono do produto.", code: "second_factor_unavailable" } as const;
 /** Limite por IP excedido: a mesma recusa serve ao login das pessoas e ao do Master. */
 function tooManyAttempts(c: AuthContext) {
   c.header("retry-after", "60");
@@ -490,7 +540,7 @@ app.post("/login", async (c) => {
   const subject = validPersonName(username) ? personNameKey(username) : null;
   const blocked = await loginRefusal(c, "user", subject, "Usuário ou senha inválidos");
   if (blocked) return blocked;
-  const refuseLogin = async () => { if (subject) await recordLoginFailure(c.env.DB, "user", subject); return c.json({ error: "Usuário ou senha inválidos" }, 401); };
+  const refuseLogin = async () => { if (subject) await noteLoginFailure(c, "user", subject); return c.json({ error: "Usuário ou senha inválidos" }, 401); };
   const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.username_key=?1 AND c.status='active' AND cu.status='active'").bind(personNameKey(username)).first<UserRow>();
   const expired = Boolean(user && temporaryPasswordExpired(user, new Date()));
   if (!validPersonName(username) || typeof body.password !== "string" || !user?.password_hash || !user.active || expired || !(await verifyPassword(body.password, user?.password_hash ?? ""))) return refuseLogin();
@@ -833,9 +883,9 @@ app.patch("/users/:id", async (c) => {
   } catch {
     return bad(c, "Corpo da requisição inválido");
   }
-  const target = await operationDatabase(c).prepare("SELECT id,role,region_id,active FROM users WHERE id=?1 AND company_id=?2")
+  const target = await operationDatabase(c).prepare("SELECT id,username,role,region_id,active FROM users WHERE id=?1 AND company_id=?2")
     .bind(c.req.param("id"), actor.company_id)
-    .first<{ id: string; role: Role; region_id: string | null; active: number }>();
+    .first<{ id: string; username: string; role: Role; region_id: string | null; active: number }>();
   if (!target) return c.json({ error: "Usuário não encontrado" }, 404);
   if (body.active !== undefined && typeof body.active !== "boolean") return bad(c, "Estado ativo inválido");
   if (body.active === false && target.id === actor.id) return bad(c, "Você não pode desativar o próprio usuário");
@@ -886,6 +936,7 @@ app.patch("/users/:id", async (c) => {
       .bind(role, active, regionId, target.id, actor.company_id),
   ]);
   await syncAuthUser(c,operationDatabase(c),target.id);
+  if (deactivating) await recordSecurityEvent(c.env.DB, { companyId: actor.company_id, userId: target.id, userName: target.username, type: "user_deactivated", actor: securityActor(actor) });
   return c.json({ ok: true });
 });
 app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); const removed = await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); if (Number(removed.meta?.changes ?? 0) === 0) return bad(c, "Usuário não encontrado", 404); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
@@ -1871,6 +1922,7 @@ app.post("/users/:id/reset-password", async (c) => {
   await syncAuthUser(c,operationDatabase(c),target.id);
   await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(target.id).run();
   await clearLoginFailures(c.env.DB, "user", personNameKey(target.username));
+  await recordSecurityEvent(c.env.DB, { companyId: actor.company_id, userId: target.id, userName: target.username, type: "password_reset", actor: securityActor(actor) });
   return c.json({ temporaryPassword, expiresInDays: 7 });
 });
 
@@ -2001,7 +2053,7 @@ app.route("/", createSecondFactorRoutes<{ Bindings: Bindings; Variables: { compa
   beforeAttempt: async (c) => (await allowLoginFromIp(c.env.LOGIN_RATE_LIMIT, c.req.header("CF-Connecting-IP"), "user") ? null : tooManyAttempts(c)),
   onCodeRefused: async (c, userId) => {
     const row = await c.env.DB.prepare("SELECT username FROM auth_users WHERE id=?1").bind(userId).first<{ username: string }>();
-    if (row) await recordLoginFailure(c.env.DB, "user", personNameKey(row.username));
+    if (row) await noteLoginFailure(c, "user", personNameKey(row.username));
   },
 }));
 app.route("/", createConsentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
@@ -2010,6 +2062,8 @@ app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: 
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword }));
+
+app.route("/", createSecurityLogRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser }));
 
 app.notFound((c) => c.json({ error: "Rota da API não encontrada" }, 404));
 app.onError((error, c) => { if (error instanceof HTTPException) return error.getResponse(); console.error(JSON.stringify({ error: error.name, message: error.message, path: c.req.path })); return c.json({ error: "Erro interno" }, 500); });

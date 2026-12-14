@@ -4,12 +4,16 @@ import brandMark from "../design/marca/primor-tecla.svg";
 import { UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
 import { LoginChallengeBox, useLoginChallenge } from "./login-challenge";
+import { SecondFactorStep } from "./second-factor-step";
+import { loginStep, type LoginPayload } from "./second-factor-flow";
+
+export type MasterUser = { id: string; username: string; email: string; mustChangePassword: boolean; mfaSetupRequired?: boolean };
 
 export function MasterLoginScreen({
   onAuthenticated,
   onBack,
 }: {
-  onAuthenticated: (user: { id: string; username: string; email: string; mustChangePassword: boolean }) => void;
+  onAuthenticated: (user: MasterUser, info?: { recoveryCodesRemaining?: number }) => void;
   onBack: () => void;
 }) {
   const [initialized, setInitialized] = useState<boolean | null>(null);
@@ -21,6 +25,7 @@ export function MasterLoginScreen({
   const [showRecovery, setShowRecovery] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const challenge = useLoginChallenge("master_login");
   useEffect(() => {
     requestJson<{ initialized: boolean; bootstrapAvailable: boolean }>("/api/master/status")
@@ -43,11 +48,14 @@ export function MasterLoginScreen({
         setPassword("");
         setError("Primeiro Master criado. Entre uma vez com seu nome e a senha temporaria; depois crie sua senha pessoal.");
       } else {
-        const result = await requestJson<{ user: { id: string; username: string; email: string; mustChangePassword: boolean } }>(
+        const result = await requestJson<LoginPayload<MasterUser>>(
           "/api/master/login",
           { method: "POST", headers: challenge.headers(), body: JSON.stringify({ username, password }) },
         );
-        onAuthenticated(result.user);
+        const step = loginStep(result);
+        if (step.kind === "challenge") setChallengeToken(step.token);
+        else if (step.kind === "user") onAuthenticated(step.user);
+        else setError("Resposta inesperada do servidor. Tente entrar de novo.");
       }
     } catch (e) {
       challenge.refused(e);
@@ -56,6 +64,18 @@ export function MasterLoginScreen({
       setBusy(false);
     }
   }
+  if (challengeToken)
+    return (
+      <SecondFactorStep<MasterUser>
+        challengeToken={challengeToken}
+        endpoint="/api/master/login/mfa"
+        onAuthenticated={onAuthenticated}
+        onBack={() => {
+          setChallengeToken(null);
+          setPassword("");
+        }}
+      />
+    );
   return (
     <main className="auth-shell">
       <section className="auth-card">
