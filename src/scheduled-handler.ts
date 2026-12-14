@@ -9,6 +9,7 @@ import {
   SCHEDULED_LIMITS, closeForgottenJourneys, closeForgottenVisits, expireVisitPhotos, purgeDegustationPdfs, purgeLocations,
   type ScheduledLimits,
 } from "./scheduled-jobs";
+import { purgeLoginAttempts } from "./login-throttle";
 import { toDbTimestamp } from "./scheduled-time";
 
 export type ScheduledEnv = { DB: D1Database } & Record<string, unknown>;
@@ -17,8 +18,18 @@ export type StepName = "visits" | "journeys" | "locations" | "degustation" | "ph
 export type StepResult = { step: StepName; ok: boolean; counters?: Record<string, number | boolean>; error?: string };
 export type CompanyStatus = "ok" | "partial" | "failed";
 export type CompanyRun = { companyId: string; status: CompanyStatus; steps: StepResult[] };
-export type ScheduledRun = { runId: string; trigger: ScheduledTrigger; startedAt: string; finishedAt: string; companies: CompanyRun[] };
+/** Limpeza do banco de controle (uma vez por dia): contadores de login parados há mais de 24 horas. `error` leva só o código da falha. */
+export type ControlCleanup = { loginAttempts: { purged: number } } | { error: string };
+export type ScheduledRun = { runId: string; trigger: ScheduledTrigger; startedAt: string; finishedAt: string; companies: CompanyRun[]; control: ControlCleanup | null };
 export type ScheduledOptions = { trigger: ScheduledTrigger; now?: Date; limits?: ScheduledLimits; companyId?: string };
+
+/** O Cron roda de hora em hora; a limpeza do controle roda só na execução desta hora (UTC), 03:00 em Brasília. O disparo manual sempre limpa. */
+export const CONTROL_CLEANUP_HOUR_UTC = 6;
+
+async function cleanControl(control: D1Database, now: Date): Promise<ControlCleanup> {
+  try { return { loginAttempts: await purgeLoginAttempts(control, now) }; }
+  catch (error) { return { error: errorCode("database", error) }; }
+}
 
 /** Mesmo nome de binding que o Worker usa para abrir o banco de cada Empresa. */
 export function companyBindingName(companyId: string): string {
@@ -91,7 +102,8 @@ export async function runScheduledJobs(env: ScheduledEnv, options: ScheduledOpti
     catch (error) { results.push({ companyId: company.id, status: "failed", steps: [{ step: "visits", ok: false, error: errorCode("database", error) }] }); }
   }
 
-  const run: ScheduledRun = { runId: crypto.randomUUID(), trigger: options.trigger, startedAt, finishedAt: toDbTimestamp(new Date()), companies: results };
+  const control = options.trigger === "manual" || now.getUTCHours() === CONTROL_CLEANUP_HOUR_UTC ? await cleanControl(env.DB, now) : null;
+  const run: ScheduledRun = { runId: crypto.randomUUID(), trigger: options.trigger, startedAt, finishedAt: toDbTimestamp(new Date()), companies: results, control };
   // O registro é auxiliar: se o banco de controle recusar a escrita, o trabalho já feito continua valendo.
   try {
     for (const company of results) await recordRun(env.DB, run, company);

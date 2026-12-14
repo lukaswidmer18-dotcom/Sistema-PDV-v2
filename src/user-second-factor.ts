@@ -78,7 +78,8 @@ export async function createChallenge(db: D1Database, input: ChallengeInput): Pr
 
 export type Redeem =
   | { ok: true; userId: string; deviceHash: string | null; syncOnlyUntil: string | null; recoveryCodesRemaining?: number }
-  | { ok: false; reason: "invalid_challenge" | "wrong_code" | "key_mismatch" };
+  /** `userId` só vem quando o desafio existia e o código estava errado: quem chama conta o erro no bloqueio de login. */
+  | { ok: false; reason: "invalid_challenge" | "wrong_code" | "key_mismatch"; userId?: string };
 
 type ChallengeRow = { id: string; user_id: string; device_hash: string | null; sync_only_until: string | null; attempts: number };
 
@@ -95,7 +96,7 @@ export async function redeemChallenge(db: D1Database, key: CipherKey, challengeT
   if (!challenge) return { ok: false, reason: "invalid_challenge" };
   const failed = async (reason: "wrong_code" | "key_mismatch"): Promise<Redeem> => {
     if (challenge.attempts >= CHALLENGE_MAX_ATTEMPTS) await db.prepare("DELETE FROM login_challenges WHERE id=?1").bind(challenge.id).run();
-    return { ok: false, reason };
+    return { ok: false, reason, userId: challenge.user_id };
   };
   const finish = async (extra: { recoveryCodesRemaining?: number } = {}): Promise<Redeem> => {
     const consumed = await db.prepare("DELETE FROM login_challenges WHERE id=?1").bind(challenge.id).run();

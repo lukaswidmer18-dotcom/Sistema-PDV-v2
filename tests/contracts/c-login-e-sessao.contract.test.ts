@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 import { createAppHarness, type AppHarness } from "../app-harness";
-import { contract, pendingFeature } from "./contract";
+import { contract } from "./contract";
 
 let h: AppHarness;
 const PASSWORD = "Senha-Forte-123";
@@ -13,9 +13,30 @@ const login = (username: string, password: string) => h.request("/api/login", { 
 const sessionOf = (response: { headers: Headers }) => /session=([^;]+)/.exec(String(response.headers.get("set-cookie") ?? ""))?.[1];
 
 contract("c", "login e sessão", () => {
-  pendingFeature("5 senhas erradas em 15 minutos bloqueiam a conta por 15 minutos, e ela destrava sozinha", {
-    criterion: "o 5º erro seguido devolve a mesma mensagem de sempre e a senha certa deixa de entrar; depois de 15 minutos entra de novo",
-    dependsOn: "acesso-e-termo/03 (bloqueio por tentativas)",
+  it("5 senhas erradas em 15 minutos bloqueiam a conta por 15 minutos, e ela destrava sozinha", async () => {
+    h.addUser({ role: "supervisor", username: "Sara Supervisora", regionId: "r1" });
+    // O servidor pede o Turnstile a partir da 4ª tentativa; o contrato vale com a verificação resolvida.
+    h.env.TURNSTILE_SITE_KEY = "site-key-de-teste";
+    h.env.TURNSTILE_SECRET = "segredo-de-teste";
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ success: true, action: "login", hostname: "localhost" }))) as typeof fetch;
+    try {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const wrong = await h.request("/api/login", { method: "POST", body: { username: "Sara Supervisora", password: "senha-errada-1" }, headers: attempt >= 3 ? { "x-turnstile-token": "t" } : {} });
+        expect(wrong.json).toEqual({ error: "Usuário ou senha inválidos" });
+      }
+      const blocked = await h.request("/api/login", { method: "POST", body: { username: "Sara Supervisora", password: PASSWORD }, headers: { "x-turnstile-token": "t" } });
+      expect(blocked.status).toBe(401);
+      expect(blocked.json).toEqual({ error: "Usuário ou senha inválidos" });
+      expect(sessionOf(blocked)).toBeUndefined();
+      // 15 minutos depois: o bloqueio venceu e a senha certa entra de novo.
+      h.control.sqlite.prepare("UPDATE login_attempts SET locked_until=datetime('now','-1 minutes')").run();
+      const again = await login("Sara Supervisora", PASSWORD);
+      expect(again.status).toBe(200);
+      expect(sessionOf(again)).toBeTruthy();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   it("usuário inexistente e senha errada devolvem o mesmo código e a mesma mensagem", async () => {
