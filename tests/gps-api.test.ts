@@ -37,6 +37,8 @@ beforeEach(() => {
       ('j3','c2','u3','r3','2026-12-11','America/Sao_Paulo','2026-12-11 11:00:00',-23.1,-46.1,10);
     INSERT INTO live_locations(user_id,company_id,journey_id,latitude,longitude,accuracy,received_at) VALUES
       ('u1','c1','j1',-23.5517,-46.6335,12,datetime('now')),('u2','c1','j2',-3.1191,-60.0218,30,datetime('now')),('u3','c2','j3',-23.1,-46.1,8,datetime('now'));
+    INSERT INTO consent_terms(id,company_id,version_number,title,body,published_by) VALUES ('ct1','c1',1,'Termo de teste','Texto de teste.','Teste'),('ct2','c2',1,'Termo de teste','Texto de teste.','Teste');
+    INSERT INTO consent_acceptances(id,company_id,user_id,term_id,version_number) VALUES ('ca1','c1','u1','ct1',1),('ca2','c1','u2','ct1',1),('ca3','c2','u3','ct2',1);
     INSERT INTO visits(id,company_id,promoter_id,pdv_id,status,started_at,local_date,time_zone,journey_id) VALUES ('v1','c1','u1','p1','IN_PROGRESS',datetime('now','-10 minutes'),'2026-12-11','America/Sao_Paulo','j1');
   `);
 });

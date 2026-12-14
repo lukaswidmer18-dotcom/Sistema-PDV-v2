@@ -4,7 +4,7 @@ import { createTestDatabase } from "./d1-sqlite";
 
 export type TestRole = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 export type TestUser = { id: string; username: string; token: string };
-type UserOptions = { id?: string; username?: string; role: TestRole; regionId?: string | null; password?: string; active?: boolean; mustChangePassword?: boolean; temporaryPasswordExpiresAt?: string | null };
+type UserOptions = { acceptedTerm?: boolean; id?: string; username?: string; role: TestRole; regionId?: string | null; password?: string; active?: boolean; mustChangePassword?: boolean; temporaryPasswordExpiresAt?: string | null };
 
 export const PASSWORD_ITERATIONS = 100_000;
 
@@ -21,13 +21,16 @@ export const hashTokenForTest = (token: string) => createHash("sha256").update(t
  * Monta o Worker real (Hono) com um banco de controle e o banco de uma Empresa, ambos com todas as migrations.
  * Os testes falam com o app por `app.request`, como o navegador falaria, sem copiar SQL dos handlers.
  */
-export function createAppHarness(companyId = "c1") {
+export function createAppHarness(companyId = "c1", harnessOptions: { seedTerm?: boolean } = {}) {
   const control = createTestDatabase();
   const company = createTestDatabase();
   const binding = `COMPANY_${companyId.replace(/[^a-zA-Z0-9]/g, "_").toUpperCase()}`;
   control.sqlite.exec(`INSERT INTO customers(id,name) VALUES ('cu-${companyId}','Cliente');
     INSERT INTO companies(id,name,customer_id,d1_binding_name,d1_provisioned) VALUES ('${companyId}','Empresa Teste','cu-${companyId}','${binding}',1);`);
   company.sqlite.exec(`INSERT INTO companies(id,name) VALUES ('${companyId}','Empresa Teste');`);
+  // Termo de ciência de teste (versão 1). Promotores nascem com o aceite, para os testes de Jornada e Visita não precisarem dele; `acceptedTerm: false` testa a recusa.
+  const seedTerm = harnessOptions.seedTerm !== false;
+  if (seedTerm) company.sqlite.prepare("INSERT INTO consent_terms(id,company_id,version_number,title,body,published_by) VALUES ('term-1',?,1,'Termo de teste','Texto de teste do termo.','Teste')").run(companyId);
   const env: Record<string, unknown> = { DB: control.d1, [binding]: company.d1, MASTER_BOOTSTRAP_SECRET: "segredo-de-teste-123" };
   let counter = 0;
 
@@ -48,10 +51,17 @@ export function createAppHarness(companyId = "c1") {
       VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, companyId, username, key, options.role, options.regionId ?? null, active, hash, mustChange, expires);
     control.sqlite.prepare(`INSERT INTO auth_users(id,company_id,username,username_key,role,active,password_hash,must_change_password,temporary_password_expires_at)
       VALUES (?,?,?,?,?,?,?,?,?)`).run(id, companyId, username, key, options.role, active, hash, mustChange, expires);
+    if (seedTerm && options.acceptedTerm !== false && (options.role === "promotor" || options.role === "promotor_terceiro")) acceptTerm(id);
     const token = `token-${id}-${randomBytes(6).toString("hex")}`;
     control.sqlite.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES (?,?,?,datetime('now','+8 hours'))")
       .run(`s-${id}`, id, hashTokenForTest(token));
     return { id, username, token };
+  }
+
+  /** Aceite direto no banco da versão mais nova do termo (atalho de teste; o aceite pela API tem os próprios testes). */
+  function acceptTerm(userId: string) {
+    const term = company.sqlite.prepare("SELECT id,version_number FROM consent_terms WHERE company_id=? ORDER BY version_number DESC LIMIT 1").get(companyId) as { id: string; version_number: number } | undefined;
+    if (term) company.sqlite.prepare("INSERT OR IGNORE INTO consent_acceptances(id,company_id,user_id,term_id,version_number) VALUES (?,?,?,?,?)").run(`ca-${userId}-${term.version_number}`, companyId, userId, term.id, term.version_number);
   }
 
   function ensureMaster() {
@@ -88,7 +98,7 @@ export function createAppHarness(companyId = "c1") {
     return { status: response.status, json, text, headers: response.headers };
   }
 
-  return { control, company, env, companyId, binding, addRegion, addUser, addMasterSession, startSupportSession, request };
+  return { control, company, env, companyId, binding, addRegion, addUser, acceptTerm, addMasterSession, startSupportSession, request };
 }
 
 export type AppHarness = ReturnType<typeof createAppHarness>;

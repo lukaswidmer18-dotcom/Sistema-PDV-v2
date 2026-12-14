@@ -11,11 +11,13 @@ import { closingPendingForVisit } from "./promoter-drafts";
 import { describeGps } from "./geo-position";
 import { usePromoterData } from "./use-promoter-data";
 import { usePromoterFlow } from "./use-promoter-flow";
+import { useConsentTerm } from "./use-consent-term";
 import type { User } from "./app-types";
 
 export function usePromoterApp(user: User, onLogout: () => void, offlineStart: boolean) {
   const data = usePromoterData(user, onLogout, offlineStart);
-  const flow = usePromoterFlow(user, data);
+  const consent = useConsentTerm(data.online);
+  const flow = usePromoterFlow(user, data, () => void consent.reloadConsent());
   const {
     packageInfo,
     routes,
@@ -70,6 +72,7 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
   return {
     ...data,
     ...flow,
+    ...consent,
     user,
     timeZone,
     today,

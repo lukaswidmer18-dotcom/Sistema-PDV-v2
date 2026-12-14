@@ -10,6 +10,7 @@ import { RouteTab } from "./promoter-route-tab";
 import { JourneyTab } from "./promoter-journey-tab";
 import { HistoryTab } from "./promoter-history-tab";
 import { ProfileTab } from "./promoter-profile-tab";
+import { ConsentTermScreen } from "./consent-term-screen";
 
 export function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onLogout: () => void; offlineStart?: boolean }) {
   const view = usePromoterApp(user, onLogout, offlineStart);
@@ -38,6 +39,12 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
     resendPending,
     discardPending,
     dialog,
+    consent,
+    consentReading,
+    consentAccepting,
+    consentError,
+    acceptConsent,
+    closeConsent,
   } = view;
 
   return (
@@ -148,6 +155,9 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
           onDiscard={(item) => void discardPending(item)}
           onClose={() => setShowPending(false)}
         />
+      ) : null}
+      {consentReading && consent && consent.status !== "missing" ? (
+        <ConsentTermScreen state={consent} online={online} accepting={consentAccepting} error={consentError} onAccept={() => void acceptConsent()} onClose={closeConsent} />
       ) : null}
       {dialog}
     </div>

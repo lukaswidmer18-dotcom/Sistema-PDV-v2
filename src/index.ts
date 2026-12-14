@@ -24,6 +24,8 @@ import { D1PhotoStorage } from "./photo-storage";
 import { createFrequencyRoutes } from "./frequency-routes";
 import { parsePdvClass } from "./visit-frequency";
 import { createDeviceRoutes } from "./device-routes";
+import { createConsentRoutes } from "./consent-routes";
+import { consentStateFor, hasAcceptedCurrentTerm, pendingPromoterIds } from "./consent-term";
 import { syncOnlyVerdict } from "./device-binding";
 import { bindAfterPasswordChange, gateDeviceLogin, syncOnlyNotice } from "./device-service";
 import { scoreCompletedVisitSafely } from "./execution-score-storage";
@@ -39,7 +41,7 @@ import { handleScheduled } from "./scheduled-handler";
 
 type Bindings = { DB: D1Database; PHOTOS?: R2Bucket; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
-type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; sync_only_until?: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
+type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; sync_only_until?: string | null; device_hash?: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
 type MasterRow = { id: string; username: string; email: string; active: number; password_hash?: string | null; must_change_password?: number; temporary_password_expires_at?: string | null; mfa_enabled?: number; mfa_verified?: number; mfa_secret_ciphertext?: string | null };
 type AuthContext = Context<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>;
 
@@ -102,7 +104,7 @@ async function currentUser(c: AuthContext) {
     return user;
   }
   const token = getCookie(c, sessionCookieName(c)); if (!token) return null;
-  const user=await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at,s.sync_only_until FROM sessions s JOIN auth_users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
+  const user=await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at,s.sync_only_until,s.device_hash FROM sessions s JOIN auth_users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
   if(user)c.set("companyDb",await sessionCompanyDatabase(c,user.company_id));
   return user;
 }
@@ -715,7 +717,7 @@ app.patch("/regions/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-app.get("/users", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT u.id,u.username,u.email,u.role,u.region_id,r.name AS region_name,u.active,u.created_at,c.name AS company_name FROM users u JOIN companies c ON c.id=u.company_id LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id WHERE u.company_id=?1 ORDER BY u.username").bind(actor.company_id).all(); return c.json({ users: rows.results }); });
+app.get("/users", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT u.id,u.username,u.email,u.role,u.region_id,r.name AS region_name,u.active,u.created_at,c.name AS company_name FROM users u JOIN companies c ON c.id=u.company_id LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id WHERE u.company_id=?1 ORDER BY u.username").bind(actor.company_id).all<{ id: string; role: Role }>(); const pending = await pendingPromoterIds(operationDatabase(c), actor.company_id, ["promotor", "promotor_terceiro"]); return c.json({ users: rows.results.map((user) => ({ ...user, consent_pending: pending.has(user.id) })) }); });
 app.post("/users", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1048,6 +1050,18 @@ app.get("/routes", async (c) => {
     WHERE ${clauses.join(" AND ")} ORDER BY r.route_date,u.username,rs.order_index`).bind(...values).all();
   return c.json({ routes: rows.results });
 });
+/** Sem aceite da versão vigente do Termo de ciência o servidor recusa abrir a Jornada e gravar Leitura de localização (spec acesso-e-termo, ticket 01). */
+async function refuseWithoutConsent(c: AuthContext, actor: { id: string; company_id: string }, action: string) {
+  const state = await consentStateFor(operationDatabase(c), actor.company_id, actor.id);
+  if (state.status === "accepted") return null;
+  if (state.status === "missing") return c.json({ error: `Sua Empresa ainda não publicou o Termo de ciência. Fale com o Admin para poder ${action}.`, code: "consent_term_missing" }, 409);
+  return c.json({ error: `Leia e aceite o Termo de ciência para ${action}.`, code: "consent_term_required", version: state.term.versionNumber }, 403);
+}
+/** Quando o aceite caiu (versão nova do termo) no meio do dia, o trabalho segue, mas nenhuma coordenada é gravada: o corpo perde a posição. */
+async function dropLocationWithoutConsent(c: AuthContext, actor: { id: string; company_id: string }, body: { latitude?: unknown; longitude?: unknown; accuracy?: unknown }) {
+  if (await hasAcceptedCurrentTerm(operationDatabase(c), actor.company_id, actor.id)) return;
+  body.latitude = undefined; body.longitude = undefined; body.accuracy = undefined;
+}
 app.get("/journeys/current", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1064,7 +1078,8 @@ app.post("/journeys", async (c) => {
   if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente Promotores iniciam Jornada" }, 403);
   let body: { locationNoticeAccepted?: unknown; latitude?: unknown; longitude?: unknown; accuracy?: unknown };
   try { body = await c.req.json(); } catch { return bad(c, "Corpo da requisição inválido"); }
-  if (body.locationNoticeAccepted !== true) return bad(c, "Leia e confirme o aviso de localização antes de iniciar");
+  const consentRefusal = await refuseWithoutConsent(c, actor, "iniciar a Jornada");
+  if (consentRefusal) return consentRefusal;
   const coordinates = validateCoordinates({
     latitude: typeof body.latitude === "number" ? body.latitude : null,
     longitude: typeof body.longitude === "number" ? body.longitude : null,
@@ -1118,6 +1133,7 @@ app.patch("/journeys/:id/finish", async (c) => {
   const activeVisit = await operationDatabase(c).prepare("SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2 AND status='IN_PROGRESS' LIMIT 1")
     .bind(actor.company_id, actor.id).first();
   if (activeVisit) return bad(c, "Encerre a Visita em andamento antes de encerrar a Jornada", 409);
+  await dropLocationWithoutConsent(c, actor, body);
   const endedAt = new Date().toISOString().replace("T", " ").slice(0, 19);
   const result = await operationDatabase(c).prepare(`UPDATE journeys SET ended_at=?1,ended_latitude=?2,ended_longitude=?3,ended_accuracy=?4
     WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND ended_at IS NULL`)
@@ -1148,6 +1164,8 @@ app.post("/journeys/location", async (c) => {
   if (typeof body.latitude !== "number" || typeof body.longitude !== "number" || !validAccuracy(body.accuracy)) {
     return bad(c, "Informe uma posição e precisão válidas", 422);
   }
+  const consentRefusal = await refuseWithoutConsent(c, actor, "enviar sua posição");
+  if (consentRefusal) return consentRefusal;
   const journey = await operationDatabase(c).prepare(`SELECT id FROM journeys WHERE id=?1 AND promoter_id=?2
     AND company_id=?3 AND ended_at IS NULL AND location_notice_accepted_at IS NOT NULL`)
     .bind(body.journeyId, actor.id, actor.company_id).first();
@@ -1569,6 +1587,7 @@ app.patch("/visits/:id/finish", async (c) => {
   if (!validAccuracy(body.accuracy)) return c.json({ error: "Precisão de localização inválida" }, 422);
   if (body.allAvailable !== undefined && typeof body.allAvailable !== "boolean") return bad(c, "Informe Todos disponíveis como verdadeiro ou falso");
   const allAvailable = body.allAvailable === true;
+  await dropLocationWithoutConsent(c, actor, body);
 
   const formCounts=await operationDatabase(c).prepare(`SELECT
     (SELECT COUNT(*) FROM visit_validities WHERE company_id=?1 AND visit_id=?2) AS validity_count,
@@ -1716,6 +1735,7 @@ app.patch("/visits/:id/incomplete", async (c) => {
     longitude: typeof body.longitude === "number" ? body.longitude : null,
   });
   if (coordinateErrors.length) return c.json({ error: coordinateErrors[0] }, 422);
+  await dropLocationWithoutConsent(c, actor, body);
 
   const visit = await operationDatabase(c).prepare(`SELECT id,journey_id,local_date,started_at,time_zone,checklist_version_id
     FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'`)
@@ -1920,6 +1940,7 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createConsentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
