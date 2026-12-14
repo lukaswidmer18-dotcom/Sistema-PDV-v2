@@ -1,0 +1,238 @@
+import { type Region, type Role, roleIsPromoter, roleLabels, type User } from "./app-types";
+import { useSystemConfirm } from "./system-dialog";
+import { type FormEvent, useEffect, useState } from "react";
+import { requestJson } from "./app-helpers";
+import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
+import { Plus } from "lucide-react";
+
+export function UsersScreen({ user }: { user: User }) {
+  const { confirm, dialog } = useSystemConfirm();
+  type UserRow = {
+    id: string;
+    username: string;
+    email: string | null;
+    role: Role;
+    region_id: string | null;
+    region_name: string | null;
+    active: number;
+  };
+  const [rows, setRows] = useState<UserRow[]>([]);
+  const [regions, setRegions] = useState<Region[]>([]);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>("promotor");
+  const [regionId, setRegionId] = useState("");
+  const [credential, setCredential] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    const [userData, regionData] = await Promise.all([
+      requestJson<{ users: UserRow[] }>("/api/users"),
+      requestJson<{ regions: Region[] }>("/api/regions"),
+    ]);
+    setRows(userData.users);
+    setRegions(regionData.regions);
+    const activeRegion = regionData.regions.find((region) => region.active);
+    if (!regionId && activeRegion) setRegionId(activeRegion.id);
+  }
+  useEffect(() => {
+    load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar usuários"));
+  }, []);
+  const needsRegion = role === "supervisor" || roleIsPromoter(role);
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const data = await requestJson<{ temporaryPassword: string }>("/api/users", {
+        method: "POST",
+        body: JSON.stringify({ username: name, email, role, regionId: needsRegion ? regionId : undefined }),
+      });
+      setCredential(data.temporaryPassword);
+      setName("");
+      setEmail("");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao criar usuário");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resetPassword(row: UserRow) {
+    const accepted = await confirm({
+      title: `Redefinir senha: ${row.username}`,
+      description: "A sessao atual sera encerrada e uma senha temporaria sera gerada. Entregue o codigo ao titular por um canal seguro.",
+      confirmLabel: "Gerar codigo temporario",
+      destructive: true,
+    });
+    if (!accepted) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await requestJson<{ temporaryPassword: string; expiresInDays: number }>(`/api/users/${row.id}/reset-password`, {
+        method: "POST",
+      });
+      setCredential(`${row.username}: ${result.temporaryPassword}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao redefinir a senha");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function update(id: string, changes: { active?: boolean; regionId?: string | null }) {
+    setError("");
+    try {
+      let confirmedRouteStopIds: string[] = [];
+      if (changes.regionId) {
+        const impact = await requestJson<{ routeStops: Array<{ route_stop_id: string; route_date: string; pdv_name: string }> }>(
+          `/api/users/${id}/region-impact`,
+        );
+        if (impact.routeStops.length) {
+          const accepted = await confirm({
+            title: "Confirmar mudança de Região",
+            description: (
+              <>
+                <p>A transferência vai retirar estas paradas das Rotas de hoje e futuras:</p>
+                <ul className="system-dialog-list">
+                  {impact.routeStops.map((stop) => (
+                    <li key={stop.route_stop_id}>
+                      {stop.route_date} · {stop.pdv_name}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ),
+            confirmLabel: "Continuar",
+          });
+          if (!accepted) return;
+        }
+        confirmedRouteStopIds = impact.routeStops.map((stop) => stop.route_stop_id);
+      }
+      await requestJson(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify({ ...changes, confirmedRouteStopIds }) });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao atualizar usuário");
+    }
+  }
+  return (
+    <section className="panel data-panel">
+      <PanelHeading eyebrow="Cadastros" title="Usuários" />
+      <p className="lede compact">Admin cria o acesso. A senha provisória aparece uma vez e exige troca no primeiro login.</p>
+      <form className="inline-form" onSubmit={create}>
+        <label>
+          Nome da pessoa
+          <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nome completo" required />
+        </label>
+        <label>
+          E-mail
+          <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" placeholder="opcional" />
+        </label>
+        <label>
+          Perfil
+          <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
+            {Object.entries(roleLabels)
+              .filter(([key]) => key !== "diretoria" || user.role === "admin")
+              .map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+          </select>
+        </label>
+        {needsRegion ? (
+          <label>
+            Região
+            <select value={regionId} onChange={(event) => setRegionId(event.target.value)} required>
+              <option value="">Selecione</option>
+              {regions
+                .filter((region) => region.active)
+                .map((region) => (
+                  <option key={region.id} value={region.id}>
+                    {region.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        ) : null}
+        <button className="primary-button" disabled={busy || (needsRegion && !regionId)}>
+          <Plus size={17} />
+          Criar
+        </button>
+      </form>
+      <ErrorNotice error={error} />
+      {credential ? (
+        <div className="credential-box compact-credential">
+          <strong>Senha provisória — copie agora</strong>
+          <code>{credential}</code>
+          <button className="ghost-button" type="button" onClick={() => navigator.clipboard?.writeText(credential)}>
+            Copiar
+          </button>
+        </div>
+      ) : null}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>E-mail</th>
+              <th>Perfil</th>
+              <th>Região</th>
+              <th>Status</th>
+              <th>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>{row.username}</td>
+                <td>{row.email ?? "Não cadastrado"}</td>
+                <td>
+                  <span className="status-chip">{roleLabels[row.role]}</span>
+                </td>
+                <td>
+                  {row.role === "supervisor" || roleIsPromoter(row.role) ? (
+                    <select
+                      value={row.region_id ?? ""}
+                      aria-label={`Região de ${row.username}`}
+                      onChange={(event) => update(row.id, { regionId: event.target.value || null })}
+                    >
+                      {!row.region_id ? <option value="">Selecione uma Região</option> : null}
+                      {regions
+                        .filter((region) => region.active || region.id === row.region_id)
+                        .map((region) => (
+                          <option key={region.id} value={region.id}>
+                            {region.name}
+                            {region.active ? "" : " (inativa)"}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td>{row.active ? "Ativo" : "Inativo"}</td>
+                <td>
+                  <button
+                    className="link-button"
+                    type="button"
+                    disabled={row.id === user.id || busy}
+                    onClick={() => update(row.id, { active: !row.active })}
+                  >
+                    {row.active ? "Desativar" : "Ativar"}
+                  </button>
+                  {row.active && row.id !== user.id && row.role !== "diretoria" ? (
+                    <button className="link-button" type="button" disabled={busy} onClick={() => resetPassword(row)}>
+                      Redefinir senha
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length ? <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." /> : null}
+      </div>
+      {dialog}
+    </section>
+  );
+}

@@ -1,0 +1,93 @@
+import {
+  completedPdvIds,
+  pdvIdsWithStatusToday,
+  promoterToday,
+  routeLoadState,
+  routesForDay,
+  stalePackageNotice,
+  startBlockReason,
+} from "./promoter-logic";
+import { closingPendingForVisit } from "./promoter-drafts";
+import { describeGps } from "./geo-position";
+import { usePromoterData } from "./use-promoter-data";
+import { usePromoterFlow } from "./use-promoter-flow";
+import type { User } from "./app-types";
+
+export function usePromoterApp(user: User, onLogout: () => void, offlineStart: boolean) {
+  const data = usePromoterData(user, onLogout, offlineStart);
+  const flow = usePromoterFlow(user, data);
+  const {
+    packageInfo,
+    routes,
+    visits,
+    pdvs,
+    loading,
+    loadError,
+    active,
+    online,
+    journeyKnown,
+    journey,
+    outbox,
+    fieldProducts,
+    error,
+    tab,
+    gps,
+  } = data;
+  const { startingPdv, visitPhase } = flow;
+
+  const timeZone = packageInfo?.timeZone;
+
+  const today = packageInfo ? promoterToday(timeZone, packageInfo.localDate) : "";
+
+  const todaysRoutes = routesForDay(routes, today);
+
+  const doneIds = completedPdvIds(visits, today, timeZone);
+
+  const incompleteIds = pdvIdsWithStatusToday(visits, "INCOMPLETE", today, timeZone);
+
+  const pdvById = new Map(pdvs.map((pdv) => [pdv.id, pdv]));
+
+  const routeState = routeLoadState({ loading, loadError, routeCount: todaysRoutes.length });
+
+  const staleNotice = stalePackageNotice(packageInfo?.localDate ?? null, today);
+
+  const startNote = active ? "" : startBlockReason({ online, activeVisitPdvName: null, journeyKnown, hasJourney: Boolean(journey) });
+
+  const startBlocked = Boolean(active) || !online || (journeyKnown && !journey) || startingPdv !== null;
+
+  const closingPending = active ? closingPendingForVisit(outbox.items, active.id) : undefined;
+
+  const activeProducts = active ? fieldProducts.filter((product) => product.pdv_id === active.pdv_id) : [];
+
+  const history = visits.filter((visit) => visit.status !== "IN_PROGRESS");
+
+  const topError = error || (tab === "Rota" && routeState === "error" ? "" : loadError);
+
+  const gpsDetail = describeGps(gps).detail;
+
+  const finishLabel = visitPhase === "reading" ? "Lendo posição..." : visitPhase === "sending" ? "Enviando..." : "Finalizar Visita";
+
+  return {
+    ...data,
+    ...flow,
+    user,
+    timeZone,
+    today,
+    todaysRoutes,
+    doneIds,
+    incompleteIds,
+    pdvById,
+    routeState,
+    staleNotice,
+    startNote,
+    startBlocked,
+    closingPending,
+    activeProducts,
+    history,
+    topError,
+    gpsDetail,
+    finishLabel,
+  };
+}
+
+export type PromoterView = ReturnType<typeof usePromoterApp>;
