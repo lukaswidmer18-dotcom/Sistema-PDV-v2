@@ -61,6 +61,7 @@ export function VisitPhotosPanel({ visitId }: { visitId: string }) {
       </section>;
     })}
     {others.length ? <section className="vs-step" aria-label="Fotos de itens desativados"><header className="vs-step-head"><div><h4>Itens desativados depois do envio</h4></div><span className="vs-progress">{others.length}</span></header><PhotoGrid visitId={visitId} label="Foto de item desativado" photos={others} /></section> : null}
+    {(snapshot.expiredPhotos?.length ?? 0) > 0 ? <p className="form-note" role="status">{snapshot.expiredPhotos!.length} {snapshot.expiredPhotos!.length === 1 ? "foto expirada" : "fotos expiradas"}: as fotos são guardadas por 12 meses e depois saem do armazenamento (o registro fica).</p> : null}
     {snapshot.removedCount > 0 ? <p className="form-note">{snapshot.removedCount} {snapshot.removedCount === 1 ? "foto foi removida" : "fotos foram removidas"} pelo Promotor durante a Visita (o registro da remoção fica guardado).</p> : null}
   </div>;
 }

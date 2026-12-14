@@ -37,6 +37,8 @@ export default defineConfig(({ mode }) => {
         runWorkerFirst: ["/api/*"],
       },
       env: {
+        // Fotos da Visita no R2 (docs/runbooks/fotos-no-r2.md): o código já usa o binding `PHOTOS` quando ele existe e, sem ele, grava na D1.
+        // Depois de habilitar o R2 na conta (ticket 18) e criar os buckets, acrescentar aqui `PHOTOS: bindings.r2({ name: ... })`, um bucket por ambiente.
         DB: bindings.d1(database),
         ...(isStaging ? { TURNSTILE_SITE_KEY: bindings.text(stagingTurnstileSiteKey) } : {}),
         ...Object.fromEntries(tenantDatabases.map(({ binding, id, name }) => [binding, bindings.d1({ id, name })])),

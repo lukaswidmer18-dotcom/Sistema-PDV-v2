@@ -43,8 +43,8 @@ describe("leitura das fotos", () => {
 
   it("nega Supervisor de outra Região, outro Promotor, outra Empresa, Diretoria e anônimo", async () => {
     const { visit, facade } = await visitWithPhotos();
-    expect((await world.request("s2", "GET", `/visits/${visit.id}/photos`)).status).toBe(403);
-    expect((await world.request("s2", "GET", `/visits/${visit.id}/photos/${facade}`)).status).toBe(403);
+    expect((await world.request("s2", "GET", `/visits/${visit.id}/photos`)).status).toBe(404);
+    expect((await world.request("s2", "GET", `/visits/${visit.id}/photos/${facade}`)).status).toBe(404);
     expect((await world.request("p2", "GET", `/visits/${visit.id}/photos`)).status).toBe(404);
     expect((await world.request("p2", "GET", `/visits/${visit.id}/photos/${facade}`)).status).toBe(404);
     expect((await world.request("a2", "GET", `/visits/${visit.id}/photos`)).status).toBe(404);

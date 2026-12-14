@@ -46,7 +46,10 @@ export type SavePhotoResult =
   | { status: "duplicate_content"; photo: StoredPhoto }
   | { status: "rejected"; reason: "max_photos" | "storage_full" | "visit_closed" };
 
-export type PhotoReadResult = { status: "ok"; photo: StoredPhoto; bytes: Uint8Array<ArrayBuffer> } | { status: "missing" } | { status: "corrupt" };
+export type PhotoReadResult = { status: "ok"; photo: StoredPhoto; bytes: Uint8Array<ArrayBuffer> } | { status: "missing" } | { status: "corrupt" } | { status: "expired" };
+
+/** Foto que passou dos 12 meses: o registro fica, os bytes não existem mais. */
+export interface ExpiredPhoto { id: string; kind: PhotoKind; checklistItemId: string | null; capturedAt: string }
 
 export interface PhotoCountFilter { kind?: PhotoKind; checklistItemId?: string }
 
@@ -54,6 +57,8 @@ export interface PhotoStorage {
   save(input: SavePhotoInput): Promise<SavePhotoResult>;
   read(companyId: string, visitId: string, photoId: string): Promise<PhotoReadResult>;
   list(companyId: string, visitId: string): Promise<StoredPhoto[]>;
+  /** Fotos da Visita já expiradas (12 meses), só o registro. */
+  listExpired(companyId: string, visitId: string): Promise<ExpiredPhoto[]>;
   findByClientId(companyId: string, visitId: string, clientId: string): Promise<StoredPhoto | null>;
   count(companyId: string, visitId: string, filter?: PhotoCountFilter): Promise<number>;
   usage(companyId: string): Promise<PhotoStorageUsage>;
@@ -89,6 +94,12 @@ function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+/** Foto expirada: o registro existe, os bytes não. A leitura devolve "expirada" em vez de "não encontrada". */
+export async function isExpired(db: D1Database, companyId: string, visitId: string, photoId: string): Promise<boolean> {
+  const row = await db.prepare("SELECT 1 AS found FROM visit_photos WHERE id=?1 AND company_id=?2 AND visit_id=?3 AND upload_state='EXPIRED'").bind(photoId, companyId, visitId).first();
+  return Boolean(row);
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
@@ -106,7 +117,7 @@ export class D1PhotoStorage implements PhotoStorage {
     return row ? toStoredPhoto(row) : null;
   }
 
-  private async findActiveByHash(companyId: string, visitId: string, sha256: string): Promise<StoredPhoto | null> {
+  async findActiveByHash(companyId: string, visitId: string, sha256: string): Promise<StoredPhoto | null> {
     const row = await this.db.prepare(`SELECT ${PHOTO_COLUMNS} FROM visit_photos WHERE company_id=?1 AND visit_id=?2 AND sha256=?3 AND upload_state IN ${ACTIVE_STATES}`)
       .bind(companyId, visitId, sha256).first<PhotoRow>();
     return row ? toStoredPhoto(row) : null;
@@ -116,6 +127,12 @@ export class D1PhotoStorage implements PhotoStorage {
     const rows = await this.db.prepare(`SELECT ${PHOTO_COLUMNS} FROM visit_photos WHERE company_id=?1 AND visit_id=?2 AND upload_state IN ${ACTIVE_STATES} ORDER BY created_at,rowid`)
       .bind(companyId, visitId).all<PhotoRow>();
     return rows.results.map(toStoredPhoto);
+  }
+
+  async listExpired(companyId: string, visitId: string): Promise<ExpiredPhoto[]> {
+    const rows = await this.db.prepare("SELECT id,photo_type,checklist_item_id,captured_at FROM visit_photos WHERE company_id=?1 AND visit_id=?2 AND upload_state='EXPIRED' ORDER BY captured_at,rowid")
+      .bind(companyId, visitId).all<{ id: string; photo_type: PhotoKind; checklist_item_id: string | null; captured_at: string }>();
+    return rows.results.map((row) => ({ id: row.id, kind: row.photo_type, checklistItemId: row.checklist_item_id, capturedAt: row.captured_at }));
   }
 
   async count(companyId: string, visitId: string, filter: PhotoCountFilter = {}): Promise<number> {
@@ -201,7 +218,7 @@ export class D1PhotoStorage implements PhotoStorage {
       FROM visit_photos p JOIN visit_photo_blobs b ON b.photo_id=p.id AND b.company_id=p.company_id
       WHERE p.id=?1 AND p.company_id=?2 AND p.visit_id=?3 AND p.upload_state='RECEIVED'`)
       .bind(photoId, companyId, visitId).first<PhotoRow & { data_base64: string }>();
-    if (!row) return { status: "missing" };
+    if (!row) return (await isExpired(this.db, companyId, visitId, photoId)) ? { status: "expired" } : { status: "missing" };
     const bytes = decodeBase64(row.data_base64);
     if (bytes.length !== Number(row.byte_size) || await sha256OfBytes(bytes) !== row.sha256) return { status: "corrupt" };
     return { status: "ok", photo: toStoredPhoto(row), bytes };
