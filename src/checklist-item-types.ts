@@ -8,8 +8,8 @@
 export const CHECKLIST_ITEM_TYPES = ["photo", "text", "yes_no", "multiple_choice"] as const;
 export type ChecklistItemType = (typeof CHECKLIST_ITEM_TYPES)[number];
 
-/** Tipos que o Admin já pode criar. Hoje só Foto; os tickets 02 a 04 acrescentam Sim/Não, Texto curto e Múltipla escolha. */
-export const RELEASED_ITEM_TYPES: readonly ChecklistItemType[] = ["photo"];
+/** Tipos que o Admin já pode criar: Foto e Sim/Não. Os tickets 03 e 04 acrescentam Texto curto e Múltipla escolha. */
+export const RELEASED_ITEM_TYPES: readonly ChecklistItemType[] = ["photo", "yes_no"];
 
 export const ITEM_TYPE_LABELS: Readonly<Record<ChecklistItemType, string>> = {
   photo: "Foto",
@@ -67,4 +67,10 @@ export function validateChoices(raw: unknown): { choices: string[]; error?: unde
     choices.push(choice);
   }
   return { choices };
+}
+
+/** O que o tipo significa para o Promotor, para o Admin configurar sem testar no celular. Vazio para os tipos sem explicação própria. */
+export function itemTypeHint(type: ChecklistItemType): string {
+  if (type === "yes_no") return "O Promotor responde Sim ou Não, com dois botões grandes. A pergunta aparece na Visita, na ordem desta lista.";
+  return "";
 }

@@ -39,7 +39,7 @@ describe("rascunho com tipo de item (pela API)", () => {
     expect(storedItems()[0]?.photo_required).toBe(0);
   });
 
-  it.each(["yes_no", "text", "multiple_choice"] as const)("recusa com 422 o tipo %s, ainda não liberado, e não grava nada", async (type) => {
+  it.each(["text", "multiple_choice"] as const)("recusa com 422 o tipo %s, ainda não liberado, e não grava nada", async (type) => {
     const response = await putDraft([photo("Antes"), validItem[type]]);
     expect(response.status).toBe(422);
     expect((await world.json<{ error: string }>(response)).error).toMatch(/ainda não está disponível/i);
@@ -64,10 +64,10 @@ describe("rascunho com tipo de item (pela API)", () => {
     world.sqlite.exec(`INSERT INTO checklist_versions(id,company_id,version_number,state,created_by) VALUES ('v1','c1',1,'DRAFT','a1');
       INSERT INTO checklist_items(id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos) VALUES ('i1','c1','v1',1,'Foto da gôndola','photo',1,1,2);
       INSERT INTO checklist_items(id,company_id,checklist_version_id,position,label,answer_type,required,choices_json,photo_required) VALUES ('i2','c1','v1',2,'Situação','multiple_choice',1,'["Cheia","Vazia"]',1);
-      INSERT INTO checklist_items(id,company_id,checklist_version_id,position,label,answer_type,required) VALUES ('i3','c1','v1',3,'Preço visível?','yes_no',0)`);
+      INSERT INTO checklist_items(id,company_id,checklist_version_id,position,label,answer_type,required) VALUES ('i3','c1','v1',3,'Observação','text',0)`);
     const config = await world.json<{ items: Array<Record<string, unknown>>; unsupportedItems: number }>(await world.request("a1", "GET", "/checklist/config"));
     expect(config.unsupportedItems).toBe(2);
-    expect(config.items.map((entry) => entry.answer_type)).toEqual(["photo", "multiple_choice", "yes_no"]);
+    expect(config.items.map((entry) => entry.answer_type)).toEqual(["photo", "multiple_choice", "text"]);
     expect(config.items[1]).toMatchObject({ choices: ["Cheia", "Vazia"], photo_required: 1 });
     // Com item de tipo não liberado, o servidor continua recusando a edição (409), sem perder o item.
     expect((await putDraft([photo("A")])).status).toBe(409);
@@ -119,9 +119,9 @@ describe("lista única de tipos liberados", () => {
     }
   });
 
-  it("hoje só a Foto está liberada", () => {
-    expect(RELEASED_ITEM_TYPES).toEqual(["photo"]);
-    expect(typesForSql()).toBe("'photo'");
+  it("hoje Foto e Sim/Não estão liberados", () => {
+    expect(RELEASED_ITEM_TYPES).toEqual(["photo", "yes_no"]);
+    expect(typesForSql()).toBe("'photo','yes_no'");
   });
 
   it("typesForSql recusa nome de tipo desconhecido", () => {
@@ -180,8 +180,9 @@ describe("modelo do editor com o tipo do item", () => {
 
   it("a regra de fotos só vale para o item de Foto", () => {
     const yesNo = { ...newEditorItem("x"), label: "Preço visível?", answerType: "yes_no" as const, minPhotos: 0, maxPhotos: 0 };
+    expect(validateEditorItem(yesNo)).toBeNull();
     // Tipo ainda não liberado é recusado antes de qualquer regra de foto.
-    expect(validateEditorItem(yesNo)).toMatch(/ainda não está disponível/i);
+    expect(validateEditorItem({ ...yesNo, answerType: "text" as const })).toMatch(/ainda não está disponível/i);
     expect(validateEditorItem({ ...newEditorItem("y"), label: "Foto", maxPhotos: 0 })).toMatch(/1 a 30/);
   });
 

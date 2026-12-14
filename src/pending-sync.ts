@@ -13,6 +13,8 @@ export type SendOutcome =
 
 const endpointFor = (item: PendingItem) => item.kind === "form-record"
   ? { url: `/api/visits/${item.visitId}/form-records`, method: "POST" }
+  : item.kind === "checklist-answer"
+  ? { url: `/api/visits/${item.visitId}/checklist-answers`, method: "POST" }
   : { url: `/api/visits/${item.visitId}/${item.kind === "finish" ? "finish" : "incomplete"}`, method: "PATCH" };
 
 export function outcomeForFailure(item: PendingItem, cause: unknown): SendOutcome {
@@ -21,7 +23,7 @@ export function outcomeForFailure(item: PendingItem, cause: unknown): SendOutcom
   if (cause instanceof ApiError) {
     if (cause.kind === "server" || cause.kind === "invalid_response") return { status: "retry", message };
     if (cause.status === 404) {
-      return item.kind === "form-record"
+      return item.kind === "form-record" || item.kind === "checklist-answer"
         ? { status: "rejected", message: "A Visita já foi encerrada ou não existe mais; este registro não pôde ser enviado." }
         : { status: "already", message: "Esta Visita já estava encerrada; o envio guardado foi descartado." };
     }

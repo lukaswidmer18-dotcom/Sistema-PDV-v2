@@ -1,7 +1,7 @@
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validatePriceCheck, validateStockout, validateValidity, validateVisitCompletion } from "./visit-domain";
+import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateCoordinates, validateIncompleteReason, validatePriceCheck, validateStockout, validateValidity, validateVisitCompletion } from "./visit-domain";
 import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormField, type FormKind } from "./form-fields-model";
 import { missingRequiredCore, validateExtraAnswers } from "./form-fields-domain";
 import { companyLocalDate, loadPerformance } from "./performance-service";
@@ -20,6 +20,9 @@ import { describeMissingSchema, missingOperationalSchema } from "./operational-s
 import { parseDraftItems } from "./checklist-domain";
 import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "./checklist-storage";
 import { createPhotoRoutes } from "./photo-routes";
+import { createChecklistAnswerRoutes } from "./checklist-answer-routes";
+import { loadVisitChecklistAnswers } from "./checklist-answer-storage";
+import { checklistItemErrors, parseStoredAnswer, type StoredChecklistItem } from "./checklist-answer-domain";
 import { R2PhotoStorage } from "./photo-r2-storage";
 import { migratePhotosToR2 } from "./photo-migration";
 import { D1PhotoStorage } from "./photo-storage";
@@ -750,6 +753,7 @@ app.get("/field/package", async (c) => {
   });
   const activeVisit = recentVisits.find((visit) => (visit as {status:string}).status === "IN_PROGRESS") as {id:string}|undefined;
   const formRecords=activeVisit?await loadVisitFormRecords(operationDatabase(c),actor.company_id,activeVisit.id):[];
+  const checklistAnswers=activeVisit?await loadVisitChecklistAnswers(operationDatabase(c),actor.company_id,activeVisit.id):[];
   return c.json({
     generatedAt: new Date().toISOString(),
     validUntil: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
@@ -760,6 +764,7 @@ app.get("/field/package", async (c) => {
     products: productRows.results,
     formFields,
     formRecords,
+    checklistAnswers,
     checklist: checklistVersion ? { id: checklistVersion.id, version: checklistVersion.version_number, items: checklistItems.results } : null,
     visits: recentVisits,
   });
@@ -1756,49 +1761,14 @@ app.patch("/visits/:id/finish", async (c) => {
         FROM checklist_items i
         LEFT JOIN visit_checklist_answers a ON a.company_id=i.company_id AND a.visit_id=?3 AND a.checklist_item_id=i.id
         WHERE i.company_id=?1 AND i.checklist_version_id=?2 AND i.active=1 ORDER BY i.position`)
-        .bind(actor.company_id, visit.checklist_version_id, visit.id).all<{
-          id: string;
-          label: string;
-          answer_type: "photo" | "text" | "yes_no" | "multiple_choice";
-          required: number;
-          min_photos: number | null;
-          max_photos: number | null;
-          choices_json: string | null;
-          photo_required: number;
-          answer_json: string | null;
-          photo_count: number;
-        }>(),
+        .bind(actor.company_id, visit.checklist_version_id, visit.id).all<StoredChecklistItem & { answer_json: string | null; photo_count: number }>(),
     ]);
 
     let completedRequiredChecklistCount = 0;
     const checklistErrors: string[] = [];
     for (const item of items.results) {
-      let answer: unknown;
-      try {
-        answer = item.answer_json === null ? undefined : JSON.parse(item.answer_json);
-      } catch {
-        answer = undefined;
-      }
-      let choices: string[] | undefined;
-      try {
-        const parsed = item.choices_json === null ? undefined : JSON.parse(item.choices_json) as unknown;
-        choices = Array.isArray(parsed) && parsed.every((choice) => typeof choice === "string") ? parsed : undefined;
-      } catch {
-        choices = undefined;
-      }
-      const errors = validateChecklistAnswer({
-        definition: {
-          id: item.id,
-          type: item.answer_type,
-          required: Boolean(item.required),
-          minPhotos: item.min_photos ?? undefined,
-          maxPhotos: item.max_photos ?? undefined,
-          choices,
-          photoRequired: Boolean(item.photo_required),
-        },
-        answer,
-        photoCount: Number(item.photo_count),
-      });
+      // A mesma função que valida a resposta ao gravá-la (checklist-answer-domain).
+      const errors = checklistItemErrors(item, parseStoredAnswer(item.answer_json), Number(item.photo_count));
       if (!errors.length && item.required) completedRequiredChecklistCount += 1;
       if (errors.length && item.required) checklistErrors.push(item.label);
     }
@@ -2079,6 +2049,7 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
   const purged = await purgeDegustationPdf(db, auth.actor.company_id, id);
   return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
+app.route("/", createChecklistAnswerRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

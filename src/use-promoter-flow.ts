@@ -257,6 +257,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           return;
         }
         setVisitPhase("sending");
+        // Respostas do Checklist guardadas neste aparelho precisam chegar antes: o servidor confere todas ao encerrar.
+        if (outbox.items.some((entry) => entry.visitId === visit.id && entry.kind === "checklist-answer" && !entry.rejected)) await outbox.resend();
         try {
           await requestJson(`/api/visits/${visit.id}/finish`, { method: "PATCH", body: JSON.stringify(payload) });
         } catch (cause) {

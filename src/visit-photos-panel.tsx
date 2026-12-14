@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { describeApiError, requestJson } from "./api-client";
-import { FACADE_LABEL, activePhotoItems, type ChecklistItemView, type ServerPhoto, type VisitPhotosSnapshot } from "./visit-photos-model";
+import { FACADE_LABEL, activeAnswerItems, activePhotoItems, describeAnswer, type ChecklistItemView, type ServerPhoto, type VisitPhotosSnapshot } from "./visit-photos-model";
 import "./visit-checklist.css";
 
 const capturedAt = (value: string) => new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -27,6 +27,11 @@ function limitsText(item: ChecklistItemView): string {
   return `${required ? "Obrigatório" : "Opcional"} · ${min === max ? `${max} ${max === 1 ? "foto" : "fotos"}` : `de ${min} a ${max} fotos`}`;
 }
 
+function answerLimitsText(item: ChecklistItemView): string {
+  const required = item.required === true || item.required === 1;
+  return `${required ? "Obrigatório" : "Opcional"} · ${item.answer_type === "yes_no" ? "Sim ou Não" : "Resposta"}`;
+}
+
 export function VisitPhotosPanel({ visitId }: { visitId: string }) {
   const [snapshot, setSnapshot] = useState<VisitPhotosSnapshot | null>(null);
   const [error, setError] = useState("");
@@ -45,6 +50,9 @@ export function VisitPhotosPanel({ visitId }: { visitId: string }) {
 
   const facade = snapshot.photos.filter((photo) => photo.kind === "facade");
   const items = snapshot.checklist ? activePhotoItems(snapshot.checklist.items) : [];
+  const answerItems = snapshot.checklist ? activeAnswerItems(snapshot.checklist.items) : [];
+  const answers = new Map((snapshot.answers ?? []).map((entry) => [entry.itemId, entry.answer]));
+  const ordered = [...items, ...answerItems].sort((a, b) => a.position - b.position);
   const known = new Set(items.map((item) => item.id));
   const others = snapshot.photos.filter((photo) => photo.kind === "checklist" && !known.has(photo.checklistItemId ?? ""));
   return <div className="visit-photos-panel">
@@ -53,7 +61,13 @@ export function VisitPhotosPanel({ visitId }: { visitId: string }) {
       <header className="vs-step-head"><div><h4>{FACADE_LABEL}</h4><p>{facade.length ? "Enviada" : snapshot.checklist ? "Não enviada" : "Opcional nesta Visita"}</p></div><span className="vs-progress">{facade.length}/1</span></header>
       <PhotoGrid visitId={visitId} label={FACADE_LABEL} photos={facade} />
     </section>
-    {items.map((item) => {
+    {ordered.map((item) => {
+      if (item.answer_type !== "photo") {
+        const answered = answers.has(item.id);
+        return <section className="vs-step" key={item.id} aria-label={item.label}>
+          <header className="vs-step-head"><div><h4>{item.label}</h4><p>{answerLimitsText(item)}</p></div><span className="vs-progress">{answered ? describeAnswer(answers.get(item.id)) : "Sem resposta"}</span></header>
+        </section>;
+      }
       const photos = snapshot.photos.filter((photo) => photo.kind === "checklist" && photo.checklistItemId === item.id);
       return <section className="vs-step" key={item.id} aria-label={item.label}>
         <header className="vs-step-head"><div><h4>{item.label}</h4><p>{limitsText(item)}</p></div><span className="vs-progress">{photos.length} {photos.length === 1 ? "foto" : "fotos"}</span></header>

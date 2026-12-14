@@ -18,6 +18,9 @@
 
     { "file": "src/visit-domain.ts", "area": "Visita e validadores" },
     { "file": "src/route-stop-status.ts", "area": "Visita e validadores" },
+    { "file": "src/checklist-answer-domain.ts", "area": "Visita e validadores" },
+    { "file": "src/checklist-answer-routes.ts", "area": "Visita e validadores" },
+    { "file": "src/checklist-answer-storage.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-domain.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-item-types.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-storage.ts", "area": "Visita e validadores" },

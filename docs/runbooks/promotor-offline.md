@@ -7,8 +7,8 @@ Rede de segurança de baixo custo para o app do Promotor. Não substitui o model
 - **Casca do app offline.** `public/sw.js` guarda `/`, o manifest, os ícones e os bundles de `/assets/*` (cache-first). Nunca intercepta nem guarda `/api/*`. Registrado só em produção (`src/offline-shell.ts`). `public/_headers` mantém `sw.js` e o manifest com `no-cache`, para o aparelho pegar versão nova ao abrir.
 - **Abrir sem rede.** Se `/api/me` falha por rede, `App` usa o último Promotor lembrado (`src/offline-session.ts`, chave `primor:last-promoter:v1`) e o pacote do dia guardado em IndexedDB (`src/field-package.ts`). O botão Sair apaga os dois.
 - **Rascunhos.** Formulário de registros (Validade, Ruptura, Preço) e a justificativa de encerramento ficam em `localStorage`, por usuário e por Visita (`primor:drafts:v1:<usuário>`). Sobrevivem a recarregar a página ou perder a sessão.
-- **Fila de saída.** Registro de formulário, encerramento e encerramento incompleto que falharem por rede ou sessão vencida entram em `primor:outbox:v1:<usuário>` (`src/promoter-drafts.ts`). Cada registro leva um `clientId`; o servidor responde `duplicate: true` ao reenvio do mesmo `clientId`, então reenviar não duplica.
-- **Reenvio.** O chip "N a enviar" abre a lista com "Reenviar" (`src/pending-sync.ts`). A ordem é a de criação, os registros de formulário vão antes do encerramento, e o envio para no primeiro erro de rede. Recusa definitiva (422/409/404) fica na lista com o motivo e o Promotor decide descartar.
+- **Fila de saída.** Registro de formulário, resposta de item do Checklist (Sim/Não), encerramento e encerramento incompleto que falharem por rede ou sessão vencida entram em `primor:outbox:v1:<usuário>` (`src/promoter-drafts.ts`). Cada registro leva um `clientId`; o servidor responde `duplicate: true` ao reenvio do mesmo `clientId`, então reenviar não duplica. A resposta do Checklist guarda uma só por item e Visita (responder de novo antes de enviar troca a guardada) e vai para `POST /api/visits/:id/checklist-answers`; o app a envia antes do encerramento.
+- **Reenvio.** O chip "N a enviar" abre a lista com "Reenviar" (`src/pending-sync.ts`). A ordem é a de criação, os registros de formulário e as respostas do Checklist vão antes do encerramento, e o envio para no primeiro erro de rede. Recusa definitiva (422/409/404) fica na lista com o motivo e o Promotor decide descartar.
 - **Sessão vencida (401).** O app volta ao login com a mensagem "Sua sessão expirou. Entre de novo; seus dados digitados foram guardados." e não apaga rascunhos nem fila.
 
 ## Limites conhecidos desta rede de segurança
@@ -22,7 +22,7 @@ Rede de segurança de baixo custo para o app do Promotor. Não substitui o model
 ## O que falta para o ticket 08
 
 1. **Fila única em IndexedDB**, com um registro por fato (início de Visita, Checklist, Validade, Ruptura, Preço, foto, encerramento, Justificativa, remoção), UUID gerado no aparelho e UUID da Visita em todos. Substitui `primor:outbox`.
-2. **Servidor idempotente por UUID em todos os endpoints** (`batch()`), inclusive `POST /visits` e `POST /journeys`. Hoje só `form-records` aceita `clientId`.
+2. **Servidor idempotente por UUID em todos os endpoints** (`batch()`), inclusive `POST /visits` e `POST /journeys`. Hoje `form-records` e `checklist-answers` aceitam `clientId`.
 3. **Gatilhos de sincronização:** a cada 60 s com a fila não vazia, ao voltar a ficar visível, ao evento `online` e ao iniciar a Jornada. Um envio por vez; dados leves antes das fotos.
 4. **Iniciar Jornada e Visita sem rede**, quando o pacote tem a Rota de hoje e foi baixado há no máximo 2 dias; senão exigir conexão. Mostrar a idade do pacote ("Rota de dd/mm às hh:mm").
 5. **Pacote do dia completo:** Rotas de 2 dias atrás até amanhã, todos os PDVs da Região, Produtos, Checklist, e a versão do pacote gravada em cada Visita ("fora da rota" decidido por essa versão).

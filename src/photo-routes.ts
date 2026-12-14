@@ -15,6 +15,8 @@ import {
   type PhotoErrorCode, type PhotoRejection,
 } from "./photo-domain";
 import { D1PhotoStorage, type PhotoStorage, type StoredPhoto } from "./photo-storage";
+import { loadVisitChecklistAnswers } from "./checklist-answer-storage";
+import { parseStoredChoices } from "./checklist-answer-domain";
 
 export type PhotoEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type PhotoActor = { id: string; company_id: string; role: string };
@@ -150,22 +152,25 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
     if (access.error) return access.error;
     const visit = access.visit;
     const storage = storageFor(db, c);
-    const [photos, expired, removed, version] = await Promise.all([
+    const [photos, expired, removed, version, answers] = await Promise.all([
       storage.list(actor.company_id, visit.id),
       storage.listExpired(actor.company_id, visit.id),
       db.prepare("SELECT COUNT(*) AS n FROM visit_photos WHERE company_id=?1 AND visit_id=?2 AND removed_at IS NOT NULL").bind(actor.company_id, visit.id).first<{ n: number }>(),
       visit.checklist_version_id
         ? db.prepare("SELECT id,version_number FROM checklist_versions WHERE id=?1 AND company_id=?2").bind(visit.checklist_version_id, actor.company_id).first<{ id: string; version_number: number }>()
         : Promise.resolve(null),
+      loadVisitChecklistAnswers(db, actor.company_id, visit.id),
     ]);
     const items = version
-      ? (await db.prepare(`SELECT id,position,label,answer_type,required,min_photos,max_photos,photo_required,active FROM checklist_items
-          WHERE company_id=?1 AND checklist_version_id=?2 ORDER BY position`).bind(actor.company_id, version.id).all()).results
+      ? (await db.prepare(`SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required,active FROM checklist_items
+          WHERE company_id=?1 AND checklist_version_id=?2 ORDER BY position`).bind(actor.company_id, version.id).all<{ choices_json: string | null } & Record<string, unknown>>()).results
+        .map(({ choices_json: choicesJson, ...item }) => ({ ...item, choices: parseStoredChoices(choicesJson) ?? null }))
       : [];
     return c.json({
       visit: { id: visit.id, status: visit.status },
       checklist: version ? { id: version.id, version: version.version_number, items } : null,
       photos: photos.map(publicPhoto),
+      answers,
       expiredPhotos: expired,
       removedCount: Number(removed?.n ?? 0),
     }, 200, PRIVATE_HEADERS);
