@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent (código pronto em 13/12/2026; falta abrir o app no navegador local e o aceite do dono do produto)
+**Status:** ready-for-agent (código pronto em 13/12/2026; navegador local conferido para Admin, Supervisor e Promotor; faltam Diretoria e Master e o aceite do dono do produto)
 
 - [x] Cada tela do painel e cada área do app do Promotor mora em seu próprio módulo, e o arquivo de entrada só monta a aplicação, escolhe o aplicativo pelo perfil e cuida de autenticação
 - [x] Nenhum módulo novo passa de cerca de 400 linhas, e nenhuma linha única carrega uma tela inteira; a função do painel do Admin deixa de ser uma linha só
@@ -33,4 +33,10 @@ Como foi conferido:
 - Bundle principal: 343,01 kB (gzip 103,67 kB) antes, 345,94 kB (gzip 105,72 kB) depois, +0,85%. Os 27 arquivos de JS carregados sob demanda continuam os mesmos e o CSS final tem o mesmo hash (`index-vjWOPebS.css`).
 - Única mudança que toca a ordem de execução: o efeito que lê o rascunho de encerramento passou para o hook `use-promoter-flow`, então roda depois do efeito de carga em vez de antes. Os dois não dependem um do outro na montagem.
 
-Aberto: o critério de abrir o painel e o app no navegador local e conferir telas e navegação por perfil (Admin, Supervisor, Diretoria, Promotor, Master). Ninguém abriu o app no navegador nesta etapa.
+Conferência no navegador (13/12/2026, `cf dev` local com banco D1 simulado e dados fictícios, Chrome automatizado, sem nada remoto):
+- Admin: as 18 telas do menu abrem (incluindo Configuração e Segurança, que começam recolhidas), com título e sem alerta de erro. Conteúdo e Auditoria mostram o aviso "em preparação" que o código já tinha.
+- Supervisor: entra e vê só Resumo, Visitas, Revisão, Desempenho e PDVs em atraso, como o filtro do menu manda.
+- Promotor (390 px): as quatro abas abrem; sem aceite a Jornada não inicia, com aceite inicia; "Iniciar Visita" abre a Visita em andamento com GPS, produtos vinculados e registros.
+- Nenhum erro de página, de console nem resposta 5xx; os únicos 401 são `/api/me` e `/api/master/me` antes do login.
+
+Aberto: Diretoria e Master não foram abertos (sem dados semeados para eles), e a conferência foi contra o comportamento esperado, não lado a lado com o build anterior. Por isso o critério do navegador continua sem marcar.
