@@ -41,6 +41,9 @@
     { "file": "src/device-service.ts", "area": "Liberação do Aparelho" },
     { "file": "src/device-storage.ts", "area": "Liberação do Aparelho" },
     { "file": "src/device-routes.ts", "area": "Liberação do Aparelho" },
+    { "file": "src/consent-term-domain.ts", "area": "Termo de ciência" },
+    { "file": "src/consent-term.ts", "area": "Termo de ciência" },
+    { "file": "src/consent-routes.ts", "area": "Termo de ciência" },
 
     { "file": "src/import-domain.ts", "area": "Importação de planilhas" },
     { "file": "src/import-csv.ts", "area": "Importação de planilhas" },

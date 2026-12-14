@@ -9,7 +9,8 @@ import { ApiError, errorMessage, isNetworkFailure, isRetryableLater } from "./ap
 import type { User } from "./app-types";
 import type { PromoterData } from "./use-promoter-data";
 
-export function usePromoterFlow(user: User, data: PromoterData) {
+/** `onConsentRefused`: o servidor recusou por causa do Termo de ciência; o app relê o estado do termo para mostrar a tela certa. */
+export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused: () => void) {
   const {
     active,
     setNotice,
@@ -28,8 +29,6 @@ export function usePromoterFlow(user: User, data: PromoterData) {
     formRecords,
   } = data;
   const [journeyPhase, setJourneyPhase] = useState<ActionPhase>(null);
-
-  const [gpsConsent, setGpsConsent] = useState(false);
 
   const [visitError, setVisitError] = useState("");
 
@@ -84,7 +83,7 @@ export function usePromoterFlow(user: User, data: PromoterData) {
         setJourneyPhase("sending");
         const data = await requestJson<{ journey: Journey }>("/api/journeys", {
           method: "POST",
-          body: JSON.stringify({ locationNoticeAccepted: true, ...positionFields(position) }),
+          body: JSON.stringify(positionFields(position)),
         });
         setJourney(data.journey);
         setJourneyKnown(true);
@@ -92,6 +91,7 @@ export function usePromoterFlow(user: User, data: PromoterData) {
         noPositionNotice(position, "Jornada iniciada.");
       } catch (cause) {
         setError(errorMessage(cause, "Não foi possível iniciar a Jornada"));
+        if (cause instanceof ApiError && (cause.code === "consent_term_required" || cause.code === "consent_term_missing")) onConsentRefused();
         if (isNetworkFailure(cause)) void refreshJourney();
       } finally {
         setJourneyPhase(null);
@@ -116,7 +116,6 @@ export function usePromoterFlow(user: User, data: PromoterData) {
           return;
         }
         setJourney(null);
-        setGpsConsent(false);
         noPositionNotice(position, "Jornada encerrada.");
         await refreshQuietly();
       } finally {
@@ -295,8 +294,6 @@ export function usePromoterFlow(user: User, data: PromoterData) {
 
   return {
     journeyPhase,
-    gpsConsent,
-    setGpsConsent,
     visitError,
     startingPdv,
     visitPhase,

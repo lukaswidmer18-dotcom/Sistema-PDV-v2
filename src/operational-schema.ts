@@ -37,6 +37,8 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   user_devices: ["id", "company_id", "user_id", "device_hash", "label", "status", "bound_at", "last_seen_at", "retired_at", "retired_reason", "sync_until"],
   device_release_requests: ["id", "company_id", "user_id", "device_hash", "label", "status", "attempts", "requested_at", "last_attempt_at", "decided_at", "decided_by", "decided_by_label"],
   device_events: ["id", "company_id", "user_id", "event_type", "device_label", "actor_id", "actor_label", "detail", "created_at"],
+  consent_terms: ["id", "company_id", "version_number", "title", "body", "published_by", "published_at"],
+  consent_acceptances: ["id", "company_id", "user_id", "term_id", "version_number", "accepted_at", "device_hash", "device_label"],
   import_batches: ["id", "company_id", "kind", "file_name", "created_by", "created_by_name", "support_master_id", "row_count", "created_count", "updated_count", "unchanged_count", "error_count", "warning_count", "status", "note", "created_at"],
 };
 

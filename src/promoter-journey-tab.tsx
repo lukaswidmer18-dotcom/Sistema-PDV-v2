@@ -1,8 +1,9 @@
 import { ErrorNotice, PanelHeading } from "./app-shared";
 import { formatDate } from "./app-helpers";
-import { CalendarDays, CheckCircle2, MapPin } from "lucide-react";
+import { CalendarDays, CheckCircle2, MapPin, ShieldCheck } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { browserStorage, saveFinishDraft } from "./promoter-drafts";
+import { entryScreen } from "./consent-term-domain";
 import type { PromoterView } from "./use-promoter-app";
 
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
@@ -41,10 +42,11 @@ export function JourneyTab({ view }: { view: PromoterView }) {
     journeyWarning,
     finishJourney,
     journeyPhase,
-    gpsConsent,
-    setGpsConsent,
     startJourney,
+    consent,
+    openConsent,
   } = view;
+  const entry = entryScreen(consent);
   return (
     <section className="panel visit-panel">
       {active ? (
@@ -224,19 +226,37 @@ export function JourneyTab({ view }: { view: PromoterView }) {
             Durante a Jornada, o app tenta enviar sua última posição enquanto está aberto. O navegador pode limitar esse envio quando o app
             fica em segundo plano; sem permissão de GPS, a Jornada continua sem posição.
           </p>
-          <label className="check-row">
-            <input type="checkbox" checked={gpsConsent} onChange={(event) => setGpsConsent(event.target.checked)} /> Li e entendi que o app
-            tenta enviar minha última posição enquanto a Jornada estiver aberta.
-          </label>
-          <button
-            className="primary-button"
-            type="button"
-            onClick={() => void startJourney()}
-            disabled={!online || journeyPhase !== null || !gpsConsent}
-          >
-            <CalendarDays size={17} />
-            {journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Iniciando..." : "Iniciar Jornada"}
-          </button>
+          {entry === "checking" ? (
+            <p className="form-note" role="status">
+              <ShieldCheck size={16} /> {online ? "Conferindo o Termo de ciência..." : "Sem conexão: não deu para conferir o Termo de ciência. Ele é necessário para iniciar a Jornada."}
+            </p>
+          ) : null}
+          {entry === "term_missing" ? (
+            <p className="form-note" role="status">
+              <ShieldCheck size={16} /> Sua Empresa ainda não publicou o Termo de ciência. Fale com o Admin: sem ele não dá para iniciar a Jornada.
+            </p>
+          ) : null}
+          {entry === "show_term" ? (
+            <p className="form-note" role="status">
+              <ShieldCheck size={16} /> Antes de iniciar a Jornada, leia e aceite o Termo de ciência da sua Empresa. Ele diz o que o app lê, para quê e por quanto tempo.
+            </p>
+          ) : null}
+          {entry === "show_term" ? (
+            <button className="primary-button" type="button" onClick={openConsent} disabled={journeyPhase !== null}>
+              <ShieldCheck size={17} />
+              Ler o Termo de ciência
+            </button>
+          ) : (
+            <button
+              className="primary-button"
+              type="button"
+              onClick={() => void startJourney()}
+              disabled={!online || journeyPhase !== null || entry !== "journey"}
+            >
+              <CalendarDays size={17} />
+              {journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Iniciando..." : "Iniciar Jornada"}
+            </button>
+          )}
         </>
       )}
     </section>

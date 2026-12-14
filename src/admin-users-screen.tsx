@@ -15,6 +15,7 @@ export function UsersScreen({ user }: { user: User }) {
     region_id: string | null;
     region_name: string | null;
     active: number;
+    consent_pending?: boolean;
   };
   const [rows, setRows] = useState<UserRow[]>([]);
   const [regions, setRegions] = useState<Region[]>([]);
@@ -210,7 +211,15 @@ export function UsersScreen({ user }: { user: User }) {
                     "—"
                   )}
                 </td>
-                <td>{row.active ? "Ativo" : "Inativo"}</td>
+                <td>
+                  {row.active ? "Ativo" : "Inativo"}
+                  {row.active && row.consent_pending ? (
+                    <>
+                      {" "}
+                      <span className="status-chip" title="Ainda não aceitou a versão vigente do Termo de ciência: não abre Jornada">Termo pendente</span>
+                    </>
+                  ) : null}
+                </td>
                 <td>
                   <button
                     className="link-button"
