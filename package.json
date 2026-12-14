@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
     "test:contracts": "node scripts/contract-report.mjs",
+    "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage.enabled && node scripts/coverage-gate.mjs medida",
+    "coverage:lista": "node scripts/coverage-gate.mjs lista",
     "reset:admin": "node scripts/reset-admin-password.mjs"
   },
   "dependencies": {
@@ -26,6 +28,7 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/coverage-istanbul": "^5.1.2",
     "cf": "^1.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
