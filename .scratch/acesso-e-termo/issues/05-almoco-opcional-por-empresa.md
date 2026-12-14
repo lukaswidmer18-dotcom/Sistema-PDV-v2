@@ -27,4 +27,5 @@
   - Desligar a opção com um Almoço aberto recusa o retorno e libera o encerramento da Jornada.
   - O detalhe no painel é a seção "Almoço" da tela Visitas (Admin: Empresa; Supervisor: só a Região), porque ainda não existe tela de detalhe da Jornada. Diretoria não vê individuais.
   - Um Almoço por Jornada, como a suposição do ticket.
-- **Ficou de fora:** tela do Master para ligar a opção (fica como comando por API, como o Termo); ligar numa Empresa real, que depende da resposta do jurídico (ticket 16).
+- **Interruptor na Central do Master:** coluna "Almoço" na tabela "Empresas e suporte", com confirmação que cita o aval do jurídico (pedido do dono do produto após o PR #28). Usa a mesma API e a mesma auditoria.
+- **Ficou de fora:** ligar numa Empresa real, que depende da resposta do jurídico (ticket 16).

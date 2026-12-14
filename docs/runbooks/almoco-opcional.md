@@ -25,7 +25,9 @@ Implementa o ticket `acesso-e-termo/05` (ADR 0007). Migration `db/migrations/003
 
 ## Ligar e desligar (Master)
 
-Pela API, com a sessão do Master (`master-session`), como o Termo de ciência:
+Na Central de Clientes (tela do Master), tabela **Empresas e suporte**, coluna **Almoço**: mostra *Ligado* ou *Desligado* e o botão **Ligar Almoço** / **Desligar Almoço**. Ligar pede confirmação que lembra do aval do jurídico. A coluna só mostra o estado de Empresa com banco validado.
+
+O mesmo comando existe por API, com a sessão do Master (`master-session`):
 
 ```
 PUT /api/master/companies/<id da Empresa>/lunch
@@ -35,7 +37,7 @@ PUT /api/master/companies/<id da Empresa>/lunch
 - `GET /api/master/companies/<id>/lunch` devolve o estado. A Empresa precisa ter banco operacional provisionado.
 - Cada mudança entra na trilha do Master (`company.lunch.enable` ou `company.lunch.disable`).
 - **Ligar numa Empresa real é decisão do dono do produto**, depois da resposta do jurídico (ticket 16 de `.scratch/v2/issues`). Em homologação e na prévia, só com dados de teste.
-- Não há tela do Master para isto; fica como comando por API.
+- A tela chama exatamente esta API; não há outro caminho para ligar.
 
 ## No app e no painel
 
