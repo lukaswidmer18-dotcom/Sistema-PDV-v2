@@ -25,6 +25,9 @@ import { createFrequencyRoutes } from "./frequency-routes";
 import { parsePdvClass } from "./visit-frequency";
 import { createDeviceRoutes } from "./device-routes";
 import { createConsentRoutes } from "./consent-routes";
+import { createSecondFactorRoutes } from "./second-factor-routes";
+import { decryptSecret, encryptSecret, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, importCipherKey, matchTotpStep, normalizeRecoveryCode, otpauthUri, roleNeedsSecondFactor } from "./second-factor";
+import { CHALLENGE_TTL_MINUTES, createChallenge, secondFactorEnabled, userFactorKey } from "./user-second-factor";
 import { consentStateFor, hasAcceptedCurrentTerm, pendingPromoterIds } from "./consent-term";
 import { syncOnlyVerdict } from "./device-binding";
 import { bindAfterPasswordChange, gateDeviceLogin, syncOnlyNotice } from "./device-service";
@@ -39,9 +42,9 @@ import { queryGpsHistory, queryLiveLocations } from "./gps-storage";
 import { createScheduledRoutes } from "./scheduled-routes";
 import { handleScheduled } from "./scheduled-handler";
 
-type Bindings = { DB: D1Database; PHOTOS?: R2Bucket; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string } & Record<string, unknown>;
+type Bindings = { DB: D1Database; PHOTOS?: R2Bucket; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string; USER_MFA_ENCRYPTION_KEY?: string; USER_MFA_KEY_ID?: string } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
-type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; sync_only_until?: string | null; device_hash?: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
+type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; sync_only_until?: string | null; device_hash?: string | null; mfa_setup_pending?: number; support_master_id?: string; support_session_id?: string; support_reason?: string };
 type MasterRow = { id: string; username: string; email: string; active: number; password_hash?: string | null; must_change_password?: number; temporary_password_expires_at?: string | null; mfa_enabled?: number; mfa_verified?: number; mfa_secret_ciphertext?: string | null };
 type AuthContext = Context<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>;
 
@@ -69,18 +72,9 @@ function generateTemporaryPassword() { const alphabet = "ABCDEFGHJKLMNPQRSTUVWXY
 function roleIsAdmin(role: Role) { return role === "admin" || role === "admin_terceiro"; }
 function roleIsPromoter(role: Role) { return role === "promotor" || role === "promotor_terceiro"; }
 function validRole(value: unknown): value is Role { return ["admin", "admin_terceiro", "supervisor", "promotor", "promotor_terceiro", "diretoria"].includes(value as Role); }
-function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password), support: Boolean(user.support_master_id), ...(user.sync_only_until ? { syncOnlyUntil: user.sync_only_until } : {}) }; }
+function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password), ...(user.mfa_setup_pending ? { mfaSetupRequired: true } : {}), support: Boolean(user.support_master_id), ...(user.sync_only_until ? { syncOnlyUntil: user.sync_only_until } : {}) }; }
 function cleanText(value: unknown, max = 160) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
 function validAccuracy(value: unknown) { return value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100_000); }
-const BASE32_ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-function base32Encode(bytes:Uint8Array){let bits=0,value=0,out="";for(const byte of bytes){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=BASE32_ALPHABET[(value>>>(bits-5))&31];bits-=5;}}if(bits)out+=BASE32_ALPHABET[(value<<(5-bits))&31];return out;}
-function base32Decode(text:string){let bits=0,value=0;const out:number[]=[];for(const char of text.toUpperCase().replace(/=+$/,"")){const index=BASE32_ALPHABET.indexOf(char);if(index<0)throw new Error("Invalid base32");value=(value<<5)|index;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8;}}return new Uint8Array(out);}
-function mfaKey(c:AuthContext){const encoded=c.env.MASTER_MFA_ENCRYPTION_KEY;if(!encoded)return null;try{const bytes=base64ToBytes(encoded);return bytes.byteLength===32?crypto.subtle.importKey("raw",bytes,{name:"AES-GCM"},false,["encrypt","decrypt"]):null;}catch{return null;}}
-async function encryptMfaSecret(c:AuthContext,secret:string){const key=await mfaKey(c);if(!key)throw new Error("MASTER_MFA_ENCRYPTION_KEY must be a base64 encoded 32-byte key");const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(secret)));return bytesToBase64(new Uint8Array([...iv,...cipher]));}
-async function decryptMfaSecret(c:AuthContext,value:string){const key=await mfaKey(c);if(!key)throw new Error("MASTER_MFA_ENCRYPTION_KEY is unavailable");const packed=base64ToBytes(value);const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:packed.slice(0,12)},key,packed.slice(12));return new TextDecoder().decode(plain);}
-async function totp(secret:string,step:number){const key=await crypto.subtle.importKey("raw",base32Decode(secret),{name:"HMAC",hash:"SHA-1"},false,["sign"]);const counter=new Uint8Array(8);let n=BigInt(step);for(let i=7;i>=0;i--){counter[i]=Number(n&255n);n>>=8n;}const mac=new Uint8Array(await crypto.subtle.sign("HMAC",key,counter));const offset=mac[mac.length-1]&15;const code=(((mac[offset]&127)<<24)|(mac[offset+1]<<16)|(mac[offset+2]<<8)|mac[offset+3])%1_000_000;return String(code).padStart(6,"0");}
-async function totpStepForCode(secret:string,code:unknown){if(typeof code!=="string"||!/^\d{6}$/.test(code))return null;const step=Math.floor(Date.now()/30_000);for(const delta of [-1,0,1])if(bytesEqual(new TextEncoder().encode(await totp(secret,step+delta)),new TextEncoder().encode(code)))return step+delta;return null;}
-function randomRecoveryCode(){const bytes=crypto.getRandomValues(new Uint8Array(12));return bytesToBase64(bytes).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"").toUpperCase();}
 type RouteImpactRow = { route_stop_id: string; route_date: string; promoter_name: string; pdv_name: string; time_zone: string };
 async function findFutureRouteStops(db: D1Database, sql: string, ...values: unknown[]) {
   const rows = await db.prepare(sql).bind(...values).all<RouteImpactRow>();
@@ -91,6 +85,9 @@ function shiftCalendarDate(value: string, days: number) {
   const [year, month, day] = value.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
+function mfaKey(c:AuthContext){return importCipherKey(c.env.MASTER_MFA_ENCRYPTION_KEY,"master");}
+async function encryptMfaSecret(c:AuthContext,secret:string,masterId:string){const key=await mfaKey(c);if(!key)throw new Error("MASTER_MFA_ENCRYPTION_KEY must be a base64 encoded 32-byte key");return encryptSecret(key,secret,`master:${masterId}`);}
+async function decryptMfaSecret(c:AuthContext,value:string,masterId:string){const key=await mfaKey(c);if(!key)throw new Error("MASTER_MFA_ENCRYPTION_KEY is unavailable");return decryptSecret(key,value,`master:${masterId}`);}
 function bad(c: AuthContext, message: string, status = 400) { c.status(status as 400); return c.json({ error: message }); }
 async function currentUser(c: AuthContext) {
   const supportToken = getCookie(c, supportCookieName(c));
@@ -104,7 +101,7 @@ async function currentUser(c: AuthContext) {
     return user;
   }
   const token = getCookie(c, sessionCookieName(c)); if (!token) return null;
-  const user=await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at,s.sync_only_until,s.device_hash FROM sessions s JOIN auth_users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
+  const user=await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at,s.sync_only_until,s.device_hash,s.mfa_setup_pending FROM sessions s JOIN auth_users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
   if(user)c.set("companyDb",await sessionCompanyDatabase(c,user.company_id));
   return user;
 }
@@ -133,19 +130,20 @@ function operationDatabase(c:AuthContext){
 }
 async function syncAuthUser(c:AuthContext,db:D1Database,userId:string){
   const user=await db.prepare("SELECT id,company_id,username,username_key,email,role,active,password_hash,must_change_password,temporary_password_expires_at,created_at FROM users WHERE id=?1").bind(userId).first<{id:string;company_id:string;username:string;username_key:string;email:string|null;role:Role;active:number;password_hash:string|null;must_change_password:number;temporary_password_expires_at:string|null;created_at:string}>();
-  if(!user){await c.env.DB.prepare("DELETE FROM auth_users WHERE id=?1").bind(userId).run();await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(userId).run();return;}
+  if(!user){await c.env.DB.prepare("DELETE FROM auth_users WHERE id=?1").bind(userId).run();await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(userId).run();await c.env.DB.batch([c.env.DB.prepare("DELETE FROM user_second_factor WHERE user_id=?1").bind(userId),c.env.DB.prepare("DELETE FROM user_recovery_codes WHERE user_id=?1").bind(userId),c.env.DB.prepare("DELETE FROM login_challenges WHERE user_id=?1").bind(userId)]);return;}
   await c.env.DB.prepare(`INSERT INTO auth_users (id,company_id,username,username_key,email,role,active,password_hash,must_change_password,temporary_password_expires_at,created_at)
     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(id) DO UPDATE SET company_id=excluded.company_id,username=excluded.username,username_key=excluded.username_key,email=excluded.email,role=excluded.role,active=excluded.active,password_hash=excluded.password_hash,must_change_password=excluded.must_change_password,temporary_password_expires_at=excluded.temporary_password_expires_at`)
     .bind(user.id,user.company_id,user.username,user.username_key,user.email,user.role,user.active,user.password_hash,user.must_change_password,user.temporary_password_expires_at,user.created_at).run();
   if(!user.active)await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(userId).run();
 }
 /** Enquanto a senha for provisória, só /me e /change-password usam `allowPasswordChange`; o resto recebe 403 `password_change_required`. */
-async function requireUser(c: AuthContext, options: { allowPasswordChange?: boolean } = {}) {
+async function requireUser(c: AuthContext, options: { allowPasswordChange?: boolean; allowMfaSetup?: boolean } = {}) {
   const user = await currentUser(c); if (!user) { c.status(401); return null; }
   const syncOnly = syncOnlyVerdict(user.sync_only_until, c.req.method, c.req.path, d1Timestamp(new Date()));
   if (syncOnly.kind === "expired") { c.status(401); return null; }
   if (syncOnly.kind === "forbidden") throw new HTTPException(403, { res: c.json({ error: `${syncOnlyNotice(syncOnly.until)} Não é possível usar o app neste Aparelho.`, code: "device_sync_only" }, 403) });
   if (!options.allowPasswordChange && passwordChangePending(user)) throw new HTTPException(403, { res: c.json({ error: "Crie sua senha pessoal para continuar", code: "password_change_required" }, 403) });
+  if (user.mfa_setup_pending && !options.allowMfaSetup && !options.allowPasswordChange) throw new HTTPException(403, { res: c.json({ error: "Configure o autenticador para continuar", code: "mfa_setup_required" }, 403) });
   return user;
 }
 async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active,m.password_hash,m.must_change_password,m.temporary_password_expires_at,m.mfa_enabled,s.mfa_verified,m.mfa_secret_ciphertext FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
@@ -222,20 +220,20 @@ app.post("/master/mfa/setup", async (c) => {
   const master=await currentMaster(c);if(!master)return c.json({error:"Não autenticado"},401);
   if(master.mfa_enabled||master.mfa_verified)return c.json({error:"MFA já configurado nesta conta"},409);
   if(!await mfaKey(c))return c.json({error:"Configure MASTER_MFA_ENCRYPTION_KEY antes de habilitar o Master"},503);
-  const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
-  await c.env.DB.prepare("UPDATE master_users SET mfa_pending_ciphertext=?1 WHERE id=?2 AND mfa_enabled=0").bind(await encryptMfaSecret(c,secret),master.id).run();
-  const label=encodeURIComponent(`${master.email} (Primor)`);const issuer=encodeURIComponent("Primor");
-  return c.json({secret,otpauthUri:`otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`});
+  const secret=generateTotpSecret();
+  await c.env.DB.prepare("UPDATE master_users SET mfa_pending_ciphertext=?1 WHERE id=?2 AND mfa_enabled=0").bind(await encryptMfaSecret(c,secret,master.id),master.id).run();
+  
+  return c.json({secret,otpauthUri:otpauthUri(master.email,"Primor",secret)});
 });
 app.post("/master/mfa/confirm", async (c) => {
   const master=await currentMaster(c);if(!master)return c.json({error:"Não autenticado"},401);
   if(master.mfa_enabled||master.mfa_verified)return c.json({error:"MFA já configurado nesta conta"},409);
   const body = await readJsonObject<{code?:unknown}>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");const stored=await c.env.DB.prepare("SELECT mfa_pending_ciphertext FROM master_users WHERE id=?1 AND active=1").bind(master.id).first<{mfa_pending_ciphertext:string|null}>();
   if(!stored?.mfa_pending_ciphertext)return c.json({error:"Inicie a configuração do autenticador novamente"},409);
-  let secret:string;try{secret=await decryptMfaSecret(c,stored.mfa_pending_ciphertext);}catch{return c.json({error:"Configuração de criptografia MFA indisponível"},503);}
-  const otpStep=await totpStepForCode(secret,body.code);if(otpStep===null)return bad(c,"Código inválido; confira o horário do autenticador",401);
-  const recoveryCodes=Array.from({length:10},randomRecoveryCode);const stmts=await Promise.all(recoveryCodes.map(async code=>c.env.DB.prepare("INSERT INTO master_recovery_codes (id,master_user_id,code_hash) VALUES (?1,?2,?3)").bind(crypto.randomUUID(),master.id,await hashToken(code))));
-  const packed=await encryptMfaSecret(c,secret);const sessionToken=getCookie(c,masterCookieName(c));
+  let secret:string;try{secret=await decryptMfaSecret(c,stored.mfa_pending_ciphertext,master.id);}catch{return c.json({error:"Configuração de criptografia MFA indisponível"},503);}
+  const otpStep=await matchTotpStep(secret,body.code);if(otpStep===null)return bad(c,"Código inválido; confira o horário do autenticador",401);
+  const recoveryCodes=generateRecoveryCodes();const stmts=await Promise.all(recoveryCodes.map(async code=>c.env.DB.prepare("INSERT INTO master_recovery_codes (id,master_user_id,code_hash) VALUES (?1,?2,?3)").bind(crypto.randomUUID(),master.id,await hashRecoveryCode(normalizeRecoveryCode(code) as string))));
+  const packed=await encryptMfaSecret(c,secret,master.id);const sessionToken=getCookie(c,masterCookieName(c));
   await c.env.DB.batch([
     ...stmts,
     c.env.DB.prepare("UPDATE master_users SET mfa_secret_ciphertext=?1,mfa_pending_ciphertext=NULL,mfa_enabled=1,last_totp_step=?2 WHERE id=?3 AND mfa_enabled=0").bind(packed,otpStep,master.id),
@@ -444,6 +442,21 @@ app.post("/master/support/end", async (c) => {
 app.get("/health", async (c) => { let database = "unavailable"; try { await c.env.DB.prepare("SELECT 1").first(); database = "connected"; } catch { /* report worker health even if D1 is unavailable */ } return c.json({ ok: true, service: "sistema-pdv-v2", database, timestamp: new Date().toISOString() }); });
 app.get("/setup-status", async (c) => c.json({ initialized: true }));
 
+/** Abre a sessão completa (ou restrita à configuração do autenticador) e monta a resposta de login. */
+async function openLoginSession(c: AuthContext, user: UserRow, options: { deviceHash: string | null; syncOnlyUntil: string | null; deviceState: string; setupPending: boolean; recoveryCodesRemaining?: number }) {
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at,device_hash,sync_only_until,mfa_setup_pending) VALUES (?1,?2,?3,datetime('now','+8 hours'),?4,?5,?6)").bind(crypto.randomUUID(), user.id, await hashToken(token), options.deviceHash, options.syncOnlyUntil, options.setupPending ? 1 : 0).run();
+  setSessionCookie(c, token);
+  return c.json({ user: { ...publicUser({ ...user, mfa_setup_pending: options.setupPending ? 1 : 0 }), ...(options.syncOnlyUntil ? { syncOnlyUntil: options.syncOnlyUntil } : {}) }, device: { state: options.deviceState, ...(options.syncOnlyUntil ? { syncOnlyUntil: options.syncOnlyUntil, notice: syncOnlyNotice(options.syncOnlyUntil) } : {}) }, ...(options.recoveryCodesRemaining === undefined ? {} : { recoveryCodesRemaining: options.recoveryCodesRemaining }) });
+}
+/** Admin, Admin Terceiro e Diretoria: depois da senha vem o segundo fator. Sem chave de cifra no ambiente o login fecha (503), nunca abre só com a senha. */
+async function secondFactorStep(c: AuthContext, user: UserRow, gate: { deviceHash: string | null; syncOnlyUntil: string | null; state: string }) {
+  if (!roleNeedsSecondFactor(user.role)) return null;
+  if (!await userFactorKey(c.env)) return c.json({ error: "A verificação em duas etapas não está disponível neste ambiente. Avise o dono do produto.", code: "second_factor_unavailable" }, 503);
+  if (!await secondFactorEnabled(c.env.DB, user.id)) return openLoginSession(c, user, { deviceHash: gate.deviceHash, syncOnlyUntil: gate.syncOnlyUntil, deviceState: gate.state, setupPending: true });
+  const challengeToken = await createChallenge(c.env.DB, { userId: user.id, deviceHash: gate.deviceHash, syncOnlyUntil: gate.syncOnlyUntil });
+  return c.json({ mfa: { required: true, challengeToken, expiresInMinutes: CHALLENGE_TTL_MINUTES } });
+}
 app.post("/login", async (c) => {
   const body = await readJsonObject<{ username?: unknown; password?: unknown; deviceId?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.username_key=?1 AND c.status='active' AND cu.status='active'").bind(personNameKey(username)).first<UserRow>();
   const expired = Boolean(user && temporaryPasswordExpired(user, new Date()));
@@ -455,8 +468,9 @@ app.post("/login", async (c) => {
   await syncAuthUser(c,db,user.id);
   const gate = await gateDeviceLogin({ db, user, rawInstallId: body.deviceId, userAgent: c.req.header("user-agent"), passwordChangePending: passwordChangePending(user) });
   if (gate.kind === "refused") return c.json(gate.refusal.body, gate.refusal.status);
-  const token = crypto.randomUUID() + crypto.randomUUID(); await c.env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at,device_hash,sync_only_until) VALUES (?1,?2,?3,datetime('now','+8 hours'),?4,?5)").bind(crypto.randomUUID(), user.id, await hashToken(token), gate.deviceHash, gate.syncOnlyUntil).run(); setSessionCookie(c, token);
-  return c.json({ user: { ...publicUser(user), ...(gate.syncOnlyUntil ? { syncOnlyUntil: gate.syncOnlyUntil } : {}) }, device: { state: gate.state, ...(gate.syncOnlyUntil ? { syncOnlyUntil: gate.syncOnlyUntil, notice: syncOnlyNotice(gate.syncOnlyUntil) } : {}) } });
+  const factorStep = await secondFactorStep(c, user, gate);
+  if (factorStep) return factorStep;
+  return openLoginSession(c, user, { deviceHash: gate.deviceHash, syncOnlyUntil: gate.syncOnlyUntil, deviceState: gate.state, setupPending: false });
 });
 app.post("/change-password", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); if (!user) return c.json({ error: "Não autenticado" }, 401); const body = await readJsonObject<{ password?: unknown; confirmation?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); if (!validNewPassword(body.password, user.username) || body.password !== body.confirmation || await verifyPassword(body.password as string, user.password_hash ?? "")) return bad(c, "A nova senha deve ter 8-128 caracteres, ser diferente da provisória e coincidir nos dois campos"); await operationDatabase(c).prepare("UPDATE users SET password_hash=?1,must_change_password=0,temporary_password_expires_at=NULL,first_access_at=datetime('now') WHERE id=?2").bind(await hashPassword(body.password as string), user.id).run(); await syncAuthUser(c,operationDatabase(c),user.id); const sessionToken = getCookie(c, sessionCookieName(c)); const deviceRefusal = await bindAfterPasswordChange(operationDatabase(c), c.env.DB, user, sessionToken ? await hashToken(sessionToken) : null, c.req.header("user-agent")); if (deviceRefusal) { await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash=?1").bind(await hashToken(sessionToken as string)).run(); clearPrivateCookie(c, sessionCookieName(c)); return c.json(deviceRefusal.body, deviceRefusal.status); } return c.json({ user: { ...publicUser(user), mustChangePassword: false } }); });
 app.get("/me", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); return user ? c.json({ user: publicUser(user) }) : c.json({ error: "Não autenticado" }, 401); });
@@ -1940,6 +1954,17 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createSecondFactorRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({
+  requireUser: (c, options) => requireUser(c, { allowMfaSetup: options.allowMfaSetup }),
+  sessionTokenHash: async (c) => { const token = getCookie(c, sessionCookieName(c)); return token ? hashToken(token) : null; },
+  factorKey: (c) => userFactorKey(c.env),
+  completeLogin: async (c, input) => {
+    const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.id=?1 AND u.active=1 AND c.status='active' AND cu.status='active'").bind(input.userId).first<UserRow>();
+    if (!user) return c.json({ error: "Usuário ou senha inválidos" }, 401);
+    return openLoginSession(c, user, { deviceHash: input.deviceHash, syncOnlyUntil: input.syncOnlyUntil, deviceState: "not_applicable", setupPending: false, recoveryCodesRemaining: input.recoveryCodesRemaining });
+  },
+  requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options),
+}));
 app.route("/", createConsentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));

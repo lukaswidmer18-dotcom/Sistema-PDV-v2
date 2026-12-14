@@ -6,8 +6,11 @@ import { browserStorage } from "./promoter-drafts";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { LogIn, ShieldCheck, UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
+import { loginStep, type LoginPayload } from "./second-factor-flow";
+import { SecondFactorStep } from "./second-factor-step";
 
-export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User) => void; onMaster: () => void }) {
+export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User, info?: { recoveryCodesRemaining?: number }) => void; onMaster: () => void }) {
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [setupMode, setSetupMode] = useState(false);
   const [initialized, setInitialized] = useState<boolean | null>(null);
   const [username, setUsername] = useState("");
@@ -44,11 +47,16 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
         setSetupMode(false);
         setInitialized(true);
       } else {
-        const payload = await requestJson<{ user: User }>("/api/login", {
+        const payload = await requestJson<LoginPayload>("/api/login", {
           method: "POST",
           body: JSON.stringify({ username, password, deviceId: getInstallId(browserStorage()) ?? undefined }),
         });
-        onAuthenticated(payload.user);
+        const step = loginStep(payload);
+        if (step.kind === "challenge") {
+          setPassword("");
+          setChallengeToken(step.token);
+        } else if (step.kind === "user") onAuthenticated(step.user);
+        else setError("Resposta inesperada do servidor. Tente entrar de novo.");
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Erro ao entrar");
@@ -56,6 +64,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
       setBusy(false);
     }
   }
+  if (challengeToken) return <SecondFactorStep challengeToken={challengeToken} onAuthenticated={onAuthenticated} onBack={() => setChallengeToken(null)} />;
   return (
     <main className="auth-shell">
       <section className="auth-card" aria-labelledby="login-title">

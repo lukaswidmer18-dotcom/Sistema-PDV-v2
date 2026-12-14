@@ -71,6 +71,12 @@ const ALLOWED_PASSED: Record<string, string> = {
   "import-routes.ts:control": "a carga por planilha cria o login em auth_users (controle)",
   "index.ts:bindAfterPasswordChange": "lê a sessão (tabela sessions, do controle) para vincular o Aparelho depois da troca de senha",
   "index.ts:controlDatabase": "ligação do banco de controle às rotas de importação",
+  "index.ts:secondFactorEnabled": "lê user_second_factor (controle) para decidir o desafio do login",
+  "index.ts:createChallenge": "grava login_challenges (controle)",
+  "second-factor-routes.ts:redeemChallenge": "conclui o desafio em login_challenges, user_second_factor e user_recovery_codes (controle)",
+  "second-factor-routes.ts:beginSetup": "grava a semente pendente em user_second_factor (controle)",
+  "second-factor-routes.ts:confirmSetup": "ativa user_second_factor, grava user_recovery_codes e libera a sessão (controle)",
+  "second-factor-routes.ts:resetSecondFactor": "apaga user_second_factor, códigos, desafios e sessões da pessoa (controle)",
   "scheduled-handler.ts:recordRun": "registra a execução do Cron em scheduled_runs (controle)",
 };
 

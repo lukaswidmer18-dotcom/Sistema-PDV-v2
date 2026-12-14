@@ -96,6 +96,8 @@ contract("c", "login e sessão", () => {
     expect((await h.request("/api/me", { token })).status).toBe(200);
     const changed = await h.request("/api/change-password", { method: "POST", token, body: { password: "Senha-Pessoal-Forte-9", confirmation: "Senha-Pessoal-Forte-9" } });
     expect(changed.status, changed.text).toBe(200);
+    expect((await h.request("/api/regions", { token })).status).toBe(403);
+    await h.completeSecondFactorSetup(token);
     expect((await h.request("/api/regions", { token })).status).toBe(200);
   });
 
