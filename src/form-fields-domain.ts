@@ -2,6 +2,14 @@ import { isRealCalendarDate } from "./visit-domain";
 import type { AnswerType } from "./form-fields-model";
 
 export type ExtraFieldDefinition = { key:string; label:string; answerType:AnswerType; required:boolean; active:boolean };
+/** Campo do sistema que a Empresa pode tornar obrigatório (Observação, Concorrente, Preço do concorrente): se está ativo e obrigatório, precisa vir preenchido. */
+export function missingRequiredCore(fields:Array<{key:string;label:string;required:boolean;active:boolean;locked:boolean;adjustable?:boolean}>, values:Record<string,unknown>):string[] {
+  return fields
+    .filter((field) => field.locked && field.adjustable && field.active && field.required)
+    .filter((field) => { const value=values[field.key]; return value===undefined||value===null||(typeof value==="string"&&!value.trim()); })
+    .map((field) => `Preencha ${field.label}`);
+}
+
 export type ExtraAnswer = { key:string; label:string; answerType:"text"|"number"|"date"|"yes_no"; value:string|number|boolean };
 
 export function validateExtraAnswers(fields:ExtraFieldDefinition[], raw:unknown):{answers:ExtraAnswer[];errors:string[]} {

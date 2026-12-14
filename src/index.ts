@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateChecklistAnswer, validateCoordinates, validateIncompleteReason, validatePriceCheck, validateStockout, validateValidity, validateVisitCompletion } from "./visit-domain";
 import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormField, type FormKind } from "./form-fields-model";
-import { validateExtraAnswers } from "./form-fields-domain";
+import { missingRequiredCore, validateExtraAnswers } from "./form-fields-domain";
 import { companyLocalDate, loadPerformance } from "./performance-service";
 import { listReviewFlags, resolveReviewFlag, supervisorRegion } from "./review-queue";
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, deriveReceiptCode, hasActivePdfContent, isPdfBytes, isUuid, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
@@ -603,6 +603,7 @@ async function companyFormFields(db:D1Database,companyId:string):Promise<Record<
     const fields:FormField[] = stored.length ? stored.map((row) => ({
       key:row.field_key,label:row.label,answerType:row.answer_type,required:Boolean(row.required),active:Boolean(row.active),
       locked:coreFields[kind].some((field) => field.key === row.field_key),
+      adjustable:coreFields[kind].some((field) => field.key === row.field_key && field.adjustable),
     })) : coreFields[kind].map((field) => ({...field}));
     return [kind,fields];
   })) as Record<FormKind,FormField[]>;
@@ -661,10 +662,11 @@ app.put("/form-fields/:kind", async (c) => {
     if (!key || seen.has(key) || !label || label.length > 120 || typeof field.required !== "boolean" || typeof field.active !== "boolean") return bad(c,"Chave, rótulo ou estado inválido");
     const core = coreFields[kind].find((item) => item.key === key);
     if (core) {
-      if (field.answerType !== core.answerType || field.required !== core.required || field.active !== true) return bad(c,"Campos essenciais não podem mudar de tipo, obrigatoriedade ou estado");
+      if (field.answerType !== core.answerType) return bad(c,"Campos essenciais não podem mudar de tipo");
+      if (!core.adjustable && (field.required !== core.required || field.active !== true)) return bad(c,"Campos essenciais não podem mudar de tipo, obrigatoriedade ou estado");
     } else if (!/^extra_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key) || !extraAnswerTypes.some((item) => item.value === field.answerType)) return bad(c,"Tipo ou chave de campo extra inválido");
     seen.add(key);
-    fields.push({key,label,answerType:field.answerType as AnswerType,required:field.required,active:field.active,locked:Boolean(core)});
+    fields.push({key,label,answerType:field.answerType as AnswerType,required:field.required,active:field.active,locked:Boolean(core),...(core?.adjustable?{adjustable:true}:{})});
   }
   if (coreFields[kind].some((field) => !seen.has(field.key))) return bad(c,"Todos os campos essenciais devem estar presentes");
   const db = operationDatabase(c);
@@ -1617,6 +1619,8 @@ app.post("/visits/:id/form-records", async (c) => {
   const formFields=await companyFormFields(db,actor.company_id);
   const {answers,errors:extraErrors}=validateExtraAnswers(formFields[kind].filter((field)=>!field.locked),body.extras??{});
   if(extraErrors.length)return c.json({error:extraErrors.join("; "),code:"form_fields_changed"},422);
+  const missingCore=missingRequiredCore(formFields[kind],{observation:body.observation,competitor_name:body.competitorName,competitor_price:body.competitorPrice});
+  if(missingCore.length)return c.json({error:missingCore.join("; "),code:"form_fields_changed"},422);
 
   const recordId=clientId??crypto.randomUUID();const eventId=crypto.randomUUID();
   const eventType=kind==="validity"?"validity_recorded":kind==="stockout"?"stockout_recorded":"price_recorded";

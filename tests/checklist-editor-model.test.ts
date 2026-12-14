@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  checklistStatus, initialChecklist, itemsFromConfig, looksLikeFacade, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
+  checklistStatus, initialChecklist, itemsFromConfig, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
   type ChecklistConfigResponse, type EditorItem,
 } from "../src/checklist-editor-model";
 
@@ -12,15 +12,9 @@ function config(over: Partial<ChecklistConfigResponse> = {}): ChecklistConfigRes
 
 describe("modelo inicial", () => {
   it("não traz a foto da fachada nem a foto de saída: a fachada é item fixo do sistema", () => {
-    expect(initialChecklist.some((item) => looksLikeFacade(item.label))).toBe(false);
+    expect(initialChecklist.some((item) => /fachada/i.test(item.label))).toBe(false);
     expect(initialChecklist.map((item) => item.label)).toEqual(["EXPOSIÇÃO DOS PRODUTOS", "PESQUISA DE PREÇO", "PRODUTO & VALIDADE"]);
     expect(templateItems(() => "id").every((item) => validateEditorItem(item) === null)).toBe(true);
-  });
-
-  it("reconhece item que duplica a fachada", () => {
-    expect(looksLikeFacade("FOTO DA FACHADA")).toBe(true);
-    expect(looksLikeFacade("REGISTRAR IMAGEM - SAÍDA / FACHADA")).toBe(true);
-    expect(looksLikeFacade("Gôndola")).toBe(false);
   });
 });
 

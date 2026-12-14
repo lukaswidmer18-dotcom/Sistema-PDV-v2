@@ -4,7 +4,7 @@ import { describeApiError, requestJson } from "./api-client";
 import { PHOTO_COMPANY_CAP_BYTES, formatMegabytes, photoStorageLevel } from "./photo-domain";
 import { useSystemConfirm } from "./system-dialog";
 import {
-  checklistStatus, itemsFromConfig, looksLikeFacade, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
+  checklistStatus, itemsFromConfig, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
   type ChecklistConfigResponse, type EditorItem,
 } from "./checklist-editor-model";
 import "./checklist-screen.css";
@@ -118,7 +118,7 @@ export function ChecklistScreen() {
       <span className="photo-checklist-count">{item.required ? `Mín. ${item.minPhotos} · ` : ""}Máx. {item.maxPhotos} {item.maxPhotos === 1 ? "foto" : "fotos"}</span>
       <button className={`photo-checklist-pill ${item.required ? "required" : "optional"}`} type="button" onClick={() => patchItem(item.localId, { required: !item.required })}>{item.required ? "Obrigatório" : "Opcional"}</button>
       <button className={`photo-checklist-pill ${item.active ? "active" : "inactive"}`} type="button" onClick={() => patchItem(item.localId, { active: !item.active })}>{item.active ? "Ativo" : "Inativo"}</button>
-    </div>{looksLikeFacade(item.label) ? <p className="photo-checklist-note photo-checklist-warning" role="note">A foto da fachada já é um item fixo do sistema. Este item pode duplicar essa etapa; considere removê-lo.</p> : null}{editing?.localId === item.localId ? editor : null}</div>)}
+    </div>{editing?.localId === item.localId ? editor : null}</div>)}
     {editing && !items.some((item) => item.localId === editing.localId) ? editor : null}
     </div>
     {error ? <p className="form-error" role="alert">{error}</p> : null}{notice ? <p className="success-banner" role="status">{notice}</p> : null}
