@@ -1,9 +1,10 @@
 import { ErrorNotice, PanelHeading } from "./app-shared";
 import { formatDate } from "./app-helpers";
-import { CalendarDays, CheckCircle2, MapPin, ShieldCheck } from "lucide-react";
+import { CalendarDays, CheckCircle2, MapPin, ShieldCheck, Utensils } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { browserStorage, saveFinishDraft } from "./promoter-drafts";
 import { entryScreen } from "./consent-term-domain";
+import { LUNCH_OPEN_NOTE, lunchPanel } from "./lunch-panel";
 import type { PromoterView } from "./use-promoter-app";
 
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
@@ -45,8 +46,14 @@ export function JourneyTab({ view }: { view: PromoterView }) {
     startJourney,
     consent,
     openConsent,
+    lunchEnabled,
+    lunch,
+    lunchBusy,
+    leaveLunch,
+    returnLunch,
   } = view;
   const entry = entryScreen(consent);
+  const lunchState = lunchPanel({ enabled: lunchEnabled, hasJourney: Boolean(journey), lunch });
   return (
     <section className="panel visit-panel">
       {active ? (
@@ -209,7 +216,42 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               {journeyWarning}
             </p>
           ) : null}
-          <button className="primary-button" type="button" onClick={() => void finishJourney()} disabled={!online || journeyPhase !== null}>
+          {lunchState.kind !== "hidden" ? (
+            <section className="lunch-panel" aria-label="Almoço">
+              <p className="eyebrow">Almoço</p>
+              {lunchState.kind === "can_leave" ? (
+                <>
+                  <p className="form-note">Registre só o horário de saída e o de retorno. Sem sair do app e sem posição.</p>
+                  <button className="ghost-button" type="button" onClick={() => void leaveLunch()} disabled={!online || lunchBusy || journeyPhase !== null}>
+                    <Utensils size={17} />
+                    {lunchBusy ? "Registrando..." : "Sair para o Almoço"}
+                  </button>
+                </>
+              ) : null}
+              {lunchState.kind === "out" ? (
+                <>
+                  <p role="status">
+                    <strong>Em Almoço</strong> desde {formatDate(lunchState.leftAt)}
+                  </p>
+                  <button className="primary-button" type="button" onClick={() => void returnLunch()} disabled={!online || lunchBusy}>
+                    <Utensils size={17} />
+                    {lunchBusy ? "Registrando..." : "Voltar do Almoço"}
+                  </button>
+                </>
+              ) : null}
+              {lunchState.kind === "done" ? (
+                <p>
+                  Saída: {formatDate(lunchState.leftAt)} · Retorno: {formatDate(lunchState.returnedAt)}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+          {lunchState.kind === "out" ? (
+            <p className="form-note" role="status">
+              {LUNCH_OPEN_NOTE}
+            </p>
+          ) : null}
+          <button className="primary-button" type="button" onClick={() => void finishJourney()} disabled={!online || journeyPhase !== null || lunchBusy || lunchState.kind === "out"}>
             <CheckCircle2 size={17} />
             {journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Encerrando..." : "Encerrar Jornada"}
           </button>

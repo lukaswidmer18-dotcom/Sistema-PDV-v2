@@ -44,6 +44,9 @@
     { "file": "src/consent-term-domain.ts", "area": "Termo de ciência" },
     { "file": "src/consent-term.ts", "area": "Termo de ciência" },
     { "file": "src/consent-routes.ts", "area": "Termo de ciência" },
+    { "file": "src/lunch.ts", "area": "Almoço opcional" },
+    { "file": "src/lunch-routes.ts", "area": "Almoço opcional" },
+    { "file": "src/lunch-panel.ts", "area": "Almoço opcional" },
 
     { "file": "src/second-factor.ts", "area": "Verificação em duas etapas" },
     { "file": "src/user-second-factor.ts", "area": "Verificação em duas etapas" },

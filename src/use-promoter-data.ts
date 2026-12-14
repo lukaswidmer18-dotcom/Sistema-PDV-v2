@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type PromoterTab } from "./promoter-types";
 import { warmPromoterChunks } from "./offline-shell";
 import { type Journey, type RouteRow, type Visit } from "./app-types";
+import type { LunchState } from "./lunch";
 import { type FieldPackage, readFieldPackage, saveFieldPackage } from "./field-package";
 import { coreFields } from "./form-fields-model";
 import { useOutbox } from "./use-outbox";
@@ -40,6 +41,11 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
   const [journey, setJourney] = useState<Journey | null>(null);
 
   const [journeyKnown, setJourneyKnown] = useState(false);
+
+  /** Almoço: opção ligada na Empresa e o Almoço da Jornada aberta (só horários). */
+  const [lunchEnabled, setLunchEnabled] = useState(false);
+
+  const [lunch, setLunch] = useState<LunchState | null>(null);
 
   const [journeyWarning, setJourneyWarning] = useState("");
 
@@ -102,8 +108,10 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
   /** Consulta a Jornada aberta. Se falhar, mantém o último estado conhecido em vez de apagá-lo. */
   async function refreshJourney() {
     try {
-      const current = await requestJson<{ journey: Journey | null }>("/api/journeys/current");
+      const current = await requestJson<{ journey: Journey | null; lunchEnabled?: boolean; lunch?: LunchState | null }>("/api/journeys/current");
       setJourney(current.journey);
+      setLunchEnabled(current.lunchEnabled === true);
+      setLunch(current.journey ? (current.lunch ?? null) : null);
       setJourneyKnown(true);
       setJourneyWarning("");
     } catch (cause) {
@@ -261,6 +269,9 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     setJourney,
     journeyKnown,
     setJourneyKnown,
+    lunchEnabled,
+    lunch,
+    setLunch,
     journeyWarning,
     loading,
     refreshing,
