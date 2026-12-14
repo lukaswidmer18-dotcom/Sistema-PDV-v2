@@ -7,7 +7,7 @@ Ticket 02 de `acesso-e-termo`. Quem exporta dados de Promotores entra com **senh
 1. **Primeiro acesso:** senha provisória, depois a senha pessoal, depois a tela "Proteja sua conta": o aplicativo autenticador lê a chave (digitada ou pelo botão "Abrir no aplicativo"), a pessoa confirma com um código de 6 dígitos e vê **uma única vez** os 10 códigos de recuperação. Até concluir, a sessão só alcança essa tela (`403 mfa_setup_required` em qualquer outra rota).
 2. **Entradas seguintes:** senha, depois o código de 6 dígitos. Quem perdeu o celular usa um código de recuperação; cada um vale uma vez e a tela avisa quantos restam.
 3. **Código repetido** é recusado: cada código só vale se o passo de 30 s for maior que o último aceito. O passo atual e o vizinho de cada lado são aceitos, para tolerar relógio de celular fora do ponto.
-4. **5 códigos errados** inutilizam o desafio (vale 5 minutos e uma única conclusão); a pessoa informa usuário e senha de novo.
+4. **5 códigos errados** inutilizam o desafio (vale 5 minutos e uma única conclusão); a pessoa informa usuário e senha de novo. Esses erros também contam no bloqueio de login (5 erros em 15 minutos bloqueiam a conta por 15 minutos; ver `bloqueio-de-login.md`).
 
 ## Segredo do Worker (obrigatório antes de publicar)
 
@@ -46,7 +46,7 @@ Nenhuma resposta da API devolve a semente depois da configuração.
 ## Limites conhecidos
 
 - A tela mostra a chave para digitar e um link `otpauth://`; **não desenha QR code** (evita uma dependência nova). No celular o link abre o aplicativo; no computador a pessoa digita a chave.
-- O bloqueio por tentativas de senha e o Turnstile do login são o ticket 03; a contagem de 5 erros vale só para o código, por desafio.
+- O bloqueio por tentativas, o Turnstile e o limite por IP do login (ticket 03) estão em `bloqueio-de-login.md`. Código do aplicativo errado conta no mesmo bloqueio de 5 erros em 15 minutos, então trocar de desafio não renova as tentativas.
 - A sessão continua em 8 horas fixas (decisão do ticket 24 de 1 h sem uso no painel ainda não aplicada).
 - O Master ainda entra sem pedir o código (ticket 06); o serviço de cifra, TOTP e códigos já é o mesmo (`src/second-factor.ts`). Semente e códigos do Master gravados antes continuam legíveis (formato antigo aceito).
 - Não conferido em aparelho real com aplicativo autenticador de verdade; os testes calculam o código como o aplicativo calcularia (RFC 6238).
