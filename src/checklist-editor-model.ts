@@ -54,11 +54,6 @@ export function toDraftPayload(items: readonly EditorItem[]): { items: Array<Omi
   return { items: items.map(({ label, required, active, minPhotos, maxPhotos }) => ({ label, required, active, minPhotos, maxPhotos })) };
 }
 
-/** A foto da fachada é fixa; um item com esse nome só duplicaria a primeira etapa. */
-export function looksLikeFacade(label: string): boolean {
-  return /fachada/i.test(label);
-}
-
 export type ChecklistStatus = { title: string; detail: string; canPublish: boolean };
 
 export function checklistStatus(config: ChecklistConfigResponse | null, input: { dirty: boolean; itemCount: number }): ChecklistStatus {

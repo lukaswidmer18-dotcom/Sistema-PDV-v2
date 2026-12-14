@@ -1,6 +1,7 @@
 export type FormKind = "validity" | "stockout" | "price";
 export type AnswerType = "product" | "date" | "integer" | "money" | "text" | "yes_no" | "number";
-export type FormField = { key: string; label: string; answerType: AnswerType; required: boolean; active: boolean; locked: boolean };
+/** `locked`: campo do sistema (não sai nem muda de tipo). `adjustable`: campo do sistema que a Empresa ainda pode desativar ou tornar obrigatório. */
+export type FormField = { key: string; label: string; answerType: AnswerType; required: boolean; active: boolean; locked: boolean; adjustable?: boolean };
 
 export const formSections: Array<{kind: FormKind; title: string; description: string}> = [
   { kind: "validity", title: "Registrar Validade", description: "Campos do registro de validade de produto." },
@@ -16,13 +17,13 @@ export const coreFields: Record<FormKind, FormField[]> = {
   ],
   stockout: [
     { key: "product_id", label: "Produto", answerType: "product", required: true, active: true, locked: true },
-    { key: "observation", label: "Observação", answerType: "text", required: false, active: true, locked: true },
+    { key: "observation", label: "Observação", answerType: "text", required: false, active: true, locked: true, adjustable: true },
   ],
   price: [
     { key: "product_id", label: "Produto", answerType: "product", required: true, active: true, locked: true },
     { key: "observed_price", label: "Preço observado", answerType: "money", required: true, active: true, locked: true },
-    { key: "competitor_name", label: "Concorrente", answerType: "text", required: false, active: true, locked: true },
-    { key: "competitor_price", label: "Preço do concorrente", answerType: "money", required: false, active: true, locked: true },
+    { key: "competitor_name", label: "Concorrente", answerType: "text", required: false, active: true, locked: true, adjustable: true },
+    { key: "competitor_price", label: "Preço do concorrente", answerType: "money", required: false, active: true, locked: true, adjustable: true },
   ],
 };
 
