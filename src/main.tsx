@@ -8,6 +8,8 @@ import { isNetworkFailure, onSessionExpired, SESSION_EXPIRED_MESSAGE } from "./a
 import { clearFieldPackage, readFieldPackage } from "./field-package";
 import { LoadingScreen, ScreenSkeleton } from "./app-shared";
 import { ChangePasswordScreen, LoginScreen } from "./auth-screens";
+import { MfaSetupScreen } from "./mfa-setup-screen";
+import { recoveryRemainingNotice, statusForUser } from "./second-factor-flow";
 import { MasterChangePasswordScreen, MasterLoginScreen } from "./master-auth-screens";
 import { PromoterApp } from "./promoter-app";
 import { AdminApp } from "./admin-app";
@@ -20,23 +22,25 @@ const MasterCenter = lazy(() => import("./master-center").then((module) => ({ de
 
 function App() {
   const [auth, setAuth] = useState<{
-    status: "loading" | "login" | "password" | "app" | "master-password" | "master";
+    status: "loading" | "login" | "password" | "mfa-setup" | "app" | "master-password" | "master";
     user?: User;
     master?: { id: string; username: string; email: string; mustChangePassword?: boolean };
     offlineStart?: boolean;
   }>({ status: "loading" });
   const [masterMode, setMasterMode] = useState(false);
   const [sessionNotice, setSessionNotice] = useState("");
-  const enterApp = (user: User) => {
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const enterApp = (user: User, info?: { recoveryCodesRemaining?: number }) => {
     if (roleIsPromoter(user.role)) rememberPromoter(browserStorage(), user);
     setSessionNotice("");
-    setAuth({ status: user.mustChangePassword ? "password" : "app", user });
+    setRecoveryNotice(recoveryRemainingNotice(info?.recoveryCodesRemaining));
+    setAuth({ status: statusForUser(user), user });
   };
   useEffect(() => {
     requestJson<{ user: User }>("/api/me")
       .then(({ user }) => {
         if (roleIsPromoter(user.role)) rememberPromoter(browserStorage(), user);
-        setAuth({ status: user.mustChangePassword ? "password" : "app", user });
+        setAuth({ status: statusForUser(user), user });
       })
       .catch(async (cause) => {
         if (isNetworkFailure(cause)) {
@@ -62,7 +66,7 @@ function App() {
   }, []);
   // Sessão vencida no meio do uso: volta ao login. O que o Promotor digitou continua guardado no aparelho.
   useEffect(() => {
-    if (auth.status !== "app" && auth.status !== "password") return;
+    if (auth.status !== "app" && auth.status !== "password" && auth.status !== "mfa-setup") return;
     const promoter = auth.user ? roleIsPromoter(auth.user.role) : false;
     return onSessionExpired(() => {
       setSessionNotice(promoter ? SESSION_EXPIRED_MESSAGE : "Sua sessão expirou. Entre de novo para continuar.");
@@ -82,6 +86,7 @@ function App() {
         clearFieldPackage(leaving.id).catch(() => undefined);
       }
       setMasterMode(false);
+      setRecoveryNotice(null);
       setSessionNotice("");
       setAuth({ status: "login" });
     }
@@ -125,6 +130,15 @@ function App() {
       </Suspense>
     );
   if (auth.status === "password") return <ChangePasswordScreen user={auth.user!} onChanged={enterApp} />;
+  if (auth.status === "mfa-setup")
+    return (
+      <MfaSetupScreen
+        onDone={() => setAuth({ status: "app", user: { ...auth.user!, mfaSetupRequired: false } })}
+        onLogout={() => {
+          void logout();
+        }}
+      />
+    );
   return roleIsPromoter(auth.user!.role) ? (
     <PromoterApp
       user={auth.user!}
@@ -134,12 +148,20 @@ function App() {
       }}
     />
   ) : (
-    <AdminApp
-      user={auth.user!}
-      onLogout={() => {
-        void logout();
-      }}
-    />
+    <>
+      {recoveryNotice ? (
+        <p className="recovery-notice" role="status">
+          <span>{recoveryNotice}</span>
+          <button type="button" onClick={() => setRecoveryNotice(null)}>Entendi</button>
+        </p>
+      ) : null}
+      <AdminApp
+        user={auth.user!}
+        onLogout={() => {
+          void logout();
+        }}
+      />
+    </>
   );
 }
 

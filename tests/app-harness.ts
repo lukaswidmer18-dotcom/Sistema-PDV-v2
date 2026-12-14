@@ -1,4 +1,4 @@
-import { createHash, pbkdf2Sync, randomBytes } from "node:crypto";
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import app from "../src/index";
 import { createTestDatabase } from "./d1-sqlite";
 
@@ -13,6 +13,25 @@ export function hashPasswordForTest(password: string) {
   const salt = randomBytes(16);
   const bits = pbkdf2Sync(password, salt, PASSWORD_ITERATIONS, 32, "sha256");
   return `pbkdf2$${PASSWORD_ITERATIONS}$${salt.toString("base64")}$${bits.toString("base64")}`;
+}
+
+const BASE32_TEST = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/** Código de 6 dígitos que o aplicativo autenticador mostraria (RFC 6238, SHA-1, 30 s); `offsetSteps` desloca a janela. */
+export function totpForTest(secret: string, offsetSteps = 0): string {
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const char of secret) {
+    value = (value << 5) | BASE32_TEST.indexOf(char);
+    bits += 5;
+    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offsetSteps));
+  const digest = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+  const offset = digest[digest.length - 1] & 15;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
 export const hashTokenForTest = (token: string) => createHash("sha256").update(token).digest("base64");
@@ -31,7 +50,7 @@ export function createAppHarness(companyId = "c1", harnessOptions: { seedTerm?: 
   // Termo de ciência de teste (versão 1). Promotores nascem com o aceite, para os testes de Jornada e Visita não precisarem dele; `acceptedTerm: false` testa a recusa.
   const seedTerm = harnessOptions.seedTerm !== false;
   if (seedTerm) company.sqlite.prepare("INSERT INTO consent_terms(id,company_id,version_number,title,body,published_by) VALUES ('term-1',?,1,'Termo de teste','Texto de teste do termo.','Teste')").run(companyId);
-  const env: Record<string, unknown> = { DB: control.d1, [binding]: company.d1, MASTER_BOOTSTRAP_SECRET: "segredo-de-teste-123" };
+  const env: Record<string, unknown> = { DB: control.d1, [binding]: company.d1, MASTER_BOOTSTRAP_SECRET: "segredo-de-teste-123", USER_MFA_ENCRYPTION_KEY: randomBytes(32).toString("base64") };
   let counter = 0;
 
   function addRegion(id: string, name = id, timeZone = "America/Sao_Paulo") {
@@ -98,7 +117,16 @@ export function createAppHarness(companyId = "c1", harnessOptions: { seedTerm?: 
     return { status: response.status, json, text, headers: response.headers };
   }
 
-  return { control, company, env, companyId, binding, addRegion, addUser, acceptTerm, addMasterSession, startSupportSession, request };
+  /** Configura o autenticador da sessão de um papel coberto (Admin, Admin Terceiro, Diretoria), como a tela de primeiro acesso faria. */
+  async function completeSecondFactorSetup(token: string) {
+    const setup = await request("/api/mfa/setup", { method: "POST", token });
+    if (setup.status !== 200) throw new Error(`mfa/setup respondeu ${setup.status}: ${setup.text}`);
+    const confirmed = await request("/api/mfa/confirm", { method: "POST", token, body: { code: totpForTest(setup.json.secret) } });
+    if (confirmed.status !== 200) throw new Error(`mfa/confirm respondeu ${confirmed.status}: ${confirmed.text}`);
+    return { secret: setup.json.secret as string, recoveryCodes: confirmed.json.recoveryCodes as string[] };
+  }
+
+  return { control, company, env, companyId, binding, addRegion, addUser, acceptTerm, addMasterSession, startSupportSession, request, completeSecondFactorSetup };
 }
 
 export type AppHarness = ReturnType<typeof createAppHarness>;

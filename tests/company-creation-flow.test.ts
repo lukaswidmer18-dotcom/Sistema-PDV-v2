@@ -85,6 +85,9 @@ describe("Empresa nova pelo comando técnico", () => {
     expect((await h.request("/api/regions", { token: token! })).status).toBe(403);
     const changed = await h.request("/api/change-password", { method: "POST", token: token!, body: { password: "Senha-Pessoal-Forte-9", confirmation: "Senha-Pessoal-Forte-9" } });
     expect(changed.status, changed.text).toBe(200);
+    // Admin ainda precisa do autenticador: sem ele a sessão só alcança a configuração
+    expect((await h.request("/api/regions", { token: token! })).status).toBe(403);
+    await h.completeSecondFactorSetup(token!);
     const regions = await h.request("/api/regions", { token: token! });
     expect(regions.status).toBe(200);
     expect(regions.json).toEqual({ regions: [] });

@@ -10,6 +10,8 @@ export type User = {
   email?: string | null;
   role: Role;
   mustChangePassword: boolean;
+  /** Admin e Diretoria entram com a senha mas ainda não configuraram o autenticador: só a tela de configuração abre. */
+  mfaSetupRequired?: boolean;
   support?: boolean;
 };
 
