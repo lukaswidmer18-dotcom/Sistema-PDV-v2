@@ -25,7 +25,7 @@ Implementa o ticket `acesso-e-termo/05` (ADR 0007). Migration `db/migrations/003
 
 ## Ligar e desligar (Master)
 
-Na Central de Clientes (tela do Master), tabela **Empresas e suporte**, coluna **Almoço**: mostra *Ligado* ou *Desligado* e o botão **Ligar Almoço** / **Desligar Almoço**. Ligar pede confirmação que lembra do aval do jurídico. A coluna só mostra o estado de Empresa com banco validado.
+Na Central de Clientes (tela do Master), seção **Chaves por Empresa**, coluna **Almoço**: mostra *Ligado* ou *Desligado* e o botão **Ligar** / **Desligar**. Ligar pede confirmação que lembra do aval do jurídico. A seção só mostra o estado de Empresa com banco validado. As outras chaves da Empresa estão em `docs/runbooks/chaves-por-empresa.md`.
 
 O mesmo comando existe por API, com a sessão do Master (`master-session`):
 
