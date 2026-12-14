@@ -4,7 +4,7 @@ import {
   type ChecklistConfigResponse, type EditorItem,
 } from "../src/checklist-editor-model";
 
-const base: EditorItem = { localId: "x", label: "Exposição", required: true, active: true, minPhotos: 1, maxPhotos: 3 };
+const base: EditorItem = { localId: "x", label: "Exposição", required: true, active: true, answerType: "photo", choices: [], photoRequired: false, minPhotos: 1, maxPhotos: 3 };
 
 function config(over: Partial<ChecklistConfigResponse> = {}): ChecklistConfigResponse {
   return { draft: null, current: null, items: [], unsupportedItems: 0, ...over };
@@ -40,17 +40,17 @@ describe("mínimo de fotos", () => {
   });
 
   it("envia ao servidor o mínimo explícito e não o localId", () => {
-    expect(toDraftPayload([base])).toEqual({ items: [{ label: "Exposição", required: true, active: true, minPhotos: 1, maxPhotos: 3 }] });
+    expect(toDraftPayload([base])).toEqual({ items: [{ label: "Exposição", required: true, active: true, answerType: "photo", minPhotos: 1, maxPhotos: 3 }] });
   });
 
   it("converte o que o servidor devolve, com mínimo padrão para versões antigas", () => {
     const items = itemsFromConfig(config({ current: { id: "v", version_number: 1 }, items: [
-      { id: "a", label: "A", required: 1, active: 1, min_photos: null, max_photos: 2 },
-      { id: "b", label: "B", required: 0, active: 0, min_photos: 0, max_photos: 5 },
+      { id: "a", label: "A", required: 1, active: 1, answer_type: "photo", min_photos: null, max_photos: 2, choices: null, photo_required: 0 },
+      { id: "b", label: "B", required: 0, active: 0, answer_type: "photo", min_photos: 0, max_photos: 5, choices: null, photo_required: 0 },
     ] }), () => "novo");
     expect(items).toEqual([
-      { localId: "a", label: "A", required: true, active: true, minPhotos: 1, maxPhotos: 2 },
-      { localId: "b", label: "B", required: false, active: false, minPhotos: 0, maxPhotos: 5 },
+      { localId: "a", label: "A", required: true, active: true, answerType: "photo", choices: [], photoRequired: false, minPhotos: 1, maxPhotos: 2 },
+      { localId: "b", label: "B", required: false, active: false, answerType: "photo", choices: [], photoRequired: false, minPhotos: 0, maxPhotos: 5 },
     ]);
   });
 });

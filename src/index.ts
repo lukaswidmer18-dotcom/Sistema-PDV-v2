@@ -581,7 +581,7 @@ app.put("/checklist/draft", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const body = await readJsonObject<{ items?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   const parsed = parseDraftItems(body.items);
-  if (!parsed.items) return bad(c, parsed.error);
+  if (!parsed.items) return bad(c, parsed.error, parsed.status);
   const saved = await saveChecklistDraft(operationDatabase(c), { companyId: actor.company_id, actorId: actor.id, items: parsed.items });
   if (!saved.ok) return bad(c, saved.error, saved.status);
   return c.json({ draftId: saved.draftId, itemCount: parsed.items.length });
