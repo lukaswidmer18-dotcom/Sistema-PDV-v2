@@ -711,3 +711,7 @@ button.status-pill:focus-visible { outline: 3px solid var(--pdv-focus); outline-
   .sidebar-account { padding-top: 10px; }
 }
 .sidebar nav { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
+/* No celular a barra lateral não existe: a navegação é o cabeçalho e a barra de baixo. Fica por último para ganhar do `display: flex` acima. */
+@media (max-width: 680px) {
+  .sidebar { display: none; }
+}
