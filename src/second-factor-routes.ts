@@ -27,6 +27,10 @@ export interface FactorRouteDeps<E extends FactorRouteEnv> {
   completeLogin: (c: Context<E>, input: { userId: string; deviceHash: string | null; syncOnlyUntil: string | null; recoveryCodesRemaining?: number }) => Promise<Response>;
   requireMaster: (c: Context<E>) => Promise<{ id: string; username: string } | null>;
   audit: (c: Context<E>, masterId: string, action: string, options: { customerId?: string; companyId?: string; detail?: string }) => Promise<void>;
+  /** Chamado antes de conferir o desafio; devolver uma resposta recusa a tentativa (limite por IP). */
+  beforeAttempt?: (c: Context<E>) => Promise<Response | null>;
+  /** Código errado de um desafio existente: conta como erro de login da pessoa (bloqueio por tentativas, ticket 03). */
+  onCodeRefused?: (c: Context<E>, userId: string) => Promise<void>;
 }
 
 const PRIVATE = { "cache-control": "private, no-store" } as const;
@@ -36,6 +40,8 @@ export function createSecondFactorRoutes<E extends FactorRouteEnv>(deps: FactorR
   const routes = new Hono<E>();
 
   routes.post("/login/mfa", async (c) => {
+    const slowedDown = await deps.beforeAttempt?.(c);
+    if (slowedDown) return slowedDown;
     const body = await readJsonObject<{ challengeToken?: unknown; code?: unknown; recoveryCode?: unknown }>(c.req);
     if (!body) return c.json({ error: "Corpo da requisição inválido" }, 400);
     const key = await deps.factorKey(c);
@@ -43,6 +49,7 @@ export function createSecondFactorRoutes<E extends FactorRouteEnv>(deps: FactorR
     const result = await redeemChallenge(c.env.DB, key, body.challengeToken, { code: body.code, recoveryCode: body.recoveryCode });
     if (!result.ok && result.reason === "key_mismatch") return c.json(UNAVAILABLE, 503);
     if (!result.ok && result.reason === "invalid_challenge") return c.json({ error: "A entrada expirou. Informe usuário e senha de novo.", code: "mfa_challenge_invalid" }, 401);
+    if (!result.ok && result.userId) await deps.onCodeRefused?.(c, result.userId);
     if (!result.ok) return c.json({ error: "Código inválido ou já usado. Confira o horário do celular ou use um código de recuperação.", code: "mfa_code_invalid" }, 401);
     return deps.completeLogin(c, result);
   });

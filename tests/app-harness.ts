@@ -105,12 +105,12 @@ export function createAppHarness(companyId = "c1", harnessOptions: { seedTerm?: 
     return { token, sessionId: "support-1" };
   }
 
-  type RequestOptions = { method?: string; body?: unknown; rawBody?: string; token?: string; supportToken?: string; masterToken?: string; query?: Record<string, string> };
+  type RequestOptions = { method?: string; body?: unknown; rawBody?: string; token?: string; supportToken?: string; masterToken?: string; query?: Record<string, string>; headers?: Record<string, string> };
   async function request(path: string, options: RequestOptions = {}) {
     const cookies = [options.token ? `session=${options.token}` : "", options.supportToken ? `support-session=${options.supportToken}` : "", options.masterToken ? `master-session=${options.masterToken}` : ""].filter(Boolean).join("; ");
     const url = options.query ? `${path}?${new URLSearchParams(options.query)}` : path;
     const body = options.rawBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
-    const response = await app.request(url, { method: options.method ?? "GET", headers: { ...(cookies ? { cookie: cookies } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body }, env);
+    const response = await app.request(url, { method: options.method ?? "GET", headers: { ...(options.headers ?? {}), ...(cookies ? { cookie: cookies } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body }, env);
     const text = await response.text();
     let json: any = null;
     try { json = text ? JSON.parse(text) : null; } catch { /* corpo não-JSON */ }

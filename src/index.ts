@@ -9,6 +9,8 @@ import { listReviewFlags, resolveReviewFlag, supervisorRegion } from "./review-q
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, deriveReceiptCode, hasActivePdfContent, isPdfBytes, isUuid, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
 import { decideDegustation, degustationRequestExists, degustationUsage, findDegustationByReceipt, findDegustationBySubmission, insertDegustationRequest, listDegustationRequests, purgeDegustationPdf, readDegustationPdf } from "./degustation-storage";
 import { verifyTurnstile } from "./turnstile";
+import { allowLoginFromIp, clearLoginFailures, recordLoginFailure, type LoginScope } from "./login-throttle";
+import { guardLoginAttempt } from "./login-guard";
 import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord } from "./form-record-storage";
 import { HTTPException } from "hono/http-exception";
 import { canAssignRole, canResetPasswordFor } from "./access-policy";
@@ -42,7 +44,7 @@ import { queryGpsHistory, queryLiveLocations } from "./gps-storage";
 import { createScheduledRoutes } from "./scheduled-routes";
 import { handleScheduled } from "./scheduled-handler";
 
-type Bindings = { DB: D1Database; PHOTOS?: R2Bucket; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string; USER_MFA_ENCRYPTION_KEY?: string; USER_MFA_KEY_ID?: string } & Record<string, unknown>;
+type Bindings = { DB: D1Database; PHOTOS?: R2Bucket; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string; USER_MFA_ENCRYPTION_KEY?: string; USER_MFA_KEY_ID?: string; LOGIN_RATE_LIMIT?: RateLimit } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; sync_only_until?: string | null; device_hash?: string | null; mfa_setup_pending?: number; support_master_id?: string; support_session_id?: string; support_reason?: string };
 type MasterRow = { id: string; username: string; email: string; active: number; password_hash?: string | null; must_change_password?: number; temporary_password_expires_at?: string | null; mfa_enabled?: number; mfa_verified?: number; mfa_secret_ciphertext?: string | null };
@@ -195,10 +197,18 @@ app.post("/master/bootstrap", async (c) => {
 });
 app.post("/master/login", async (c) => {
   const body = await readJsonObject<{ username?: unknown; password?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username);
+  if (!await allowLoginFromIp(c.env.LOGIN_RATE_LIMIT, c.req.header("CF-Connecting-IP"), "master")) return tooManyAttempts(c);
+  const subject = validPersonName(username) ? personNameKey(username) : null;
+  const blocked = await loginRefusal(c, "master", subject, "Nome ou senha invalidos");
+  if (blocked) return blocked;
   const master = await c.env.DB.prepare("SELECT id,username,email,active,password_hash,must_change_password,temporary_password_expires_at FROM master_users WHERE username_key=?1")
     .bind(personNameKey(username)).first<MasterRow & { password_hash: string | null }>();
   const expired = Boolean(master?.must_change_password && master.temporary_password_expires_at && master.temporary_password_expires_at <= new Date().toISOString().slice(0, 19).replace("T", " "));
-  if (!validPersonName(username) || typeof body.password !== "string" || !master?.active || expired || !master.password_hash || !(await verifyPassword(body.password, master.password_hash))) return c.json({ error: "Nome ou senha invalidos" }, 401);
+  if (!validPersonName(username) || typeof body.password !== "string" || !master?.active || expired || !master.password_hash || !(await verifyPassword(body.password, master.password_hash))) {
+    if (subject) await recordLoginFailure(c.env.DB, "master", subject);
+    return c.json({ error: "Nome ou senha invalidos" }, 401);
+  }
+  await clearLoginFailures(c.env.DB, "master", personNameKey(master.username));
   const token = crypto.randomUUID() + crypto.randomUUID();
   await c.env.DB.prepare("INSERT INTO master_sessions (id,master_user_id,token_hash,expires_at,mfa_verified) VALUES (?1,?2,?3,datetime('now','+8 hours'),1)").bind(crypto.randomUUID(), master.id, await hashToken(token)).run();
   await c.env.DB.prepare("UPDATE master_users SET last_login_at=datetime('now') WHERE id=?1").bind(master.id).run();
@@ -274,6 +284,8 @@ app.post("/master/team/:id/reset-password", async (c) => {
   const result=await c.env.DB.prepare("UPDATE master_users SET password_hash=?1,must_change_password=1,temporary_password_expires_at=datetime('now','+7 days') WHERE id=?2 AND active=1").bind(await hashPassword(temporaryPassword),id).run();
   if(!result.meta.changes)return c.json({error:"Conta ativa não encontrada"},404);
   await c.env.DB.prepare("DELETE FROM master_sessions WHERE master_user_id=?1").bind(id).run();
+  const unlocked = await c.env.DB.prepare("SELECT username FROM master_users WHERE id=?1").bind(id).first<{ username: string }>();
+  if (unlocked) await clearLoginFailures(c.env.DB, "master", personNameKey(unlocked.username));
   await writeMasterAudit(c,master.id,"master.password.reset",{detail:`Senha redefinida para conta ${id}`});
   return c.json({temporaryPassword});
 });
@@ -444,6 +456,7 @@ app.get("/setup-status", async (c) => c.json({ initialized: true }));
 
 /** Abre a sessão completa (ou restrita à configuração do autenticador) e monta a resposta de login. */
 async function openLoginSession(c: AuthContext, user: UserRow, options: { deviceHash: string | null; syncOnlyUntil: string | null; deviceState: string; setupPending: boolean; recoveryCodesRemaining?: number }) {
+  await clearLoginFailures(c.env.DB, "user", personNameKey(user.username));
   const token = crypto.randomUUID() + crypto.randomUUID();
   await c.env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at,device_hash,sync_only_until,mfa_setup_pending) VALUES (?1,?2,?3,datetime('now','+8 hours'),?4,?5,?6)").bind(crypto.randomUUID(), user.id, await hashToken(token), options.deviceHash, options.syncOnlyUntil, options.setupPending ? 1 : 0).run();
   setSessionCookie(c, token);
@@ -457,14 +470,34 @@ async function secondFactorStep(c: AuthContext, user: UserRow, gate: { deviceHas
   const challengeToken = await createChallenge(c.env.DB, { userId: user.id, deviceHash: gate.deviceHash, syncOnlyUntil: gate.syncOnlyUntil });
   return c.json({ mfa: { required: true, challengeToken, expiresInMinutes: CHALLENGE_TTL_MINUTES } });
 }
+/** Limite por IP excedido: a mesma recusa serve ao login das pessoas e ao do Master. */
+function tooManyAttempts(c: AuthContext) {
+  c.header("retry-after", "60");
+  return c.json({ error: "Muitas tentativas. Aguarde um minuto e tente de novo.", code: "too_many_requests" }, 429);
+}
+/** Antes de conferir a senha: conta bloqueada (mesmo 401 de senha errada), Turnstile exigido ou Turnstile fora do ar. */
+async function loginRefusal(c: AuthContext, scope: LoginScope, subject: string | null, genericError: string) {
+  if (!subject) return null;
+  const decision = await guardLoginAttempt({ db: c.env.DB, scope, subject, env: c.env, token: c.req.header("x-turnstile-token"), ip: c.req.header("CF-Connecting-IP"), hostname: new URL(c.req.url).hostname });
+  if (decision.kind === "proceed") return null;
+  if (decision.kind === "locked") return c.json({ error: genericError }, 401);
+  if (decision.kind === "challenge") return c.json({ error: "Confirme a verificação de segurança para continuar.", code: "turnstile_required", siteKey: decision.siteKey }, 403);
+  return c.json({ error: "A verificação de segurança está indisponível. Tente de novo em alguns minutos.", code: "turnstile_unavailable" }, 503);
+}
 app.post("/login", async (c) => {
-  const body = await readJsonObject<{ username?: unknown; password?: unknown; deviceId?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.username_key=?1 AND c.status='active' AND cu.status='active'").bind(personNameKey(username)).first<UserRow>();
+  const body = await readJsonObject<{ username?: unknown; password?: unknown; deviceId?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username);
+  if (!await allowLoginFromIp(c.env.LOGIN_RATE_LIMIT, c.req.header("CF-Connecting-IP"), "user")) return tooManyAttempts(c);
+  const subject = validPersonName(username) ? personNameKey(username) : null;
+  const blocked = await loginRefusal(c, "user", subject, "Usuário ou senha inválidos");
+  if (blocked) return blocked;
+  const refuseLogin = async () => { if (subject) await recordLoginFailure(c.env.DB, "user", subject); return c.json({ error: "Usuário ou senha inválidos" }, 401); };
+  const user = await c.env.DB.prepare("SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.username_key=?1 AND c.status='active' AND cu.status='active'").bind(personNameKey(username)).first<UserRow>();
   const expired = Boolean(user && temporaryPasswordExpired(user, new Date()));
-  if (!validPersonName(username) || typeof body.password !== "string" || !user?.password_hash || !user.active || expired || !(await verifyPassword(body.password, user?.password_hash ?? ""))) return c.json({ error: "Usuário ou senha inválidos" }, 401);
+  if (!validPersonName(username) || typeof body.password !== "string" || !user?.password_hash || !user.active || expired || !(await verifyPassword(body.password, user?.password_hash ?? ""))) return refuseLogin();
   let db:D1Database;
   try { db=await companyDatabase(c,user.company_id); } catch { return c.json({error:"Empresa sem banco operacional provisionado"},503); }
   const localUser=await db.prepare("SELECT id,company_id,password_hash,active FROM users WHERE id=?1 AND company_id=?2").bind(user.id,user.company_id).first<{id:string;company_id:string;password_hash:string|null;active:number}>();
-  if(!localUser?.active||!localUser.password_hash||!(await verifyPassword(body.password,localUser.password_hash)))return c.json({error:"Usuário ou senha inválidos"},401);
+  if(!localUser?.active||!localUser.password_hash||!(await verifyPassword(body.password,localUser.password_hash)))return refuseLogin();
   await syncAuthUser(c,db,user.id);
   const gate = await gateDeviceLogin({ db, user, rawInstallId: body.deviceId, userAgent: c.req.header("user-agent"), passwordChangePending: passwordChangePending(user) });
   if (gate.kind === "refused") return c.json(gate.refusal.body, gate.refusal.status);
@@ -1837,6 +1870,7 @@ app.post("/users/:id/reset-password", async (c) => {
   if (Number(updated.meta.changes ?? 0) !== 1) return c.json({ error: "A conta mudou durante a operação; tente novamente" }, 409);
   await syncAuthUser(c,operationDatabase(c),target.id);
   await c.env.DB.prepare("DELETE FROM sessions WHERE user_id=?1").bind(target.id).run();
+  await clearLoginFailures(c.env.DB, "user", personNameKey(target.username));
   return c.json({ temporaryPassword, expiresInDays: 7 });
 });
 
@@ -1964,6 +1998,11 @@ app.route("/", createSecondFactorRoutes<{ Bindings: Bindings; Variables: { compa
     return openLoginSession(c, user, { deviceHash: input.deviceHash, syncOnlyUntil: input.syncOnlyUntil, deviceState: "not_applicable", setupPending: false, recoveryCodesRemaining: input.recoveryCodesRemaining });
   },
   requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options),
+  beforeAttempt: async (c) => (await allowLoginFromIp(c.env.LOGIN_RATE_LIMIT, c.req.header("CF-Connecting-IP"), "user") ? null : tooManyAttempts(c)),
+  onCodeRefused: async (c, userId) => {
+    const row = await c.env.DB.prepare("SELECT username FROM auth_users WHERE id=?1").bind(userId).first<{ username: string }>();
+    if (row) await recordLoginFailure(c.env.DB, "user", personNameKey(row.username));
+  },
 }));
 app.route("/", createConsentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

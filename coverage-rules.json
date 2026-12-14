@@ -50,6 +50,10 @@
     { "file": "src/second-factor-routes.ts", "area": "Verificação em duas etapas" },
     { "file": "src/second-factor-flow.ts", "area": "Verificação em duas etapas" },
 
+    { "file": "src/login-throttle.ts", "area": "Bloqueio de login" },
+    { "file": "src/login-guard.ts", "area": "Bloqueio de login" },
+    { "file": "src/login-challenge-flow.ts", "area": "Bloqueio de login" },
+
     { "file": "src/import-domain.ts", "area": "Importação de planilhas" },
     { "file": "src/import-csv.ts", "area": "Importação de planilhas" },
     { "file": "src/import-file.ts", "area": "Importação de planilhas" },

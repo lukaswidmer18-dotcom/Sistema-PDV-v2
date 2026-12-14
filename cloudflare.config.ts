@@ -40,6 +40,10 @@ export default defineConfig(({ mode }) => {
         // Fotos da Visita no R2 (docs/runbooks/fotos-no-r2.md): o código já usa o binding `PHOTOS` quando ele existe e, sem ele, grava na D1.
         // Depois de habilitar o R2 na conta (ticket 18) e criar os buckets, acrescentar aqui `PHOTOS: bindings.r2({ name: ... })`, um bucket por ambiente.
         DB: bindings.d1(database),
+        // Limite por IP no login (ticket 03 de acesso-e-termo): 30 tentativas por minuto e por IP, separado para pessoas e Master.
+        // Camada a mais, não o único freio: o bloqueio por nome digitado e o Turnstile vivem no banco (docs/runbooks/bloqueio-de-login.md).
+        // O `namespace` é um número da conta Cloudflare; um por ambiente para os contadores não se misturarem.
+        LOGIN_RATE_LIMIT: bindings.rateLimit({ namespace: isStaging ? "2001" : "2002", simple: { limit: 30, period: 60 } }),
         ...(isStaging ? { TURNSTILE_SITE_KEY: bindings.text(stagingTurnstileSiteKey) } : {}),
         ...Object.fromEntries(tenantDatabases.map(({ binding, id, name }) => [binding, bindings.d1({ id, name })])),
       },

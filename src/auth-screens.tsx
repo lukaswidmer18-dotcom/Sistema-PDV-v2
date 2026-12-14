@@ -7,6 +7,7 @@ import brandMark from "../design/marca/primor-tecla.svg";
 import { LogIn, ShieldCheck, UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
 import { loginStep, type LoginPayload } from "./second-factor-flow";
+import { LoginChallengeBox, useLoginChallenge } from "./login-challenge";
 import { SecondFactorStep } from "./second-factor-step";
 
 export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User, info?: { recoveryCodesRemaining?: number }) => void; onMaster: () => void }) {
@@ -21,6 +22,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
   const [showRecovery, setShowRecovery] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const challenge = useLoginChallenge("login");
   useEffect(() => {
     requestJson<{ initialized: boolean }>("/api/setup-status")
       .then(({ initialized: value }) => {
@@ -49,6 +51,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
       } else {
         const payload = await requestJson<LoginPayload>("/api/login", {
           method: "POST",
+          headers: challenge.headers(),
           body: JSON.stringify({ username, password, deviceId: getInstallId(browserStorage()) ?? undefined }),
         });
         const step = loginStep(payload);
@@ -59,6 +62,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
         else setError("Resposta inesperada do servidor. Tente entrar de novo.");
       }
     } catch (requestError) {
+      challenge.refused(requestError);
       setError(requestError instanceof Error ? requestError.message : "Erro ao entrar");
     } finally {
       setBusy(false);
@@ -153,12 +157,13 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
             </span>
           </label>
           {!setupMode ? <PasswordField label="Senha" value={password} onChange={setPassword} autoComplete="current-password" /> : null}
+          {!setupMode ? <LoginChallengeBox challenge={challenge} /> : null}
           {error ? (
             <p className="form-error" role="alert">
               {error}
             </p>
           ) : null}
-          <button className="primary-button full-width auth-submit" type="submit" disabled={busy || initialized === null}>
+          <button className="primary-button full-width auth-submit" type="submit" disabled={busy || initialized === null || challenge.waiting}>
             {busy ? (
               "Aguarde..."
             ) : (

@@ -218,6 +218,7 @@ describe("códigos de recuperação", () => {
     const sloppy = recoveryCodes[2].toLowerCase().replaceAll("-", " ");
     expect((await h.request("/api/login/mfa", { method: "POST", body: { challengeToken: await challengeFor("Ana Admin"), recoveryCode: sloppy } })).status).toBe(200);
     for (const bad of ["ABCD-EFGH", "1111-1111-1111-1111", 42, "ZZZZ-ZZZZ-ZZZZ-ZZZZ"]) {
+      h.control.sqlite.prepare("DELETE FROM login_attempts").run(); // aqui o assunto é o código; o bloqueio por tentativas (ticket 03) tem o próprio teste
       expect((await h.request("/api/login/mfa", { method: "POST", body: { challengeToken: await challengeFor("Ana Admin"), recoveryCode: bad } })).status, String(bad)).toBe(401);
     }
   });

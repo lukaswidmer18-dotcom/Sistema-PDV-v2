@@ -3,6 +3,7 @@ import { requestJson } from "./app-helpers";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
+import { LoginChallengeBox, useLoginChallenge } from "./login-challenge";
 
 export function MasterLoginScreen({
   onAuthenticated,
@@ -20,6 +21,7 @@ export function MasterLoginScreen({
   const [showRecovery, setShowRecovery] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const challenge = useLoginChallenge("master_login");
   useEffect(() => {
     requestJson<{ initialized: boolean; bootstrapAvailable: boolean }>("/api/master/status")
       .then((data) => {
@@ -43,11 +45,12 @@ export function MasterLoginScreen({
       } else {
         const result = await requestJson<{ user: { id: string; username: string; email: string; mustChangePassword: boolean } }>(
           "/api/master/login",
-          { method: "POST", body: JSON.stringify({ username, password }) },
+          { method: "POST", headers: challenge.headers(), body: JSON.stringify({ username, password }) },
         );
         onAuthenticated(result.user);
       }
     } catch (e) {
+      challenge.refused(e);
       setError(e instanceof Error ? e.message : "Nao foi possivel concluir");
     } finally {
       setBusy(false);
@@ -93,12 +96,13 @@ export function MasterLoginScreen({
             onChange={setPassword}
             autoComplete={bootstrap ? "new-password" : "current-password"}
           />
+          {!bootstrap ? <LoginChallengeBox challenge={challenge} /> : null}
           {error ? (
             <p className="form-error" role="alert">
               {error}
             </p>
           ) : null}
-          <button className="primary-button full-width auth-submit" disabled={busy || initialized === null}>
+          <button className="primary-button full-width auth-submit" disabled={busy || initialized === null || challenge.waiting}>
             {busy ? "Aguarde..." : bootstrap ? "Criar primeiro Master" : "Entrar na Central"}
           </button>
         </form>
