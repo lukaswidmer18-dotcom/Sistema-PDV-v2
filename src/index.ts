@@ -29,6 +29,9 @@ import { createDeviceRoutes } from "./device-routes";
 import { createConsentRoutes } from "./consent-routes";
 import { createLunchRoutes } from "./lunch-routes";
 import { hasOpenLunch, isLunchEnabled, lunchOfJourney } from "./lunch";
+import { createCompanySwitchRoutes } from "./company-switch-routes";
+import { isCompanySwitchOn } from "./company-switches";
+import { hideJourneyEventsInHistory, hideJourneyStartInLive } from "./gps-policy";
 import { createSecondFactorRoutes } from "./second-factor-routes";
 import { createSecurityLogRoutes } from "./security-log-routes";
 import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
@@ -1162,9 +1165,13 @@ async function refuseWithoutConsent(c: AuthContext, actor: { id: string; company
   if (state.status === "missing") return c.json({ error: `Sua Empresa ainda não publicou o Termo de ciência. Fale com o Admin para poder ${action}.`, code: "consent_term_missing" }, 409);
   return c.json({ error: `Leia e aceite o Termo de ciência para ${action}.`, code: "consent_term_required", version: state.term.versionNumber }, 403);
 }
-/** Quando o aceite caiu (versão nova do termo) no meio do dia, o trabalho segue, mas nenhuma coordenada é gravada: o corpo perde a posição. */
+/**
+ * O trabalho segue, mas nenhuma coordenada é gravada: o corpo perde a posição quando a chave "Localização" da Empresa está desligada
+ * ou quando o aceite caiu (versão nova do termo) no meio do dia.
+ */
 async function dropLocationWithoutConsent(c: AuthContext, actor: { id: string; company_id: string }, body: { latitude?: unknown; longitude?: unknown; accuracy?: unknown }) {
-  if (await hasAcceptedCurrentTerm(operationDatabase(c), actor.company_id, actor.id)) return;
+  if (await isCompanySwitchOn(operationDatabase(c), actor.company_id, "location")
+    && await hasAcceptedCurrentTerm(operationDatabase(c), actor.company_id, actor.id)) return;
   body.latitude = undefined; body.longitude = undefined; body.accuracy = undefined;
 }
 app.get("/journeys/current", async (c) => {
@@ -1177,7 +1184,8 @@ app.get("/journeys/current", async (c) => {
   // Almoço: só o estado (opção ligada e, se houver, os dois instantes). Nunca coordenada.
   const lunchOn = await isLunchEnabled(operationDatabase(c), actor.company_id);
   const lunch = lunchOn && journey ? await lunchOfJourney(operationDatabase(c), actor.company_id, journey.id) : null;
-  return c.json({ journey, lunchEnabled: lunchOn, lunch });
+  const locationEnabled = await isCompanySwitchOn(operationDatabase(c), actor.company_id, "location");
+  return c.json({ journey, lunchEnabled: lunchOn, lunch, locationEnabled });
 });
 
 app.post("/journeys", async (c) => {
@@ -1188,6 +1196,7 @@ app.post("/journeys", async (c) => {
   try { body = await c.req.json(); } catch { return bad(c, "Corpo da requisição inválido"); }
   const consentRefusal = await refuseWithoutConsent(c, actor, "iniciar a Jornada");
   if (consentRefusal) return consentRefusal;
+  await dropLocationWithoutConsent(c, actor, body);
   const coordinates = validateCoordinates({
     latitude: typeof body.latitude === "number" ? body.latitude : null,
     longitude: typeof body.longitude === "number" ? body.longitude : null,
@@ -1275,6 +1284,9 @@ app.post("/journeys/location", async (c) => {
   if (typeof body.latitude !== "number" || typeof body.longitude !== "number" || !validAccuracy(body.accuracy)) {
     return bad(c, "Informe uma posição e precisão válidas", 422);
   }
+  if (!await isCompanySwitchOn(operationDatabase(c), actor.company_id, "location")) {
+    return c.json({ error: "A localização está desligada para a sua Empresa", code: "location_disabled" }, 409);
+  }
   const consentRefusal = await refuseWithoutConsent(c, actor, "enviar sua posição");
   if (consentRefusal) return consentRefusal;
   const journey = await operationDatabase(c).prepare(`SELECT id FROM journeys WHERE id=?1 AND promoter_id=?2
@@ -1310,9 +1322,12 @@ app.get("/gps/live", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const filters = parseGpsFilters((name) => c.req.query(name), { now: new Date(), withRange: false });
   if (!filters.ok) return bad(c, filters.error);
-  const { rows, truncated } = await queryLiveLocations(operationDatabase(c), actor.company_id, filters.value);
+  // Chave "Localização" desligada: nada é consultado nem auditado, o painel recebe a lista vazia.
+  if (!await isCompanySwitchOn(operationDatabase(c), actor.company_id, "location")) return c.json({ locations: [], truncated: false, limit: filters.value.limit, disabled: true });
+  const live = await queryLiveLocations(operationDatabase(c), actor.company_id, filters.value);
+  const rows = await isCompanySwitchOn(operationDatabase(c), actor.company_id, "journey_times") ? live.rows : hideJourneyStartInLive(live.rows);
   if (!await auditLocationAccess(c, actor, rows.map((row) => row.user_id))) return bad(c, GPS_AUDIT_FAILURE, 500);
-  return c.json({ locations: rows, truncated, limit: filters.value.limit });
+  return c.json({ locations: rows, truncated: live.truncated, limit: filters.value.limit });
 });
 
 app.get("/gps/history", async (c) => {
@@ -1321,9 +1336,13 @@ app.get("/gps/history", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const filters = parseGpsFilters((name) => c.req.query(name), { now: new Date(), withRange: true });
   if (!filters.ok) return bad(c, filters.error);
-  const { rows, truncated } = await queryGpsHistory(operationDatabase(c), actor.company_id, filters.value);
+  if (!await isCompanySwitchOn(operationDatabase(c), actor.company_id, "location")) {
+    return c.json({ locations: [], truncated: false, limit: filters.value.limit, from: filters.value.from, to: filters.value.to, disabled: true });
+  }
+  const history = await queryGpsHistory(operationDatabase(c), actor.company_id, filters.value);
+  const rows = await isCompanySwitchOn(operationDatabase(c), actor.company_id, "journey_times") ? history.rows : hideJourneyEventsInHistory(history.rows);
   if (!await auditLocationAccess(c, actor, rows.map((row) => row.user_id))) return bad(c, GPS_AUDIT_FAILURE, 500);
-  return c.json({ locations: rows, truncated, limit: filters.value.limit, from: filters.value.from, to: filters.value.to });
+  return c.json({ locations: rows, truncated: history.truncated, limit: filters.value.limit, from: filters.value.from, to: filters.value.to });
 });
 
 app.get("/gps/access-log", async (c) => {
@@ -1409,7 +1428,8 @@ app.get("/visits", async (c) => {
   }
   const own = roleIsPromoter(actor.role);
   const supervisor = actor.role === "supervisor";
-  const showLocation = own || (roleIsAdmin(actor.role) && c.req.query("audit") === "1");
+  const showLocation = (own || (roleIsAdmin(actor.role) && c.req.query("audit") === "1"))
+    && await isCompanySwitchOn(operationDatabase(c), actor.company_id, "location");
   if (supervisor) {
     const region = await operationDatabase(c).prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1")
       .bind(actor.id, actor.company_id).first<{ region_id: string | null }>();
@@ -2076,6 +2096,7 @@ app.route("/", createSecondFactorRoutes<{ Bindings: Bindings; Variables: { compa
 }));
 app.route("/", createConsentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createLunchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
+app.route("/", createCompanySwitchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));

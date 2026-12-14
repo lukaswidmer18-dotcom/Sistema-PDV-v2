@@ -19,6 +19,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     setJourney,
     setJourneyKnown,
     setLunch,
+    locationEnabled,
     setTab,
     refreshJourney,
     journey,
@@ -73,8 +74,13 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     }
   }
 
+  /** Com a chave "Localização" desligada o app nem pede a posição ao aparelho. */
+  function readPosition(): Promise<GeoResult> {
+    return locationEnabled ? readPositionResult() : Promise.resolve({ ok: false, reason: "disabled" });
+  }
+
   function noPositionNotice(result: GeoResult, doneText: string) {
-    setNotice(result.ok ? "" : `${doneText} ${NO_POSITION_PREFIX} ${geoFailureMessage(result.reason)}`);
+    setNotice(result.ok || result.reason === "disabled" ? "" : `${doneText} ${NO_POSITION_PREFIX} ${geoFailureMessage(result.reason)}`);
   }
 
   async function startJourney() {
@@ -83,7 +89,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       setNotice("");
       setJourneyPhase("reading");
       try {
-        const position = await readPositionResult();
+        const position = await readPosition();
         setJourneyPhase("sending");
         const data = await requestJson<{ journey: Journey }>("/api/journeys", {
           method: "POST",
@@ -110,7 +116,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       setNotice("");
       setJourneyPhase("reading");
       try {
-        const position = await readPositionResult();
+        const position = await readPosition();
         setJourneyPhase("sending");
         try {
           await requestJson(`/api/journeys/${journey.id}/finish`, { method: "PATCH", body: JSON.stringify(positionFields(position)) });
@@ -239,7 +245,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       setNotice("");
       setVisitPhase("reading");
       try {
-        const position = await readPositionResult();
+        const position = await readPosition();
         const payload = {
           boxesGenerated: Number(boxes),
           noProductsFound: noProducts,
@@ -282,7 +288,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       setNotice("");
       setVisitPhase("reading");
       try {
-        const position = await readPositionResult();
+        const position = await readPosition();
         const payload = {
           reason,
           ...(position.ok ? { latitude: position.position.latitude, longitude: position.position.longitude } : {}),

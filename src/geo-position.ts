@@ -7,7 +7,7 @@ export const GPS_READ_TIMEOUT_MS = 12_000;
  */
 export const PAUSE_PINGS_WHEN_HIDDEN = false;
 
-export type GeoFailure = "denied" | "unavailable" | "timeout" | "unsupported" | "unknown";
+export type GeoFailure = "denied" | "unavailable" | "timeout" | "unsupported" | "unknown" | "disabled";
 export type GeoPosition = { latitude: number; longitude: number; accuracy: number };
 export type GeoResult = { ok: true; position: GeoPosition } | { ok: false; reason: GeoFailure };
 
@@ -27,6 +27,7 @@ const FAILURE_MESSAGES: Record<GeoFailure, string> = {
   timeout: "O GPS demorou demais para responder. Tente de novo em um lugar com melhor sinal.",
   unsupported: "Este navegador não oferece localização.",
   unknown: "Não foi possível ler a posição agora.",
+  disabled: "A localização está desligada para a sua Empresa.",
 };
 export const geoFailureMessage = (reason: GeoFailure): string => FAILURE_MESSAGES[reason];
 
@@ -62,7 +63,7 @@ export function readPositionResult(options: { geolocation?: GeolocationLike | un
 /** Campos de posição prontos para o corpo de uma requisição, ou nada quando a leitura falhou. */
 export const positionFields = (result: GeoResult): Partial<GeoPosition> => result.ok ? result.position : {};
 
-export type GpsPhase = "closed" | "no_notice" | "offline" | "unsupported" | "waiting" | "reading" | "sending" | "ok" | "paused" | "failed";
+export type GpsPhase = "closed" | "disabled" | "no_notice" | "offline" | "unsupported" | "waiting" | "reading" | "sending" | "ok" | "paused" | "failed";
 export type GpsFailure = GeoFailure | "send_failed";
 export type GpsState = { phase: GpsPhase; reason?: GpsFailure; accuracy: number | null; lastOkAt: number | null };
 export type GpsTone = "idle" | "ok" | "busy" | "warn" | "error";
@@ -78,6 +79,7 @@ export function describeGps(state: GpsState): GpsDescription {
   const last = state.lastOkAt === null ? "" : ` Última posição enviada às ${clock(state.lastOkAt)}${precision ? ` (${precision})` : ""}.`;
   switch (state.phase) {
     case "closed": return { chip: "", detail: "Jornada fechada; o GPS só funciona com a Jornada aberta.", tone: "idle" };
+    case "disabled": return { chip: "", detail: "A localização está desligada para a sua Empresa; o app não lê nem envia a posição.", tone: "idle" };
     case "no_notice": return { chip: "GPS sem aviso", detail: "Aviso de localização não confirmado; a posição não é enviada.", tone: "warn" };
     case "offline": return { chip: "GPS sem rede", detail: `Sem conexão; a posição não está sendo atualizada.${last}`, tone: "warn" };
     case "unsupported": return { chip: "GPS indisponível", detail: geoFailureMessage("unsupported"), tone: "error" };

@@ -7,13 +7,14 @@ import {
 type GpsJourney = { id: string; location_notice_accepted_at?: string | null };
 
 /** Envia a posição à Jornada aberta: agora, a cada 30 s e de novo quando o app volta a ficar visível. */
-export function useJourneyGps(journey: GpsJourney | null, online: boolean): GpsState {
+export function useJourneyGps(journey: GpsJourney | null, online: boolean, locationEnabled = true): GpsState {
   const [state, setState] = useState<GpsState>(INITIAL_GPS_STATE);
   const journeyId = journey?.id ?? null;
   const noticeAccepted = Boolean(journey?.location_notice_accepted_at);
 
   useEffect(() => {
     if (!journeyId) { setState(INITIAL_GPS_STATE); return; }
+    if (!locationEnabled) { setState((current) => withGpsPhase(current, "disabled")); return; }
     if (!noticeAccepted) { setState((current) => withGpsPhase(current, "no_notice")); return; }
     if (!online) { setState((current) => withGpsPhase(current, "offline")); return; }
     if (!navigator.geolocation) { setState((current) => withGpsPhase(current, "unsupported")); return; }
@@ -55,7 +56,7 @@ export function useJourneyGps(journey: GpsJourney | null, online: boolean): GpsS
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [journeyId, noticeAccepted, online]);
+  }, [journeyId, noticeAccepted, online, locationEnabled]);
 
   return state;
 }
