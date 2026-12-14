@@ -40,7 +40,7 @@ O que NÃO está feito e depende de cliente ou de outros tickets:
 
 - A decisão do ticket 24 (item 16) é que o Aparelho antigo envie a fila só pela assinatura da chave dele em cada registro, sem sessão. O PWA ainda não tem chave não exportável nem assinatura por registro (ticket 08). Hoje a autenticação é por senha, e o vínculo usa o UUID, que não é segredo forte: quem copia o `localStorage` copia o Aparelho. Limite já aceito no ticket 06 (celular emprestado), mas não é prova criptográfica.
 - O servidor não recusa o que "veio depois da Liberação" pelo instante do fato (ticket 08); aceita qualquer envio permitido acima até o prazo.
-- O app do Promotor não mostra tela própria de "aguardando liberação" nem de "só envio": exibe a mensagem do servidor no login e, na sessão restrita, o erro 403 das demais chamadas. Falta desenhar essas telas (ticket 29).
+- As telas "aguardando liberação" e "só envio" existem desde o ticket 04 de acesso-e-termo (ver `docs/runbooks/primeiro-acesso-do-app.md`). O login recusado devolve `deviceCode` (6 caracteres, o mesmo que o Admin vê no pedido) e o `/api/me` devolve `deviceState`.
 - O pedido não grava a localização do Promotor (ticket 15, resposta 3): depende do termo de ciência (ticket 11), que não existe ainda, e de pedir a posição antes do login.
 - O Supervisor ver os pedidos da própria equipe (sem liberar) não foi feito.
 - O registro de segurança do ticket 24 (item 12) e o aviso ao Admin sobre pedidos novos (ticket 25) não existem; o Admin vê o pedido ao abrir a tela.

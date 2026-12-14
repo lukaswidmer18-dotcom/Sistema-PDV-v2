@@ -8,14 +8,15 @@ import { bindDevice, findActiveDevice, findRetiredDevice, hasRetiredDevice, isHa
 import { d1Timestamp } from "./password-policy";
 
 export type DeviceUser = { id: string; company_id: string; role: string };
-export type DeviceRefusal = { status: 400 | 403 | 409; body: { error: string; code: string; releaseRequested?: boolean } };
+/** `deviceCode` (6 caracteres) só vem na recusa por Aparelho não liberado: o app mostra para o Promotor conferir o pedido com o Admin. */
+export type DeviceRefusal = { status: 400 | 403 | 409; body: { error: string; code: string; releaseRequested?: boolean; deviceCode?: string } };
 export type DeviceState = "not_applicable" | "bound" | "pending_bind" | "sync_only";
 export type DeviceGate =
   | { kind: "proceed"; deviceHash: string | null; syncOnlyUntil: string | null; state: DeviceState }
   | { kind: "refused"; refusal: DeviceRefusal };
 
 const SELF = (user: DeviceUser) => ({ id: user.id, label: "Próprio usuário" });
-const refused = (status: DeviceRefusal["status"], error: string, code: string, releaseRequested?: boolean): DeviceGate => ({ kind: "refused", refusal: { status, body: { error, code, ...(releaseRequested ? { releaseRequested } : {}) } } });
+const refused = (status: DeviceRefusal["status"], error: string, code: string, releaseRequested?: boolean, deviceCode?: string): DeviceGate => ({ kind: "refused", refusal: { status, body: { error, code, ...(releaseRequested ? { releaseRequested } : {}), ...(deviceCode ? { deviceCode } : {}) } } });
 const blockMessage = (reason: DeviceBlockReason) => (reason === "retired" ? DEVICE_MESSAGES.retired : DEVICE_MESSAGES.blocked);
 
 export type GateInput = { db: D1Database; user: DeviceUser; rawInstallId: unknown; userAgent: string | null | undefined; passwordChangePending: boolean; now?: Date };
@@ -38,7 +39,7 @@ export async function gateDeviceLogin(input: GateInput): Promise<DeviceGate> {
   if (decision.kind === "id_required") return refused(400, DEVICE_MESSAGES.id_required, "device_id_required");
   if (decision.kind === "blocked") {
     await recordReleaseRequest(db, user.company_id, user.id, hash as string, label);
-    return refused(403, `${blockMessage(decision.reason)} Código deste Aparelho: ${deviceShortCode(hash as string)}.`, "device_not_authorized", true);
+    return refused(403, `${blockMessage(decision.reason)} Código deste Aparelho: ${deviceShortCode(hash as string)}.`, "device_not_authorized", true, deviceShortCode(hash as string));
   }
   if (decision.kind === "sync_only") return { kind: "proceed", deviceHash: hash, syncOnlyUntil: decision.until, state: "sync_only" };
   if (decision.bind) {
@@ -56,15 +57,27 @@ export async function bindAfterPasswordChange(db: D1Database, control: D1Databas
   const session = await control.prepare("SELECT device_hash FROM sessions WHERE token_hash=?1 AND user_id=?2").bind(tokenHash, user.id).first<{ device_hash: string | null }>();
   if (!session?.device_hash) return null;
   const own = await findActiveDevice(db, user.company_id, user.id);
-  if (own) return own.hash === session.device_hash ? null : refusal403();
+  if (own) return own.hash === session.device_hash ? null : refusal403(session.device_hash);
   if (await isHashActiveForOtherUser(db, user.company_id, user.id, session.device_hash)) {
     await recordReleaseRequest(db, user.company_id, user.id, session.device_hash, describeDevice(userAgent));
-    return refusal403();
+    return refusal403(session.device_hash);
   }
   try { await bindDevice(db, user.company_id, user.id, session.device_hash, describeDevice(userAgent), SELF(user)); return null; }
   catch { return { status: 409, body: { error: "Não foi possível vincular este Aparelho agora. Tente entrar de novo.", code: "device_bind_conflict" } }; }
 }
-const refusal403 = (): DeviceRefusal => ({ status: 403, body: { error: DEVICE_MESSAGES.blocked, code: "device_not_authorized", releaseRequested: true } });
+const refusal403 = (hash: string): DeviceRefusal => ({ status: 403, body: { error: DEVICE_MESSAGES.blocked, code: "device_not_authorized", releaseRequested: true, deviceCode: deviceShortCode(hash) } });
+
+/**
+ * Estado do Aparelho da sessão atual, para o app decidir a tela depois de fechar e reabrir (`GET /me`).
+ * `bound`: este Aparelho é o vinculado; `pending_bind`: ainda com a senha provisória, o vínculo nasce na troca da senha;
+ * `sync_only`: Aparelho substituído dentro do prazo de envio.
+ */
+export async function currentDeviceState(db: D1Database, user: DeviceUser, session: { deviceHash: string | null; syncOnlyUntil: string | null }): Promise<DeviceState> {
+  if (!isDeviceBoundRole(user.role)) return "not_applicable";
+  if (session.syncOnlyUntil) return "sync_only";
+  const own = await findActiveDevice(db, user.company_id, user.id);
+  return own && session.deviceHash && own.hash === session.deviceHash ? "bound" : "pending_bind";
+}
 
 /**
  * Depois de Liberação ou desvinculação: as sessões do usuário que não são do Aparelho vigente passam a só enviar pendências até `until`,

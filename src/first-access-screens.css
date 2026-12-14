@@ -1,0 +1,13 @@
+.first-access .auth-card { display: grid; gap: 14px; align-content: start; }
+.first-access .step-label { margin: 0; font-size: .8rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #15233f; }
+.first-access .step-bar { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.first-access .step-bar li { flex: 1; height: 6px; border: 1px solid #15233f; background: transparent; }
+.first-access .step-bar li.done { background: #15233f; }
+.first-access h1 { margin: 0; }
+.first-access p { margin: 0; line-height: 1.5; }
+.first-access .step-actions { display: grid; gap: 10px; margin-top: 4px; }
+.first-access .term-text { max-height: 46vh; overflow-y: auto; padding: 12px; border: 2px solid #15233f; background: #fbf3e3; white-space: pre-wrap; line-height: 1.55; overscroll-behavior: contain; }
+.first-access .device-code { display: block; padding: 14px 12px; border: 2px dashed #15233f; background: #fbf3e3; color: #15233f; font-size: 2rem; font-weight: 800; letter-spacing: .18em; text-align: center; user-select: all; }
+.first-access .step-facts { display: grid; gap: 8px; margin: 0; padding-left: 20px; line-height: 1.45; }
+.first-access .step-status { padding: 10px 12px; border: 2px solid #15233f; background: #fff1c2; font-weight: 700; }
+.first-access .step-status.ok { background: #e3f4e1; }

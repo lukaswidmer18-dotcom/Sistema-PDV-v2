@@ -35,7 +35,7 @@ import { decryptSecret, encryptSecret, generateRecoveryCodes, generateTotpSecret
 import { CHALLENGE_TTL_MINUTES, createChallenge, secondFactorEnabled, userFactorKey } from "./user-second-factor";
 import { consentStateFor, hasAcceptedCurrentTerm, pendingPromoterIds } from "./consent-term";
 import { syncOnlyVerdict } from "./device-binding";
-import { bindAfterPasswordChange, gateDeviceLogin, syncOnlyNotice } from "./device-service";
+import { bindAfterPasswordChange, currentDeviceState, gateDeviceLogin, syncOnlyNotice } from "./device-service";
 import { scoreCompletedVisitSafely } from "./execution-score-storage";
 import { createScoreRoutes } from "./score-routes";
 import { createMonthRoutes } from "./month-routes";
@@ -479,7 +479,7 @@ async function openLoginSession(c: AuthContext, user: UserRow, options: { device
   const token = crypto.randomUUID() + crypto.randomUUID();
   await c.env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at,device_hash,sync_only_until,mfa_setup_pending) VALUES (?1,?2,?3,datetime('now','+8 hours'),?4,?5,?6)").bind(crypto.randomUUID(), user.id, await hashToken(token), options.deviceHash, options.syncOnlyUntil, options.setupPending ? 1 : 0).run();
   setSessionCookie(c, token);
-  return c.json({ user: { ...publicUser({ ...user, mfa_setup_pending: options.setupPending ? 1 : 0 }), ...(options.syncOnlyUntil ? { syncOnlyUntil: options.syncOnlyUntil } : {}) }, device: { state: options.deviceState, ...(options.syncOnlyUntil ? { syncOnlyUntil: options.syncOnlyUntil, notice: syncOnlyNotice(options.syncOnlyUntil) } : {}) }, ...(options.recoveryCodesRemaining === undefined ? {} : { recoveryCodesRemaining: options.recoveryCodesRemaining }) });
+  return c.json({ user: { ...publicUser({ ...user, mfa_setup_pending: options.setupPending ? 1 : 0 }), deviceState: options.deviceState, ...(options.syncOnlyUntil ? { syncOnlyUntil: options.syncOnlyUntil } : {}) }, device: { state: options.deviceState, ...(options.syncOnlyUntil ? { syncOnlyUntil: options.syncOnlyUntil, notice: syncOnlyNotice(options.syncOnlyUntil) } : {}) }, ...(options.recoveryCodesRemaining === undefined ? {} : { recoveryCodesRemaining: options.recoveryCodesRemaining }) });
 }
 /** Admin, Admin Terceiro e Diretoria: depois da senha vem o segundo fator. Sem chave de cifra no ambiente o login fecha (503), nunca abre só com a senha. */
 async function secondFactorStep(c: AuthContext, user: UserRow, gate: { deviceHash: string | null; syncOnlyUntil: string | null; state: string }) {
@@ -556,7 +556,12 @@ app.post("/login", async (c) => {
   return openLoginSession(c, user, { deviceHash: gate.deviceHash, syncOnlyUntil: gate.syncOnlyUntil, deviceState: gate.state, setupPending: false });
 });
 app.post("/change-password", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); if (!user) return c.json({ error: "Não autenticado" }, 401); const body = await readJsonObject<{ password?: unknown; confirmation?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); if (!validNewPassword(body.password, user.username) || body.password !== body.confirmation || await verifyPassword(body.password as string, user.password_hash ?? "")) return bad(c, "A nova senha deve ter 8-128 caracteres, ser diferente da provisória e coincidir nos dois campos"); await operationDatabase(c).prepare("UPDATE users SET password_hash=?1,must_change_password=0,temporary_password_expires_at=NULL,first_access_at=datetime('now') WHERE id=?2").bind(await hashPassword(body.password as string), user.id).run(); await syncAuthUser(c,operationDatabase(c),user.id); const sessionToken = getCookie(c, sessionCookieName(c)); const deviceRefusal = await bindAfterPasswordChange(operationDatabase(c), c.env.DB, user, sessionToken ? await hashToken(sessionToken) : null, c.req.header("user-agent")); if (deviceRefusal) { await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash=?1").bind(await hashToken(sessionToken as string)).run(); clearPrivateCookie(c, sessionCookieName(c)); return c.json(deviceRefusal.body, deviceRefusal.status); } return c.json({ user: { ...publicUser(user), mustChangePassword: false } }); });
-app.get("/me", async (c) => { const user = await requireUser(c, { allowPasswordChange: true }); return user ? c.json({ user: publicUser(user) }) : c.json({ error: "Não autenticado" }, 401); });
+app.get("/me", async (c) => {
+  const user = await requireUser(c, { allowPasswordChange: true });
+  if (!user) return c.json({ error: "Não autenticado" }, 401);
+  const deviceState = user.support_master_id ? "not_applicable" : await currentDeviceState(operationDatabase(c), user, { deviceHash: user.device_hash ?? null, syncOnlyUntil: user.sync_only_until ?? null });
+  return c.json({ user: { ...publicUser(user), deviceState } });
+});
 app.post("/logout", async (c) => { const token = getCookie(c, sessionCookieName(c)); if (token) await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash=?1").bind(await hashToken(token)).run(); clearPrivateCookie(c, sessionCookieName(c)); return c.json({ ok: true }); });
 
 app.get("/checklist/config", async (c) => {
