@@ -5,12 +5,12 @@
 import type { User } from "./app-types";
 
 export type MfaChallenge = { required: true; challengeToken: string; expiresInMinutes: number };
-export type LoginPayload = { user?: User; mfa?: MfaChallenge; recoveryCodesRemaining?: number };
+export type LoginPayload<T = User> = { user?: T; mfa?: MfaChallenge; recoveryCodesRemaining?: number };
 
-export type LoginStep = { kind: "challenge"; token: string; expiresInMinutes: number } | { kind: "user"; user: User; recoveryCodesRemaining?: number } | { kind: "invalid" };
+export type LoginStep<T = User> = { kind: "challenge"; token: string; expiresInMinutes: number } | { kind: "user"; user: T; recoveryCodesRemaining?: number } | { kind: "invalid" };
 
-/** Senha certa de Admin ou Diretoria devolve um desafio (sem usuário); os demais perfis devolvem o usuário direto. */
-export function loginStep(payload: LoginPayload): LoginStep {
+/** Senha certa de Admin, Diretoria ou Master devolve um desafio (sem usuário); os demais perfis devolvem o usuário direto. */
+export function loginStep<T = User>(payload: LoginPayload<T>): LoginStep<T> {
   if (payload.mfa?.required && typeof payload.mfa.challengeToken === "string") return { kind: "challenge", token: payload.mfa.challengeToken, expiresInMinutes: payload.mfa.expiresInMinutes };
   if (payload.user) return { kind: "user", user: payload.user, ...(payload.recoveryCodesRemaining === undefined ? {} : { recoveryCodesRemaining: payload.recoveryCodesRemaining }) };
   return { kind: "invalid" };

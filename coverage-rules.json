@@ -54,6 +54,11 @@
     { "file": "src/login-guard.ts", "area": "Bloqueio de login" },
     { "file": "src/login-challenge-flow.ts", "area": "Bloqueio de login" },
 
+    { "file": "src/security-log.ts", "area": "Registro de segurança e Master" },
+    { "file": "src/security-log-routes.ts", "area": "Registro de segurança e Master" },
+    { "file": "src/security-log-model.ts", "area": "Registro de segurança e Master" },
+    { "file": "src/master-second-factor.ts", "area": "Registro de segurança e Master" },
+
     { "file": "src/import-domain.ts", "area": "Importação de planilhas" },
     { "file": "src/import-csv.ts", "area": "Importação de planilhas" },
     { "file": "src/import-file.ts", "area": "Importação de planilhas" },

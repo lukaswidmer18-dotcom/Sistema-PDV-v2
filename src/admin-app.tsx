@@ -31,6 +31,8 @@ const GpsScreen = lazy(() => import("./gps-screen").then((module) => ({ default:
 
 const ImportScreen = lazy(() => import("./import-screen").then((module) => ({ default: module.ImportScreen })));
 
+const SecurityLogScreen = lazy(() => import("./security-log-screen").then((module) => ({ default: module.SecurityLogScreen })));
+
 export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const allowed =
     user.role === "diretoria"
@@ -85,6 +87,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     if (screen === "Degustação") return <DegustationScreen companyId={user.companyId} canDecide={roleIsAdmin(user.role)} />;
     if (screen === "Visitas") return <VisitsScreen />;
     if (screen === "GPS" && roleIsAdmin(user.role)) return <GpsScreen />;
+    if (screen === "Auditoria" && roleIsAdmin(user.role)) return <SecurityLogScreen />;
     return (
       <section className="panel single-panel">
         <EmptyState

@@ -13,6 +13,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { readJsonObject } from "./json-body";
 import { roleNeedsSecondFactor, type CipherKey } from "./second-factor";
+import { recordSecurityEvent } from "./security-log";
 import { beginSetup, confirmSetup, redeemChallenge, resetSecondFactor } from "./user-second-factor";
 
 export type FactorRouteEnv = { Bindings: { DB: D1Database }; Variables: Record<string, unknown> };
@@ -94,6 +95,7 @@ export function createSecondFactorRoutes<E extends FactorRouteEnv>(deps: FactorR
     if (!target) return c.json({ error: "Usuário não encontrado nesta Empresa" }, 404);
     if (!roleNeedsSecondFactor(target.role)) return c.json({ error: "Este perfil entra só com senha; não há autenticador para reiniciar" }, 409);
     await resetSecondFactor(c.env.DB, target.id);
+    await recordSecurityEvent(c.env.DB, { companyId: c.req.param("id"), userId: target.id, userName: target.username, type: "authenticator_reset", actor: { kind: "master", id: master.id, name: master.username } });
     await deps.audit(c, master.id, "user.mfa.reset", { customerId: target.customer_id ?? undefined, companyId: c.req.param("id"), detail: `Autenticador de ${target.username} reiniciado; sessões encerradas` });
     return c.json({ ok: true }, 200, PRIVATE);
   });

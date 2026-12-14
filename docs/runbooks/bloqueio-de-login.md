@@ -54,5 +54,5 @@ Turnstile fora do ar (a Cloudflare não responde) tem o mesmo efeito para quem j
 
 - Quem sabe o nome de uma pessoa consegue bloqueá-la por 15 minutos errando a senha de propósito (efeito inevitável de qualquer bloqueio por conta). A mitigação é o limite por IP e a redefinição de senha pelo Admin. O Turnstile a partir do 3º erro encarece o ataque.
 - A janela é fixa: começa no primeiro erro e dura 15 minutos.
-- Não há alerta nem relatório de contas bloqueadas; o registro de segurança é o ticket 06.
-- O Master ainda não pede o código do autenticador no login (ticket 06).
+- Não há alerta automático de contas bloqueadas. O bloqueio de uma pessoa da Empresa aparece no registro de segurança do Admin (`registro-de-seguranca.md`); o do Master não, porque o Master não pertence a uma Empresa.
+- O Master pede o código do autenticador depois da senha (ticket 06); código errado dele conta neste mesmo bloqueio.

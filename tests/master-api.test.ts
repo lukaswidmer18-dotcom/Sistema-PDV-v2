@@ -38,18 +38,30 @@ async function bootstrap(overrides: Record<string, unknown> = {}) {
 }
 
 async function loginMaster(username = "Marina Master", password = STRONG) {
+  // O login do Master exige a chave de cifra do autenticador no ambiente (sem ela responde 503, nunca abre só com a senha).
+  h.env.MASTER_MFA_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
   const result = await h.request("/api/master/login", { method: "POST", body: { username, password } });
   return { ...result, token: cookieValue(result.headers.get("set-cookie"), "master-session") };
 }
 
-/** Master pronto para operar: criado pelo bootstrap, com a senha provisória já trocada. */
+/** Configura o autenticador da sessão restrita, como a tela de primeiro acesso do Master faria; a sessão passa a verificada. */
+async function enrollMasterMfa(token: string) {
+  const setup = await h.request("/api/master/mfa/setup", { method: "POST", masterToken: token });
+  expect(setup.status, setup.text).toBe(200);
+  const confirmed = await h.request("/api/master/mfa/confirm", { method: "POST", masterToken: token, body: { code: totp(setup.json.secret) } });
+  expect(confirmed.status, confirmed.text).toBe(200);
+  return { secret: setup.json.secret as string, recoveryCodes: confirmed.json.recoveryCodes as string[] };
+}
+
+/** Master pronto para operar: criado pelo bootstrap, com a senha provisória já trocada e o autenticador configurado. */
 async function readyMaster() {
   expect((await bootstrap()).status).toBe(201);
   const session = await loginMaster();
   expect(session.token).toBeTruthy();
   const changed = await h.request("/api/master/change-password", { method: "POST", masterToken: session.token, body: { password: "Outra-Senha-2026!", confirmation: "Outra-Senha-2026!" } });
   expect(changed.status).toBe(200);
-  return { token: session.token as string, id: session.json.user.id as string };
+  const factor = await enrollMasterMfa(session.token as string);
+  return { token: session.token as string, id: session.json.user.id as string, ...factor };
 }
 
 describe("Master: configuração inicial", () => {
@@ -122,8 +134,13 @@ describe("Master: login e senha", () => {
 
     expect((await change({ password: "Outra-Senha-2026!", confirmation: "Outra-Senha-2026!" })).status).toBe(200);
     expect((await change({ password: "Mais-Uma-Senha-2026!", confirmation: "Mais-Uma-Senha-2026!" })).status).toBe(409);
+    // Sem o autenticador a sessão continua restrita: a Central só abre depois da configuração.
+    expect((await h.request("/api/master/team", { masterToken: session.token })).status).toBe(401);
+    await enrollMasterMfa(session.token as string);
     expect((await h.request("/api/master/team", { masterToken: session.token })).status).toBe(200);
-    expect((await loginMaster("Marina Master", "Outra-Senha-2026!")).status).toBe(200);
+    const next = await loginMaster("Marina Master", "Outra-Senha-2026!");
+    expect(next.status).toBe(200);
+    expect(next.json.mfa.required).toBe(true);
   });
 
   it("o logout apaga a sessão e a mesma credencial deixa de valer", async () => {

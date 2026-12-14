@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppHarness, hashPasswordForTest, totpForTest, type AppHarness } from "./app-harness";
 
@@ -326,6 +327,7 @@ describe("limite por IP", () => {
 describe("login do Master", () => {
   const MASTER_RESPONSE = { error: "Nome ou senha invalidos" };
   beforeEach(() => {
+    h.env.MASTER_MFA_ENCRYPTION_KEY = randomBytes(32).toString("base64");
     h.control.sqlite.prepare("INSERT INTO master_users(id,username,username_key,email,password_hash) VALUES ('m1','Marta Master','marta master','m@example.com',?)").run(hashPasswordForTest(PASSWORD));
   });
   const masterLogin = (username: string, password: string, headers?: Record<string, string>) => h.request("/api/master/login", { method: "POST", body: { username, password }, headers });
@@ -381,7 +383,7 @@ describe("limpeza diária", () => {
     const master = h.addMasterSession();
     const run = await h.request("/api/master/scheduled/run", { method: "POST", masterToken: master, body: {} });
     expect(run.status, run.text).toBe(200);
-    expect(run.json.run.control).toEqual({ loginAttempts: { purged: 1 } });
+    expect(run.json.run.control).toMatchObject({ loginAttempts: { purged: 1 } });
     expect(rows()).toHaveLength(1);
   });
 });

@@ -51,21 +51,25 @@ export async function loginAttemptStatus(db: D1Database, scope: LoginScope, subj
 
 /**
  * Soma um erro em uma única instrução SQL, então erros simultâneos não se perdem na contagem. A linha vencida (janela ou bloqueio
- * passados) recomeça em 1 erro; o 5º erro de uma janela viva grava o fim do bloqueio.
+ * passados) recomeça em 1 erro; o 5º erro de uma janela viva grava o fim do bloqueio. Devolve a nova contagem e se este erro foi o
+ * que bloqueou (`lockedNow`: exatamente o 5º, então o aviso de bloqueio sai uma vez por bloqueio).
  */
-export async function recordLoginFailure(db: D1Database, scope: LoginScope, subject: string, now: Date = new Date()): Promise<void> {
+export async function recordLoginFailure(db: D1Database, scope: LoginScope, subject: string, now: Date = new Date()): Promise<{ failures: number; lockedNow: boolean }> {
   const stamp = toDbTimestamp(now);
   const windowCutoff = minutesFrom(now, -LOGIN_WINDOW_MINUTES);
   const lockUntil = minutesFrom(now, LOGIN_LOCK_MINUTES);
   const expired = "((locked_until IS NOT NULL AND locked_until <= ?3) OR (locked_until IS NULL AND window_started_at <= ?4))";
-  await db.prepare(`INSERT INTO login_attempts (subject_hash,scope,failures,window_started_at,locked_until,updated_at)
+  const row = await db.prepare(`INSERT INTO login_attempts (subject_hash,scope,failures,window_started_at,locked_until,updated_at)
     VALUES (?1,?2,1,?3,NULL,?3)
     ON CONFLICT(subject_hash) DO UPDATE SET
       failures = CASE WHEN ${expired} THEN 1 ELSE failures + 1 END,
       window_started_at = CASE WHEN ${expired} THEN ?3 ELSE window_started_at END,
       locked_until = CASE WHEN ${expired} THEN NULL WHEN failures + 1 >= ?5 THEN ?6 ELSE locked_until END,
-      updated_at = ?3`)
-    .bind(await subjectHash(scope, subject), scope, stamp, windowCutoff, LOGIN_MAX_FAILURES, lockUntil).run();
+      updated_at = ?3
+    RETURNING failures`)
+    .bind(await subjectHash(scope, subject), scope, stamp, windowCutoff, LOGIN_MAX_FAILURES, lockUntil).first<{ failures: number }>();
+  const failures = Number(row?.failures ?? 0);
+  return { failures, lockedNow: failures === LOGIN_MAX_FAILURES };
 }
 
 /** Login correto ou senha redefinida: o contador volta a zero e a conta, se estava bloqueada, destrava na hora. */

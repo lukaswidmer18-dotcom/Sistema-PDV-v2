@@ -48,5 +48,5 @@ Nenhuma resposta da API devolve a semente depois da configuração.
 - A tela mostra a chave para digitar e um link `otpauth://`; **não desenha QR code** (evita uma dependência nova). No celular o link abre o aplicativo; no computador a pessoa digita a chave.
 - O bloqueio por tentativas, o Turnstile e o limite por IP do login (ticket 03) estão em `bloqueio-de-login.md`. Código do aplicativo errado conta no mesmo bloqueio de 5 erros em 15 minutos, então trocar de desafio não renova as tentativas.
 - A sessão continua em 8 horas fixas (decisão do ticket 24 de 1 h sem uso no painel ainda não aplicada).
-- O Master ainda entra sem pedir o código (ticket 06); o serviço de cifra, TOTP e códigos já é o mesmo (`src/second-factor.ts`). Semente e códigos do Master gravados antes continuam legíveis (formato antigo aceito).
+- O Master também entra com senha mais código (ticket 06, `registro-de-seguranca.md`); o serviço de cifra, TOTP e códigos é o mesmo (`src/second-factor.ts`). Semente e códigos do Master gravados antes continuam legíveis (formato antigo aceito).
 - Não conferido em aparelho real com aplicativo autenticador de verdade; os testes calculam o código como o aplicativo calcularia (RFC 6238).
