@@ -1153,7 +1153,7 @@ app.get("/routes", async (c) => {
   if (own) clauses.push(`r.promoter_id=${addValue(actor.id)}`);
   if (from && to) clauses.push(`r.route_date>=${addValue(from)} AND r.route_date<=${addValue(to)}`);
   else if (date) clauses.push(`r.route_date=${addValue(date)}`);
-  const rows = await operationDatabase(c).prepare(`SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index
+  const rows = await operationDatabase(c).prepare(`SELECT r.id,rs.id AS route_stop_id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index
     FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id
     WHERE ${clauses.join(" AND ")} ORDER BY r.route_date,u.username,rs.order_index`).bind(...values).all();
   return c.json({ routes: rows.results });
@@ -1451,7 +1451,7 @@ app.get("/visits", async (c) => {
     limitClause = `LIMIT ?${limitIndex} OFFSET ?${values.length}`;
   }
   const locationColumns = showLocation ? ",v.start_latitude,v.start_longitude,v.start_accuracy,v.end_latitude,v.end_longitude,v.end_accuracy" : "";
-  const sql = `SELECT v.id,v.pdv_id,v.status,v.started_at,v.completed_at,v.boxes_generated,v.sequence_justification,v.incomplete_reason${locationColumns},u.username AS promoter_name,p.name AS pdv_name,p.clifor
+  const sql = `SELECT v.id,v.pdv_id,v.promoter_id,v.route_stop_id,v.local_date,v.annulled_at,v.status,v.started_at,v.completed_at,v.boxes_generated,v.sequence_justification,v.incomplete_reason${locationColumns},u.username AS promoter_name,p.name AS pdv_name,p.clifor
     FROM visits v JOIN users u ON u.id=v.promoter_id JOIN pdvs p ON p.id=v.pdv_id
     LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
     WHERE v.company_id=?1 ${own ? "AND v.promoter_id=?2" : ""}

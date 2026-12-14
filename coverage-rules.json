@@ -17,6 +17,7 @@
     { "file": "src/review-queue.ts", "area": "Frequência, Rota e Revisão" },
 
     { "file": "src/visit-domain.ts", "area": "Visita e validadores" },
+    { "file": "src/route-stop-status.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-domain.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-storage.ts", "area": "Visita e validadores" },
     { "file": "src/form-fields-domain.ts", "area": "Visita e validadores" },
