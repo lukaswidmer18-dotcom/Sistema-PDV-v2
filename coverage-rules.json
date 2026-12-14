@@ -47,6 +47,7 @@
     { "file": "src/lunch.ts", "area": "Almoço opcional" },
     { "file": "src/lunch-routes.ts", "area": "Almoço opcional" },
     { "file": "src/lunch-panel.ts", "area": "Almoço opcional" },
+    { "file": "src/master-lunch-copy.ts", "area": "Almoço opcional" },
 
     { "file": "src/second-factor.ts", "area": "Verificação em duas etapas" },
     { "file": "src/user-second-factor.ts", "area": "Verificação em duas etapas" },
