@@ -1,7 +1,10 @@
 import { type User } from "./app-types";
 import { type FormEvent, useEffect, useState } from "react";
 import { requestJson } from "./app-helpers";
+import { isApiError, isNetworkFailure } from "./api-client";
 import { getInstallId } from "./device-id";
+import { NEEDS_NETWORK_MESSAGE, releaseWaitFrom, WAITING_RELEASE_TEXT } from "./first-access-flow";
+import { WaitingReleaseScreen } from "./entry-screens";
 import { browserStorage } from "./promoter-drafts";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { LogIn, ShieldCheck, UserRound } from "lucide-react";
@@ -22,6 +25,10 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
   const [showRecovery, setShowRecovery] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Aparelho não liberado: a tela "aguardando liberação" guarda a senha só na memória para "Tentar de novo" não pedi-la outra vez. */
+  const [waiting, setWaiting] = useState<{ deviceCode: string | null; username: string; password: string } | null>(null);
+  const [waitNotice, setWaitNotice] = useState("");
+  const [waitError, setWaitError] = useState("");
   const challenge = useLoginChallenge("login");
   useEffect(() => {
     requestJson<{ initialized: boolean }>("/api/setup-status")
@@ -49,26 +56,76 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
         setSetupMode(false);
         setInitialized(true);
       } else {
-        const payload = await requestJson<LoginPayload>("/api/login", {
-          method: "POST",
-          headers: challenge.headers(),
-          body: JSON.stringify({ username, password, deviceId: getInstallId(browserStorage()) ?? undefined }),
-        });
-        const step = loginStep(payload);
-        if (step.kind === "challenge") {
-          setPassword("");
-          setChallengeToken(step.token);
-        } else if (step.kind === "user") onAuthenticated(step.user);
-        else setError("Resposta inesperada do servidor. Tente entrar de novo.");
+        await signIn(username, password, false);
       }
     } catch (requestError) {
-      challenge.refused(requestError);
       setError(requestError instanceof Error ? requestError.message : "Erro ao entrar");
     } finally {
       setBusy(false);
     }
   }
+  /** Entra com usuário e senha. `retry`: nova tentativa vinda da tela "aguardando liberação", que continua na tela enquanto o Admin não liberar. */
+  async function signIn(name: string, secret: string, retry: boolean) {
+    try {
+      const payload = await requestJson<LoginPayload>("/api/login", {
+        method: "POST",
+        headers: challenge.headers(),
+        body: JSON.stringify({ username: name, password: secret, deviceId: getInstallId(browserStorage()) ?? undefined }),
+      });
+      const step = loginStep(payload);
+      if (step.kind === "challenge") {
+        setPassword("");
+        setChallengeToken(step.token);
+      } else if (step.kind === "user") {
+        setWaiting(null);
+        onAuthenticated(step.user);
+      } else setError("Resposta inesperada do servidor. Tente entrar de novo.");
+    } catch (requestError) {
+      const wait = releaseWaitFrom(isApiError(requestError) ? requestError : null);
+      if (wait) {
+        setError("");
+        setWaitError("");
+        setWaitNotice(retry ? WAITING_RELEASE_TEXT.stillWaiting : "");
+        setWaiting((current) => ({ deviceCode: wait.deviceCode ?? current?.deviceCode ?? null, username: name, password: secret }));
+        return;
+      }
+      challenge.refused(requestError);
+      const message = isNetworkFailure(requestError) ? NEEDS_NETWORK_MESSAGE : requestError instanceof Error ? requestError.message : "Erro ao entrar";
+      if (retry && isNetworkFailure(requestError)) {
+        setWaitNotice("");
+        setWaitError(message);
+        return;
+      }
+      setWaiting(null);
+      setError(message);
+    }
+  }
+  async function retryWaiting() {
+    if (!waiting) return;
+    setBusy(true);
+    try {
+      await signIn(waiting.username, waiting.password, true);
+    } finally {
+      setBusy(false);
+    }
+  }
   if (challengeToken) return <SecondFactorStep challengeToken={challengeToken} onAuthenticated={onAuthenticated} onBack={() => setChallengeToken(null)} />;
+  if (waiting)
+    return (
+      <WaitingReleaseScreen
+        deviceCode={waiting.deviceCode}
+        retrying={busy}
+        notice={waitNotice}
+        error={waitError}
+        onRetry={() => void retryWaiting()}
+        onBack={() => {
+          setWaiting(null);
+          setPassword("");
+          setWaitNotice("");
+          setWaitError("");
+        }}
+      />
+    );
   return (
     <main className="auth-shell">
       <section className="auth-card" aria-labelledby="login-title">
@@ -202,7 +259,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
   );
 }
 
-export function ChangePasswordScreen({ user, onChanged }: { user: User; onChanged: (user: User) => void }) {
+export function ChangePasswordScreen({ user, onChanged, place }: { user: User; onChanged: (user: User) => void; /** Posição na sequência de primeiro acesso do app ("Passo n de N"); fora dela, a tela é a de sempre. */ place?: { position: number; total: number } }) {
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState("");
@@ -224,13 +281,23 @@ export function ChangePasswordScreen({ user, onChanged }: { user: User; onChange
     }
   }
   return (
-    <main className="auth-shell">
+    <main className={place ? "auth-shell first-access" : "auth-shell"}>
       <section className="auth-card">
         <div className="auth-decor" />
         <div className="auth-mark">
           <img className="brand-mark" src={brandMark} alt="" />
           <span>Primor</span>
         </div>
+        {place ? (
+          <>
+            <p className="step-label">Passo {place.position} de {place.total}</p>
+            <ol className="step-bar" aria-hidden="true">
+              {Array.from({ length: place.total }, (_, index) => (
+                <li key={index} className={index < place.position ? "done" : undefined} />
+              ))}
+            </ol>
+          </>
+        ) : null}
         <p className="eyebrow">Primeiro acesso</p>
         <h1>Crie sua senha</h1>
         <p className="auth-copy">A senha provisória funcionou. Crie uma senha pessoal para continuar.</p>

@@ -10,6 +10,9 @@ import { LoadingScreen, ScreenSkeleton } from "./app-shared";
 import { ChangePasswordScreen, LoginScreen } from "./auth-screens";
 import { MfaSetupScreen } from "./mfa-setup-screen";
 import { recoveryRemainingNotice, statusForUser } from "./second-factor-flow";
+import { decideEntry, loadProgress, roleHasFirstAccess, saveProgress, startProgress, stepPosition } from "./first-access-flow";
+import { FirstAccessFlow } from "./first-access-screens";
+import { SyncOnlyScreen } from "./entry-screens";
 import { MasterChangePasswordScreen, MasterLoginScreen, type MasterUser } from "./master-auth-screens";
 import { PromoterApp } from "./promoter-app";
 import { AdminApp } from "./admin-app";
@@ -26,12 +29,31 @@ function masterStatus(user: Pick<MasterUser, "mustChangePassword" | "mfaSetupReq
   return user.mfaSetupRequired ? ("master-mfa-setup" as const) : ("master" as const);
 }
 
+type EntryStatus = "password" | "mfa-setup" | "app" | "first-access" | "sync-only";
+
+/**
+ * Que tela abre para o usuário que acabou de entrar (ou de reabrir o app): Aparelho que só envia, senha provisória, o resto
+ * do primeiro acesso em etapas, ou o app de sempre. Quando a tela "Criar senha" abre, o primeiro acesso começa a ser guardado
+ * no aparelho; é isso que permite retomar no passo em que parou.
+ */
+function resolveEntry(user: User): EntryStatus {
+  const storage = browserStorage();
+  const progress = roleHasFirstAccess(user.role) ? loadProgress(storage, user.id) : null;
+  const entry = decideEntry({ user, consent: null, progress });
+  if (entry.screen === "sync_only") return "sync-only";
+  if (entry.screen === "first_access" && entry.step === "password") {
+    saveProgress(storage, user.id, startProgress(progress, user));
+    return "password";
+  }
+  return entry.screen === "app" ? statusForUser(user) : "first-access";
+}
+
 const MASTER_MFA_ENDPOINTS = { setup: "/api/master/mfa/setup", confirm: "/api/master/mfa/confirm" } as const;
 const MASTER_MFA_INTRO = "O acesso Master abre a Central de todos os Clientes. Além da senha, ele pede um código de 6 dígitos de um aplicativo autenticador (Google Authenticator, Microsoft Authenticator, 1Password ou parecido) a cada entrada.";
 
 function App() {
   const [auth, setAuth] = useState<{
-    status: "loading" | "login" | "password" | "mfa-setup" | "app" | "master-password" | "master-mfa-setup" | "master";
+    status: "loading" | "login" | "password" | "mfa-setup" | "app" | "first-access" | "sync-only" | "master-password" | "master-mfa-setup" | "master";
     user?: User;
     master?: MasterUser;
     offlineStart?: boolean;
@@ -43,13 +65,13 @@ function App() {
     if (roleIsPromoter(user.role)) rememberPromoter(browserStorage(), user);
     setSessionNotice("");
     setRecoveryNotice(recoveryRemainingNotice(info?.recoveryCodesRemaining));
-    setAuth({ status: statusForUser(user), user });
+    setAuth({ status: resolveEntry(user), user });
   };
   useEffect(() => {
     requestJson<{ user: User }>("/api/me")
       .then(({ user }) => {
         if (roleIsPromoter(user.role)) rememberPromoter(browserStorage(), user);
-        setAuth({ status: statusForUser(user), user });
+        setAuth({ status: resolveEntry(user), user });
       })
       .catch(async (cause) => {
         if (isNetworkFailure(cause)) {
@@ -73,7 +95,7 @@ function App() {
   }, []);
   // Sessão vencida no meio do uso: volta ao login. O que o Promotor digitou continua guardado no aparelho.
   useEffect(() => {
-    if (auth.status !== "app" && auth.status !== "password" && auth.status !== "mfa-setup") return;
+    if (auth.status !== "app" && auth.status !== "password" && auth.status !== "mfa-setup" && auth.status !== "first-access" && auth.status !== "sync-only") return;
     const promoter = auth.user ? roleIsPromoter(auth.user.role) : false;
     return onSessionExpired(() => {
       setSessionNotice(promoter ? SESSION_EXPIRED_MESSAGE : "Sua sessão expirou. Entre de novo para continuar.");
@@ -158,7 +180,31 @@ function App() {
         </Suspense>
       </>
     );
-  if (auth.status === "password") return <ChangePasswordScreen user={auth.user!} onChanged={enterApp} />;
+  if (auth.status === "password") {
+    const user = auth.user!;
+    const place = roleHasFirstAccess(user.role) ? stepPosition(user.role, loadProgress(browserStorage(), user.id), "password") : undefined;
+    return <ChangePasswordScreen user={user} place={place} onChanged={enterApp} />;
+  }
+  if (auth.status === "sync-only")
+    return (
+      <SyncOnlyScreen
+        user={auth.user!}
+        until={auth.user!.syncOnlyUntil ?? ""}
+        onLogout={() => {
+          void logout();
+        }}
+      />
+    );
+  if (auth.status === "first-access")
+    return (
+      <FirstAccessFlow
+        user={auth.user!}
+        onFinished={() => setAuth((current) => (current.status === "first-access" ? { ...current, status: "app" } : current))}
+        onLogout={() => {
+          void logout();
+        }}
+      />
+    );
   if (auth.status === "mfa-setup")
     return (
       <MfaSetupScreen

@@ -1,5 +1,7 @@
 import { type FieldPackage } from "./field-package";
 
+export type DeviceState = "not_applicable" | "bound" | "pending_bind" | "sync_only";
+
 export type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 
 export type User = {
@@ -13,6 +15,10 @@ export type User = {
   /** Admin e Diretoria entram com a senha mas ainda não configuraram o autenticador: só a tela de configuração abre. */
   mfaSetupRequired?: boolean;
   support?: boolean;
+  /** Estado do Aparelho da sessão (login e `/me`); só o Promotor é vinculado. */
+  deviceState?: DeviceState;
+  /** Fim do prazo em que este Aparelho, já substituído, ainda envia pendências. */
+  syncOnlyUntil?: string;
 };
 
 export type Summary = { visitsToday: number; inProgress: number; activePromoters: number; coverage: number };
