@@ -23,8 +23,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run domain tests
-        run: npm test
+      - name: Check the business-rule module list
+        run: npm run coverage:lista
+
+      - name: Run domain tests with coverage (80% on business rules)
+        run: npm run test:coverage
 
       - name: Run contract suite
         run: npm run test:contracts

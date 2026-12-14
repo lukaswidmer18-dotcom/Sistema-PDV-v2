@@ -1,0 +1,110 @@
+{
+  "_comentario": "Lista dos módulos de regra de negócio medidos pela cobertura (ticket 12 da infra-e-entrega). Todo arquivo .ts de src/ precisa estar em `modules` (tem regra, entra na conta) ou em `excluded` (não tem regra, com motivo). Arquivo novo sem entrada derruba `npm run coverage:lista`. Como manter: docs/runbooks/qualidade-e-cobertura.md.",
+  "threshold": 80,
+  "modules": [
+    { "file": "src/execution-score.ts", "area": "Nota de Execução Perfeita" },
+    { "file": "src/execution-score-storage.ts", "area": "Nota de Execução Perfeita" },
+    { "file": "src/execution-score-queries.ts", "area": "Nota de Execução Perfeita" },
+    { "file": "src/score-routes.ts", "area": "Nota de Execução Perfeita" },
+
+    { "file": "src/ranking.ts", "area": "Ranking e Mês do Promotor" },
+    { "file": "src/promoter-month.ts", "area": "Ranking e Mês do Promotor" },
+    { "file": "src/month-routes.ts", "area": "Ranking e Mês do Promotor" },
+
+    { "file": "src/visit-frequency.ts", "area": "Frequência, Rota e Revisão" },
+    { "file": "src/frequency-service.ts", "area": "Frequência, Rota e Revisão" },
+    { "file": "src/frequency-routes.ts", "area": "Frequência, Rota e Revisão" },
+    { "file": "src/review-queue.ts", "area": "Frequência, Rota e Revisão" },
+
+    { "file": "src/visit-domain.ts", "area": "Visita e validadores" },
+    { "file": "src/checklist-domain.ts", "area": "Visita e validadores" },
+    { "file": "src/checklist-storage.ts", "area": "Visita e validadores" },
+    { "file": "src/form-fields-domain.ts", "area": "Visita e validadores" },
+    { "file": "src/form-record-storage.ts", "area": "Visita e validadores" },
+    { "file": "src/visit-photos-model.ts", "area": "Visita e validadores" },
+
+    { "file": "src/photo-domain.ts", "area": "Fotos da Visita" },
+    { "file": "src/photo-upload.ts", "area": "Fotos da Visita" },
+    { "file": "src/photo-storage.ts", "area": "Fotos da Visita" },
+    { "file": "src/photo-r2-storage.ts", "area": "Fotos da Visita" },
+    { "file": "src/photo-routes.ts", "area": "Fotos da Visita" },
+    { "file": "src/photo-migration.ts", "area": "Fotos da Visita" },
+
+    { "file": "src/password-policy.ts", "area": "Sessão, senha e acesso" },
+    { "file": "src/access-policy.ts", "area": "Sessão, senha e acesso" },
+    { "file": "src/offline-session.ts", "area": "Sessão, senha e acesso" },
+    { "file": "src/json-body.ts", "area": "Sessão, senha e acesso" },
+    { "file": "src/turnstile.ts", "area": "Sessão, senha e acesso" },
+    { "file": "src/index.ts", "area": "Rotas de sessão, cadastros e Master" },
+
+    { "file": "src/device-binding.ts", "area": "Liberação do Aparelho" },
+    { "file": "src/device-service.ts", "area": "Liberação do Aparelho" },
+    { "file": "src/device-storage.ts", "area": "Liberação do Aparelho" },
+    { "file": "src/device-routes.ts", "area": "Liberação do Aparelho" },
+
+    { "file": "src/import-domain.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-csv.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-file.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-xlsx.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-zip.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-service.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-routes.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-templates.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-plan.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-plan-catalog.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-plan-links.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-plan-pdvs.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-plan-promoters.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-plan-routes.ts", "area": "Importação de planilhas" },
+    { "file": "src/pdv-coordinates.ts", "area": "Importação de planilhas" },
+
+    { "file": "src/scheduled-jobs.ts", "area": "Rotinas agendadas e retenção" },
+    { "file": "src/scheduled-time.ts", "area": "Rotinas agendadas e retenção" },
+    { "file": "src/scheduled-handler.ts", "area": "Rotinas agendadas e retenção" },
+    { "file": "src/scheduled-routes.ts", "area": "Rotinas agendadas e retenção" },
+
+    { "file": "src/degustation-domain.ts", "area": "Degustação" },
+    { "file": "src/degustation-storage.ts", "area": "Degustação" },
+
+    { "file": "src/performance-domain.ts", "area": "Desempenho" },
+    { "file": "src/performance-queries.ts", "area": "Desempenho" },
+    { "file": "src/performance-service.ts", "area": "Desempenho" },
+
+    { "file": "src/gps-points.ts", "area": "GPS e acesso à localização" },
+    { "file": "src/gps-access.ts", "area": "GPS e acesso à localização" },
+    { "file": "src/gps-filters.ts", "area": "GPS e acesso à localização" },
+    { "file": "src/gps-storage.ts", "area": "GPS e acesso à localização" },
+    { "file": "src/geo-position.ts", "area": "GPS e acesso à localização" },
+
+    { "file": "src/promoter-logic.ts", "area": "Rascunho e sincronização do Promotor" },
+    { "file": "src/promoter-drafts.ts", "area": "Rascunho e sincronização do Promotor" },
+    { "file": "src/pending-sync.ts", "area": "Rascunho e sincronização do Promotor" },
+    { "file": "src/api-client.ts", "area": "Rascunho e sincronização do Promotor" },
+
+    { "file": "src/operational-schema.ts", "area": "Provisionamento do banco da Empresa" }
+  ],
+  "excluded": [
+    { "pattern": "src/use-*.ts", "reason": "Hooks de tela do React: o fluxo crítico (login, Jornada, Visita, sincronizar) é de responsabilidade do E2E do ticket 10, sem meta de porcentagem." },
+
+    { "pattern": "src/app-types.ts", "reason": "Só tipos e rótulos compartilhados da interface." },
+    { "pattern": "src/promoter-types.ts", "reason": "Só tipos do app do Promotor." },
+    { "pattern": "src/field-package.ts", "reason": "Só tipos do pacote de campo." },
+    { "pattern": "src/admin-nav.ts", "reason": "Lista de itens do menu do painel." },
+    { "pattern": "src/form-fields-model.ts", "reason": "Tipos e rótulos dos campos de formulário da tela." },
+
+    { "pattern": "src/app-helpers.ts", "reason": "Formatação de datas e valores para a tela." },
+    { "pattern": "src/back-stack.ts", "reason": "Camadas do botão Voltar: comportamento de tela (tem teste próprio, mas é interface)." },
+    { "pattern": "src/checklist-editor-model.ts", "reason": "Modelo da tela de edição do Checklist." },
+    { "pattern": "src/gps-screen-model.ts", "reason": "Modelo da tela de GPS." },
+    { "pattern": "src/gps-map-config.ts", "reason": "Configuração do mapa na tela." },
+    { "pattern": "src/gps-visible-ticker.ts", "reason": "Relógio de atualização da tela de GPS." },
+    { "pattern": "src/gps-use-data.ts", "reason": "Carregamento de dados da tela de GPS." },
+
+    { "pattern": "src/device-id.ts", "reason": "Identificador do aparelho no navegador (localStorage)." },
+    { "pattern": "src/import-client.ts", "reason": "Envio de arquivo do navegador para a API." },
+    { "pattern": "src/photo-capture.ts", "reason": "Câmera do navegador; depende de aparelho real (E2E do ticket 10)." },
+    { "pattern": "src/photo-outbox.ts", "reason": "Fila de fotos no navegador; depende de IndexedDB real (E2E do ticket 10)." },
+    { "pattern": "src/offline-shell.ts", "reason": "Registro do service worker; só roda no navegador (E2E do ticket 10)." }
+  ],
+  "exceptions": []
+}
