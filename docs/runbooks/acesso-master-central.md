@@ -34,7 +34,7 @@ Ao adicionar Empresas, repita o provisionamento e a validação por Empresa. Nã
 
 - A cobrança é manual: plano, estado, observações e data prevista. Não há gateway de pagamento nem livro razão de faturas e pagamentos.
 - A configuração de produção atende a Empresa de demonstração atual. Novos Clientes/Empresas ainda precisam de provisionamento D1 e binding no deploy.
-- O login Master atual nao exige MFA. A recuperacao de senha e manual, feita por outro Master; envio de codigo por e-mail ainda nao esta configurado.
+- O login Master exige a senha e o codigo do autenticador (ou um codigo de recuperacao); sem autenticador a sessao fica restrita a configuracao dele. Detalhes e o que fazer se o Master perder o celular: `docs/runbooks/registro-de-seguranca.md`. A recuperacao de senha e manual, feita por outro Master; envio de codigo por e-mail ainda nao esta configurado.
 
 
 A migracao `0014_master_temporary_password.sql` adiciona o estado de troca obrigatoria e a validade dos codigos temporarios de contas Master. A `0015_require_bootstrap_master_password_change.sql` marca a conta Master inicial para troca e revoga as sessoes anteriores. Ambas devem estar aplicadas no D1 de controle e nos D1 operacionais.
