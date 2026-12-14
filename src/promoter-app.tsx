@@ -1,0 +1,155 @@
+import brandMark from "../design/marca/primor-tecla.svg";
+import { CalendarDays, FileText, LogOut, Route, Users } from "lucide-react";
+import { StatusStrip } from "./promoter-status";
+import { ErrorNotice } from "./app-shared";
+import { IncompleteDialog, JustificationDialog, PendingSheet } from "./promoter-dialogs";
+import { browserStorage, readFinishDraft, saveFinishDraft } from "./promoter-drafts";
+import { usePromoterApp } from "./use-promoter-app";
+import type { User } from "./app-types";
+import { RouteTab } from "./promoter-route-tab";
+import { JourneyTab } from "./promoter-journey-tab";
+import { HistoryTab } from "./promoter-history-tab";
+import { ProfileTab } from "./promoter-profile-tab";
+
+export function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onLogout: () => void; offlineStart?: boolean }) {
+  const view = usePromoterApp(user, onLogout, offlineStart);
+  const {
+    setTab,
+    online,
+    requestLogout,
+    gps,
+    outbox,
+    setPendingNotice,
+    setShowPending,
+    tab,
+    sessionVerified,
+    topError,
+    notice,
+    cacheNotice,
+    pendingPdv,
+    setPendingPdv,
+    start,
+    showIncomplete,
+    active,
+    setShowIncomplete,
+    submitIncomplete,
+    showPending,
+    pendingNotice,
+    resendPending,
+    discardPending,
+    dialog,
+  } = view;
+
+  return (
+    <div className="promoter-shell">
+      <header className="promoter-header">
+        <a
+          className="brand"
+          href="#rota"
+          onClick={(event) => {
+            event.preventDefault();
+            setTab("Rota");
+          }}
+        >
+          <img className="brand-mark" src={brandMark} alt="" />
+          <span>Primor</span>
+        </a>
+        <div className="user-menu">
+          <span className={`status-dot ${online ? "online" : "offline"}`} />
+          {online ? "Online" : "Offline"}
+          <button className="logout-button" type="button" onClick={() => void requestLogout()}>
+            <LogOut size={16} /> Sair
+          </button>
+        </div>
+      </header>
+      <StatusStrip
+        gps={gps}
+        pendingCount={outbox.count}
+        onOpenPending={() => {
+          setPendingNotice("");
+          setShowPending(true);
+        }}
+      />
+      <main className="promoter-main">
+        <p className="eyebrow">{user.companyName}</p>
+        <h1>{tab === "Rota" ? `Olá, ${user.username}.` : tab}</h1>
+        <p className="lede">
+          {tab === "Rota"
+            ? "Veja seus PDVs e inicie a próxima Visita."
+            : tab === "Jornada"
+              ? "Registre o começo e o fim da sua atividade de campo."
+              : tab === "Histórico"
+                ? "Suas Visitas dos últimos 7 dias aparecem nesta lista."
+                : "Seu acesso e estado da conexão."}
+        </p>
+        {!sessionVerified ? (
+          <p className="form-note offline-banner" role="status">
+            Modo sem conexão: sua sessão ainda não foi conferida. Quando a conexão voltar, o app confere o acesso e atualiza a Rota.
+          </p>
+        ) : null}
+        <ErrorNotice error={topError} />
+        {notice ? (
+          <p className="form-note" role="status">
+            {notice}
+          </p>
+        ) : null}
+        {cacheNotice ? (
+          <p className="form-note" role="status">
+            {cacheNotice}
+          </p>
+        ) : null}
+        {tab === "Rota" ? <RouteTab view={view} /> : null}
+        {tab === "Jornada" ? <JourneyTab view={view} /> : null}
+        {tab === "Histórico" ? <HistoryTab view={view} /> : null}
+        {tab === "Perfil" ? <ProfileTab view={view} /> : null}
+      </main>
+      <nav className="bottom-nav" aria-label="Área do Promotor">
+        {(["Rota", "Jornada", "Histórico", "Perfil"] as const).map((item) => (
+          <button
+            className={tab === item ? "active" : ""}
+            key={item}
+            type="button"
+            aria-current={tab === item ? "page" : undefined}
+            onClick={() => setTab(item)}
+          >
+            {item === "Rota" ? (
+              <Route size={18} />
+            ) : item === "Jornada" ? (
+              <CalendarDays size={18} />
+            ) : item === "Histórico" ? (
+              <FileText size={18} />
+            ) : (
+              <Users size={18} />
+            )}
+            {item}
+          </button>
+        ))}
+      </nav>
+      {pendingPdv ? (
+        <JustificationDialog online={online} onClose={() => setPendingPdv(null)} onSubmit={(reason) => start(pendingPdv, reason)} />
+      ) : null}
+      {showIncomplete && active ? (
+        <IncompleteDialog
+          initialReason={readFinishDraft(browserStorage(), user.id, active.id)?.incompleteReason ?? ""}
+          onDraft={(reason) => {
+            saveFinishDraft(browserStorage(), user.id, active.id, { incompleteReason: reason });
+          }}
+          onClose={() => setShowIncomplete(false)}
+          onSubmit={submitIncomplete}
+        />
+      ) : null}
+      {showPending ? (
+        <PendingSheet
+          items={outbox.items}
+          resending={outbox.resending}
+          online={online}
+          notice={pendingNotice}
+          onResend={() => void resendPending()}
+          onDiscard={(item) => void discardPending(item)}
+          onClose={() => setShowPending(false)}
+        />
+      ) : null}
+      {dialog}
+    </div>
+  );
+}

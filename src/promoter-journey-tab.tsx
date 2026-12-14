@@ -1,0 +1,244 @@
+import { ErrorNotice, PanelHeading } from "./app-shared";
+import { formatDate } from "./app-helpers";
+import { CalendarDays, CheckCircle2, MapPin } from "lucide-react";
+import { lazy, Suspense } from "react";
+import { browserStorage, saveFinishDraft } from "./promoter-drafts";
+import type { PromoterView } from "./use-promoter-app";
+
+const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
+
+const VisitChecklist = lazy(() => import("./visit-checklist").then((module) => ({ default: module.VisitChecklist })));
+
+export function JourneyTab({ view }: { view: PromoterView }) {
+  const {
+    active,
+    journey,
+    gpsDetail,
+    activeProducts,
+    user,
+    outbox,
+    formFields,
+    formRecords,
+    online,
+    setNoProducts,
+    load,
+    setPhotoGate,
+    closingPending,
+    setPendingNotice,
+    setShowPending,
+    finish,
+    boxes,
+    setBoxes,
+    noProducts,
+    setAllAvailable,
+    allAvailableOn,
+    hasStockout,
+    visitError,
+    visitPhase,
+    photoGate,
+    finishLabel,
+    setShowIncomplete,
+    journeyWarning,
+    finishJourney,
+    journeyPhase,
+    gpsConsent,
+    setGpsConsent,
+    startJourney,
+  } = view;
+  return (
+    <section className="panel visit-panel">
+      {active ? (
+        <>
+          <PanelHeading eyebrow="Visita em andamento" title={active.pdv_name} />
+          <p>Início: {formatDate(active.started_at)}</p>
+          {journey ? (
+            <p className="form-note" role="status">
+              <MapPin size={16} /> GPS: {gpsDetail}
+            </p>
+          ) : null}
+          <section className="expected-products" aria-label="Produtos do PDV">
+            <p className="eyebrow">Produtos vinculados</p>
+            {activeProducts.length ? (
+              <ul>
+                {activeProducts.map((product) => (
+                  <li key={product.id}>
+                    <strong>{product.name}</strong>
+                    {product.brand ? <span>{product.brand}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="form-note">Nenhum Produto vinculado a este PDV.</p>
+            )}
+          </section>
+          <Suspense
+            fallback={
+              <div className="screen-skeleton" aria-label="Carregando formulários">
+                <span className="skeleton-block large" />
+              </div>
+            }
+          >
+            <VisitForms
+              key={active.id}
+              visitId={active.id}
+              userId={user.id}
+              outbox={outbox}
+              products={activeProducts}
+              fields={formFields}
+              records={formRecords}
+              online={online}
+              onSaved={async () => {
+                setNoProducts(false);
+                await load({ allowCache: false });
+              }}
+              onRefresh={() => load({ allowCache: false })}
+            />
+          </Suspense>
+          <Suspense
+            fallback={
+              <div className="screen-skeleton" aria-label="Carregando etapas">
+                <span className="skeleton-block large" />
+              </div>
+            }
+          >
+            <VisitChecklist key={active.id} visitId={active.id} online={online} onReadinessChange={setPhotoGate} />
+          </Suspense>
+          {closingPending ? (
+            <div className="closing-pending" role="status">
+              <p>
+                <strong>Encerramento guardado neste aparelho.</strong>{" "}
+                {closingPending.rejected ? closingPending.error : "Ele será enviado quando houver conexão e sessão."}
+              </p>
+              <button
+                className="ghost-button"
+                type="button"
+                onClick={() => {
+                  setPendingNotice("");
+                  setShowPending(true);
+                }}
+              >
+                Ver envios
+              </button>
+            </div>
+          ) : null}
+          <form className="record-form" onSubmit={finish}>
+            <label>
+              Caixas abertas
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputMode="numeric"
+                value={boxes}
+                onChange={(event) => {
+                  setBoxes(event.target.value);
+                  saveFinishDraft(browserStorage(), user.id, active.id, { boxes: event.target.value });
+                }}
+                required
+              />
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={noProducts}
+                disabled={formRecords.length > 0}
+                onChange={(event) => {
+                  setNoProducts(event.target.checked);
+                  if (event.target.checked) setAllAvailable(false);
+                  saveFinishDraft(
+                    browserStorage(),
+                    user.id,
+                    active.id,
+                    event.target.checked ? { noProducts: true, allAvailable: false } : { noProducts: false },
+                  );
+                }}
+              />{" "}
+              Não encontrei produtos
+            </label>
+            {formRecords.length > 0 ? (
+              <p className="form-note">Já há Produtos registrados nesta Visita; mantenha essa opção desmarcada.</p>
+            ) : null}
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={allAvailableOn}
+                disabled={noProducts || hasStockout}
+                onChange={(event) => {
+                  setAllAvailable(event.target.checked);
+                  saveFinishDraft(browserStorage(), user.id, active.id, { allAvailable: event.target.checked });
+                }}
+              />{" "}
+              Todos disponíveis (nenhum Produto em ruptura)
+            </label>
+            {hasStockout ? (
+              <p className="form-note">Há Ruptura registrada nesta Visita; "Todos disponíveis" fica desligado.</p>
+            ) : !allAvailableOn && !noProducts ? (
+              <p className="form-note">Sem Ruptura listada nem "Todos disponíveis", a Disponibilidade da nota fica 0.</p>
+            ) : null}
+            <ErrorNotice error={visitError} />
+            <button className="primary-button" type="submit" disabled={visitPhase !== null || Boolean(closingPending) || !photoGate.ready}>
+              <CheckCircle2 size={17} />
+              {finishLabel}
+            </button>
+            {!photoGate.ready ? <p className="form-note">Complete as fotos e etapas acima para finalizar a Visita.</p> : null}
+          </form>
+          <button
+            className="ghost-button"
+            type="button"
+            disabled={visitPhase !== null || Boolean(closingPending)}
+            onClick={() => setShowIncomplete(true)}
+          >
+            Não consegui concluir
+          </button>
+        </>
+      ) : journey ? (
+        <>
+          <PanelHeading eyebrow="Jornada ativa" title="Você está em campo" icon={CalendarDays} />
+          <div className="institutional-content">
+            <span>Início: {formatDate(journey.started_at)}</span>
+            <span>Data local: {journey.local_date}</span>
+            <span>Fuso: {journey.time_zone}</span>
+          </div>
+          <p className="form-note" role="status">
+            <MapPin size={16} /> GPS: {gpsDetail}
+          </p>
+          {journeyWarning ? (
+            <p className="form-note" role="status">
+              {journeyWarning}
+            </p>
+          ) : null}
+          <button className="primary-button" type="button" onClick={() => void finishJourney()} disabled={!online || journeyPhase !== null}>
+            <CheckCircle2 size={17} />
+            {journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Encerrando..." : "Encerrar Jornada"}
+          </button>
+        </>
+      ) : (
+        <>
+          <PanelHeading eyebrow="Jornada" title="Ainda não iniciada" icon={CalendarDays} />
+          {journeyWarning ? (
+            <p className="form-note" role="status">
+              {journeyWarning}
+            </p>
+          ) : null}
+          <p>
+            Durante a Jornada, o app tenta enviar sua última posição enquanto está aberto. O navegador pode limitar esse envio quando o app
+            fica em segundo plano; sem permissão de GPS, a Jornada continua sem posição.
+          </p>
+          <label className="check-row">
+            <input type="checkbox" checked={gpsConsent} onChange={(event) => setGpsConsent(event.target.checked)} /> Li e entendi que o app
+            tenta enviar minha última posição enquanto a Jornada estiver aberta.
+          </label>
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => void startJourney()}
+            disabled={!online || journeyPhase !== null || !gpsConsent}
+          >
+            <CalendarDays size={17} />
+            {journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Iniciando..." : "Iniciar Jornada"}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}

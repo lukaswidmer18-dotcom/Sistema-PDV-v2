@@ -6,12 +6,31 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** ready-for-agent (código pronto em 13/12/2026; falta abrir o app no navegador local e o aceite do dono do produto)
 
-- [ ] Cada tela do painel e cada área do app do Promotor mora em seu próprio módulo, e o arquivo de entrada só monta a aplicação, escolhe o aplicativo pelo perfil e cuida de autenticação
-- [ ] Nenhum módulo novo passa de cerca de 400 linhas, e nenhuma linha única carrega uma tela inteira; a função do painel do Admin deixa de ser uma linha só
-- [ ] `npm test`, `npm run typecheck` e `npm run build` passam sem alterar nenhum arquivo de teste existente
-- [ ] O bundle final não cresce além de uma margem pequena (anotar o tamanho antes e depois no PR), e o carregamento sob demanda das telas que já o usavam continua
-- [ ] Os testes de lógica do app do Promotor (rascunhos, fila de envio, sessão offline, camadas do botão Voltar) passam como estão
+- [x] Cada tela do painel e cada área do app do Promotor mora em seu próprio módulo, e o arquivo de entrada só monta a aplicação, escolhe o aplicativo pelo perfil e cuida de autenticação
+- [x] Nenhum módulo novo passa de cerca de 400 linhas, e nenhuma linha única carrega uma tela inteira; a função do painel do Admin deixa de ser uma linha só
+- [x] `npm test`, `npm run typecheck` e `npm run build` passam sem alterar nenhum arquivo de teste existente
+- [x] O bundle final não cresce além de uma margem pequena (anotar o tamanho antes e depois no PR), e o carregamento sob demanda das telas que já o usavam continua
+- [x] Os testes de lógica do app do Promotor (rascunhos, fila de envio, sessão offline, camadas do botão Voltar) passam como estão
 - [ ] Abrir o painel e o app no navegador local mostra as mesmas telas e a mesma navegação por perfil (Admin, Supervisor, Diretoria, Promotor, Master) de antes
-- [ ] O PR não mistura nenhuma mudança de comportamento, correção de texto ou ajuste de estilo com a quebra
+- [x] O PR não mistura nenhuma mudança de comportamento, correção de texto ou ajuste de estilo com a quebra
+
+## Andamento
+
+Em 13/12/2026, no branch `refactor/main-tsx-por-tela`. `src/main.tsx` caiu de 912 linhas (100 KB) para 162 e só monta a aplicação, escolhe o aplicativo pelo perfil e cuida da autenticação.
+
+Módulos novos (todos abaixo de 400 linhas, maior linha com 237 caracteres):
+- Compartilhados: `app-types.ts`, `app-helpers.ts`, `app-shared.tsx`, `admin-nav.ts`.
+- Autenticação: `auth-screens.tsx` (login, primeiro acesso) e `master-auth-screens.tsx` (login e troca de senha do Master).
+- Painel: `admin-app.tsx` e uma tela por arquivo (`admin-summary-screen`, `admin-regions-screen`, `admin-users-screen`, `admin-pdvs-screen`, `admin-products-screen`, `admin-visits-screen`).
+- App do Promotor: `promoter-app.tsx` (casca), uma aba por arquivo (`promoter-route-tab`, `promoter-journey-tab`, `promoter-history-tab`, `promoter-profile-tab`) e a lógica em três hooks (`use-promoter-data`, `use-promoter-flow`, `use-promoter-app`).
+
+Como foi conferido:
+- 145 das 147 declarações do arquivo original aparecem literalmente nos módulos novos (comparação sem espaços, depois de formatar o original com o mesmo Prettier). As duas exceções são a casca do `PromoterApp`, que foi conferida por partes (fora das abas idêntica, as quatro abas presentes), e a tela `RoutesScreen`.
+- `RoutesScreen` era código morto: não era usada em lugar nenhum (o painel usa `RoutesScreenDetailed`, de `routes-screen.tsx`) e foi removida. Não muda nada que o usuário vê.
+- `tsc --noEmit` e `--noUnusedLocals` limpos nos arquivos novos; `npm run build` ok; 1009 testes passam sem alterar nenhum arquivo de teste; nenhum ciclo de importação estático a partir de `main.tsx`.
+- Bundle principal: 343,01 kB (gzip 103,67 kB) antes, 345,94 kB (gzip 105,72 kB) depois, +0,85%. Os 27 arquivos de JS carregados sob demanda continuam os mesmos e o CSS final tem o mesmo hash (`index-vjWOPebS.css`).
+- Única mudança que toca a ordem de execução: o efeito que lê o rascunho de encerramento passou para o hook `use-promoter-flow`, então roda depois do efeito de carga em vez de antes. Os dois não dependem um do outro na montagem.
+
+Aberto: o critério de abrir o painel e o app no navegador local e conferir telas e navegação por perfil (Admin, Supervisor, Diretoria, Promotor, Master). Ninguém abriu o app no navegador nesta etapa.

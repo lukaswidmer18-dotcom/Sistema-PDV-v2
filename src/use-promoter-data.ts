@@ -1,0 +1,296 @@
+import { useEffect, useRef, useState } from "react";
+import { type PromoterTab } from "./promoter-types";
+import { warmPromoterChunks } from "./offline-shell";
+import { type Journey, type RouteRow, type Visit } from "./app-types";
+import { type FieldPackage, readFieldPackage, saveFieldPackage } from "./field-package";
+import { coreFields } from "./form-fields-model";
+import { useOutbox } from "./use-outbox";
+import { useJourneyGps } from "./use-journey-gps";
+import { useSystemConfirm } from "./system-dialog";
+import { useBackLayer, useBeforeUnloadGuard, useRootBackGuard } from "./use-back-layer";
+import { browserStorage, type PendingItem, pruneDrafts } from "./promoter-drafts";
+import { requestJson } from "./app-helpers";
+import { errorMessage, isAuthError, isNetworkFailure } from "./api-client";
+import { describeResend } from "./pending-sync";
+import type { User } from "./app-types";
+
+export function usePromoterData(user: User, onLogout: () => void, offlineStart: boolean) {
+  const [tab, setTab] = useState<PromoterTab>("Rota");
+
+  const [scoreVisitId, setScoreVisitId] = useState<string | null>(null);
+
+  useEffect(() => {
+    warmPromoterChunks([() => import("./visit-forms")]);
+  }, []);
+
+  const [routes, setRoutes] = useState<RouteRow[]>([]);
+
+  const [visits, setVisits] = useState<Visit[]>([]);
+
+  const [pdvs, setPdvs] = useState<FieldPackage["pdvs"]>([]);
+
+  const [packageInfo, setPackageInfo] = useState<{ localDate: string; timeZone: string } | null>(null);
+
+  const [fieldProducts, setFieldProducts] = useState<FieldPackage["products"]>([]);
+
+  const [formFields, setFormFields] = useState<FieldPackage["formFields"]>(coreFields);
+
+  const [formRecords, setFormRecords] = useState<FieldPackage["formRecords"]>([]);
+
+  const [journey, setJourney] = useState<Journey | null>(null);
+
+  const [journeyKnown, setJourneyKnown] = useState(false);
+
+  const [journeyWarning, setJourneyWarning] = useState("");
+
+  const [loading, setLoading] = useState(true);
+
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [loadError, setLoadError] = useState("");
+
+  const [sessionVerified, setSessionVerified] = useState(!offlineStart);
+
+  const [error, setError] = useState("");
+
+  const [notice, setNotice] = useState("");
+
+  const [active, setActive] = useState<Visit | null>(null);
+
+  const [showPending, setShowPending] = useState(false);
+
+  const [pendingNotice, setPendingNotice] = useState("");
+
+  const [online, setOnline] = useState(navigator.onLine);
+
+  const [cacheNotice, setCacheNotice] = useState("");
+
+  const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null);
+
+  const outbox = useOutbox(user.id);
+
+  const gps = useJourneyGps(journey, online);
+
+  const { confirm, dialog } = useSystemConfirm();
+
+  const actions = useRef({ resendPending: async () => {} });
+
+  // Voltar (Android) fecha a aba aberta e volta à central (Rota); com Visita em andamento nunca sai do app.
+  useBackLayer(tab !== "Rota", () => {
+    setTab("Rota");
+  });
+
+  useRootBackGuard(Boolean(active), () =>
+    setNotice("Há uma Visita em andamento. Use Continuar ou encerre a Visita; o botão Voltar não sai do app."),
+  );
+
+  useBeforeUnloadGuard(outbox.count > 0);
+
+  function applyPackage(data: FieldPackage, fromNetwork = false) {
+    setRoutes(data.routes);
+    setVisits(data.visits);
+    setPdvs(data.pdvs ?? []);
+    setPackageInfo({ localDate: data.promoter.localDate, timeZone: data.promoter.timeZone });
+    setFieldProducts(data.products);
+    setFormFields(data.formFields ?? coreFields);
+    setFormRecords(data.formRecords ?? []);
+    const inProgress = data.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null;
+    setActive(inProgress);
+    if (fromNetwork) pruneDrafts(browserStorage(), user.id, inProgress ? [inProgress.id] : []);
+  }
+
+  /** Consulta a Jornada aberta. Se falhar, mantém o último estado conhecido em vez de apagá-lo. */
+  async function refreshJourney() {
+    try {
+      const current = await requestJson<{ journey: Journey | null }>("/api/journeys/current");
+      setJourney(current.journey);
+      setJourneyKnown(true);
+      setJourneyWarning("");
+    } catch (cause) {
+      if (!isAuthError(cause)) setJourneyWarning("Não foi possível confirmar sua Jornada agora; mostrando o último estado conhecido.");
+    }
+  }
+
+  async function load(options: { allowCache?: boolean } = {}) {
+    setError("");
+    try {
+      const data = await requestJson<FieldPackage>("/api/field/package");
+      applyPackage(data, true);
+      setLoadError("");
+      setSessionVerified(true);
+      try {
+        await saveFieldPackage(data);
+        setCacheNotice("");
+      } catch {
+        setCacheNotice("Rota carregada, mas não foi possível salvá-la neste aparelho.");
+      }
+      await refreshJourney();
+    } catch (cause) {
+      if (options.allowCache === false || (navigator.onLine && !isNetworkFailure(cause))) throw cause;
+      const cached = await readFieldPackage(user.id);
+      if (!cached) throw new Error("Sem conexão e sem uma Rota salva válida para este usuário.");
+      applyPackage(cached);
+      setLoadError("");
+      const savedAt = new Date(cached.generatedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+      setCacheNotice(
+        `Sem resposta do servidor. Você está vendo a Rota salva em ${savedAt}. Iniciar Visitas exige conexão; registros e encerramentos ficam guardados e são enviados depois.`,
+      );
+    }
+  }
+
+  /** Atualiza depois de uma gravação bem-sucedida: uma falha aqui não pode parecer falha da gravação. */
+  async function refreshQuietly() {
+    try {
+      await load({ allowCache: false });
+    } catch {
+      setNotice("Salvo no servidor, mas a tela não atualizou agora. Toque em Atualizar na Rota para conferir.");
+    }
+  }
+
+  async function refreshNow() {
+    setRefreshing(true);
+    setNotice("");
+    try {
+      await load();
+    } catch (cause) {
+      setLoadError(errorMessage(cause, "Erro ao atualizar sua Rota"));
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function resendPending() {
+    const summary = await outbox.resend();
+    if (!summary) return;
+    const message = describeResend(summary);
+    setPendingNotice(message);
+    if (summary.sent > 0 || summary.already > 0) {
+      setNotice(message);
+      await refreshQuietly();
+    }
+  }
+
+  useEffect(() => {
+    actions.current = { resendPending };
+  });
+
+  useEffect(() => {
+    void checkPersistentStorage();
+    setLoading(true);
+    load()
+      .then(() => actions.current.resendPending())
+      .catch((cause) => setLoadError(errorMessage(cause, "Erro ao carregar sua Rota")))
+      .finally(() => setLoading(false));
+    const onlineHandler = () => {
+      setOnline(true);
+      load()
+        .then(() => actions.current.resendPending())
+        .catch((cause) => setLoadError(errorMessage(cause, "Erro ao atualizar sua Rota")));
+    };
+    const offlineHandler = () => setOnline(false);
+    window.addEventListener("online", onlineHandler);
+    window.addEventListener("offline", offlineHandler);
+    return () => {
+      window.removeEventListener("online", onlineHandler);
+      window.removeEventListener("offline", offlineHandler);
+    };
+  }, [user.id]);
+
+  async function checkPersistentStorage() {
+    try {
+      setPersistentStorage(navigator.storage?.persisted ? await navigator.storage.persisted() : false);
+    } catch {
+      setPersistentStorage(false);
+    }
+  }
+
+  async function requestPersistentStorage() {
+    try {
+      if (!navigator.storage?.persist) {
+        setPersistentStorage(false);
+        setCacheNotice("Este navegador não oferece armazenamento persistente.");
+        return;
+      }
+      const granted = await navigator.storage.persist();
+      setPersistentStorage(granted);
+      setCacheNotice(
+        granted ? "O navegador marcou os dados do Primor como persistentes." : "O navegador não garantiu a permanência dos dados locais.",
+      );
+    } catch {
+      setPersistentStorage(false);
+      setCacheNotice("Não foi possível pedir armazenamento persistente neste navegador.");
+    }
+  }
+
+  async function discardPending(item: PendingItem) {
+    const accepted = await confirm({
+      title: "Descartar este envio?",
+      description: `${item.label}: o servidor não o aceitou e ele não será enviado. Confira a Visita e refaça o registro se precisar.`,
+      confirmLabel: "Descartar",
+      destructive: true,
+    });
+    if (accepted) outbox.discard(item.id);
+  }
+
+  async function requestLogout() {
+    if (outbox.count > 0) {
+      const accepted = await confirm({
+        title: "Sair com envios pendentes?",
+        description: `${outbox.count === 1 ? "1 envio ainda não chegou" : `${outbox.count} envios ainda não chegaram`} ao servidor. Eles ficam guardados neste aparelho e voltam a aparecer quando você entrar de novo; nada é apagado.`,
+        confirmLabel: "Sair mesmo assim",
+      });
+      if (!accepted) return;
+    }
+    onLogout();
+  }
+
+  return {
+    tab,
+    setTab,
+    scoreVisitId,
+    setScoreVisitId,
+    routes,
+    visits,
+    setVisits,
+    pdvs,
+    packageInfo,
+    fieldProducts,
+    formFields,
+    formRecords,
+    journey,
+    setJourney,
+    journeyKnown,
+    setJourneyKnown,
+    journeyWarning,
+    loading,
+    refreshing,
+    loadError,
+    sessionVerified,
+    error,
+    setError,
+    notice,
+    setNotice,
+    active,
+    setActive,
+    showPending,
+    setShowPending,
+    pendingNotice,
+    setPendingNotice,
+    online,
+    cacheNotice,
+    persistentStorage,
+    outbox,
+    gps,
+    dialog,
+    refreshJourney,
+    load,
+    refreshQuietly,
+    refreshNow,
+    resendPending,
+    requestPersistentStorage,
+    discardPending,
+    requestLogout,
+  };
+}
+
+export type PromoterData = ReturnType<typeof usePromoterData>;

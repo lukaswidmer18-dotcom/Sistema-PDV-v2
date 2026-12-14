@@ -1,0 +1,234 @@
+import { type User } from "./app-types";
+import { type FormEvent, useEffect, useState } from "react";
+import { requestJson } from "./app-helpers";
+import { getInstallId } from "./device-id";
+import { browserStorage } from "./promoter-drafts";
+import brandMark from "../design/marca/primor-tecla.svg";
+import { LogIn, ShieldCheck, UserRound } from "lucide-react";
+import { PasswordField } from "./app-shared";
+
+export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User) => void; onMaster: () => void }) {
+  const [setupMode, setSetupMode] = useState(false);
+  const [initialized, setInitialized] = useState<boolean | null>(null);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [email, setEmail] = useState("");
+  const [createdCredentials, setCreatedCredentials] = useState<{ username: string; password: string; expiresInDays: number } | null>(null);
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    requestJson<{ initialized: boolean }>("/api/setup-status")
+      .then(({ initialized: value }) => {
+        setInitialized(value);
+        setSetupMode(!value);
+      })
+      .catch(() => setError("Não foi possível conectar ao servidor."));
+  }, []);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      if (setupMode) {
+        const payload = await requestJson<{ user: User; temporaryPassword: string; expiresInDays: number }>("/api/setup", {
+          method: "POST",
+          body: JSON.stringify({ username, email, companyName }),
+        });
+        setCreatedCredentials({
+          username: payload.user.username,
+          password: payload.temporaryPassword,
+          expiresInDays: payload.expiresInDays,
+        });
+        setSetupMode(false);
+        setInitialized(true);
+      } else {
+        const payload = await requestJson<{ user: User }>("/api/login", {
+          method: "POST",
+          body: JSON.stringify({ username, password, deviceId: getInstallId(browserStorage()) ?? undefined }),
+        });
+        onAuthenticated(payload.user);
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Erro ao entrar");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="auth-shell">
+      <section className="auth-card" aria-labelledby="login-title">
+        <div className="auth-decor" />
+        <div className="auth-mark">
+          <img className="brand-mark" src={brandMark} alt="" />
+          <span>Primor</span>
+        </div>
+        <p className="eyebrow">Sistema de execução no PDV</p>
+        <h1 id="login-title">{setupMode ? "Crie o primeiro acesso" : "Entre no Primor"}</h1>
+        <p className="auth-copy">
+          {setupMode ? "O sistema vai gerar uma senha provisória para o Admin." : "Use o nome da pessoa e a senha para acessar."}
+        </p>
+        {initialized === false ? (
+          <div className="auth-tabs" role="tablist" aria-label="Acesso">
+            <button
+              className={!setupMode ? "auth-tab active" : "auth-tab"}
+              type="button"
+              onClick={() => {
+                setSetupMode(false);
+                setError("");
+              }}
+            >
+              Entrar
+            </button>
+            <button
+              className={setupMode ? "auth-tab active" : "auth-tab"}
+              type="button"
+              onClick={() => {
+                setSetupMode(true);
+                setError("");
+              }}
+            >
+              Criar empresa
+            </button>
+          </div>
+        ) : null}
+        {createdCredentials ? (
+          <div className="credential-box">
+            <strong>Acesso criado uma única vez</strong>
+            <span>
+              Usuário: <b>{createdCredentials.username}</b>
+            </span>
+            <code>{createdCredentials.password}</code>
+            <button className="ghost-button" type="button" onClick={() => navigator.clipboard?.writeText(createdCredentials.password)}>
+              Copiar senha
+            </button>
+            <small>Válida por {createdCredentials.expiresInDays} dias. Entregue ao usuário e não armazene em tela.</small>
+          </div>
+        ) : null}
+        <form onSubmit={submit}>
+          {setupMode ? (
+            <>
+              <label>
+                Empresa
+                <input
+                  value={companyName}
+                  onChange={(event) => setCompanyName(event.target.value)}
+                  placeholder="Nome da empresa"
+                  required
+                />
+              </label>
+              <label>
+                E-mail do Admin
+                <input
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  type="email"
+                  autoComplete="email"
+                  placeholder="admin@empresa.com"
+                />
+              </label>
+            </>
+          ) : null}
+          <label>
+            Nome da pessoa
+            <span className="auth-input-wrap">
+              <UserRound size={18} aria-hidden="true" />
+              <input
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder="Ex.: Nome completo"
+                autoComplete="username"
+                required
+              />
+            </span>
+          </label>
+          {!setupMode ? <PasswordField label="Senha" value={password} onChange={setPassword} autoComplete="current-password" /> : null}
+          {error ? (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <button className="primary-button full-width auth-submit" type="submit" disabled={busy || initialized === null}>
+            {busy ? (
+              "Aguarde..."
+            ) : (
+              <>
+                <LogIn size={20} aria-hidden="true" />
+                {setupMode ? "Gerar acesso" : "Entrar"}
+              </>
+            )}
+          </button>
+        </form>
+        {!setupMode && initialized ? (
+          <>
+            <button className="link-button master-login-link" type="button" onClick={() => setShowRecovery(!showRecovery)}>
+              Esqueci a senha
+            </button>
+            {showRecovery ? (
+              <p className="lede compact">
+                Pe&#231;a a outro Administrador da sua Empresa para redefinir sua senha. Ele entregar&#225; um c&#243;digo tempor&#225;rio;
+                entre com seu nome e esse c&#243;digo no campo de senha para criar uma nova senha.
+                <br />
+                Mantenha pelo menos dois Administradores ativos na Empresa para evitar ficar sem acesso.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        <p className="security-note">
+          <ShieldCheck size={20} aria-hidden="true" />
+          <span>Sessão protegida por cookie seguro. Nunca compartilhe sua senha.</span>
+        </p>
+        <button className="link-button master-login-link" type="button" onClick={onMaster}>
+          Acesso interno · equipe Primor
+        </button>
+        <footer className="auth-footer">© Primor · Sistema de execução no PDV</footer>
+      </section>
+    </main>
+  );
+}
+
+export function ChangePasswordScreen({ user, onChanged }: { user: User; onChanged: (user: User) => void }) {
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const payload = await requestJson<{ user: User }>("/api/change-password", {
+        method: "POST",
+        body: JSON.stringify({ password, confirmation }),
+      });
+      onChanged(payload.user);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erro ao trocar a senha");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="auth-shell">
+      <section className="auth-card">
+        <div className="auth-decor" />
+        <div className="auth-mark">
+          <img className="brand-mark" src={brandMark} alt="" />
+          <span>Primor</span>
+        </div>
+        <p className="eyebrow">Primeiro acesso</p>
+        <h1>Crie sua senha</h1>
+        <p className="auth-copy">A senha provisória funcionou. Crie uma senha pessoal para continuar.</p>
+        <form onSubmit={submit}>
+          <PasswordField label="Nova senha" value={password} onChange={setPassword} autoComplete="new-password" />
+          <PasswordField label="Repita a nova senha" value={confirmation} onChange={setConfirmation} autoComplete="new-password" />
+          {error ? <p className="form-error">{error}</p> : null}
+          <button className="primary-button full-width" disabled={busy}>
+            {busy ? "Aguarde..." : "Salvar senha"}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}

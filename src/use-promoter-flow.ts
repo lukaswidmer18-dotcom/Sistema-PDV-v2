@@ -1,0 +1,324 @@
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type ActionPhase, NO_POSITION_PREFIX } from "./promoter-types";
+import { type PhotoGate } from "./visit-checklist";
+import { browserStorage, clearFinishDraft, closingPendingId, readFinishDraft } from "./promoter-drafts";
+import { geoFailureMessage, type GeoResult, positionFields, readPositionResult } from "./geo-position";
+import { requestJson } from "./app-helpers";
+import { type Journey } from "./app-types";
+import { ApiError, errorMessage, isNetworkFailure, isRetryableLater } from "./api-client";
+import type { User } from "./app-types";
+import type { PromoterData } from "./use-promoter-data";
+
+export function usePromoterFlow(user: User, data: PromoterData) {
+  const {
+    active,
+    setNotice,
+    setError,
+    setJourney,
+    setJourneyKnown,
+    setTab,
+    refreshJourney,
+    journey,
+    refreshQuietly,
+    online,
+    journeyKnown,
+    setVisits,
+    setActive,
+    outbox,
+    formRecords,
+  } = data;
+  const [journeyPhase, setJourneyPhase] = useState<ActionPhase>(null);
+
+  const [gpsConsent, setGpsConsent] = useState(false);
+
+  const [visitError, setVisitError] = useState("");
+
+  const [startingPdv, setStartingPdv] = useState<string | null>(null);
+
+  const [visitPhase, setVisitPhase] = useState<ActionPhase>(null);
+
+  const [pendingPdv, setPendingPdv] = useState<string | null>(null);
+
+  const [showIncomplete, setShowIncomplete] = useState(false);
+
+  const [boxes, setBoxes] = useState("0");
+
+  const [noProducts, setNoProducts] = useState(false);
+
+  const [allAvailable, setAllAvailable] = useState(false);
+
+  const busyRef = useRef(false);
+
+  const [photoGate, setPhotoGate] = useState<PhotoGate>({ ready: false, missing: [] });
+
+  useEffect(() => {
+    const draft = active ? readFinishDraft(browserStorage(), user.id, active.id) : null;
+    setBoxes(draft?.boxes || "0");
+    setNoProducts(draft?.noProducts ?? false);
+    setAllAvailable(draft?.allAvailable ?? false);
+    setVisitError("");
+  }, [active?.id]);
+
+  /** Nova Visita, Jornada e encerramentos usam o mesmo cadeado: um toque duplo nunca vira duas gravações. */
+  async function withLock(action: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      await action();
+    } finally {
+      busyRef.current = false;
+    }
+  }
+
+  function noPositionNotice(result: GeoResult, doneText: string) {
+    setNotice(result.ok ? "" : `${doneText} ${NO_POSITION_PREFIX} ${geoFailureMessage(result.reason)}`);
+  }
+
+  async function startJourney() {
+    await withLock(async () => {
+      setError("");
+      setNotice("");
+      setJourneyPhase("reading");
+      try {
+        const position = await readPositionResult();
+        setJourneyPhase("sending");
+        const data = await requestJson<{ journey: Journey }>("/api/journeys", {
+          method: "POST",
+          body: JSON.stringify({ locationNoticeAccepted: true, ...positionFields(position) }),
+        });
+        setJourney(data.journey);
+        setJourneyKnown(true);
+        setTab("Jornada");
+        noPositionNotice(position, "Jornada iniciada.");
+      } catch (cause) {
+        setError(errorMessage(cause, "Não foi possível iniciar a Jornada"));
+        if (isNetworkFailure(cause)) void refreshJourney();
+      } finally {
+        setJourneyPhase(null);
+      }
+    });
+  }
+
+  async function finishJourney() {
+    if (!journey) return;
+    await withLock(async () => {
+      setError("");
+      setNotice("");
+      setJourneyPhase("reading");
+      try {
+        const position = await readPositionResult();
+        setJourneyPhase("sending");
+        try {
+          await requestJson(`/api/journeys/${journey.id}/finish`, { method: "PATCH", body: JSON.stringify(positionFields(position)) });
+        } catch (cause) {
+          setError(errorMessage(cause, "Não foi possível encerrar a Jornada"));
+          if (isNetworkFailure(cause) || (cause instanceof ApiError && cause.status === 404)) void refreshJourney();
+          return;
+        }
+        setJourney(null);
+        setGpsConsent(false);
+        noPositionNotice(position, "Jornada encerrada.");
+        await refreshQuietly();
+      } finally {
+        setJourneyPhase(null);
+      }
+    });
+  }
+
+  /** Devolve a mensagem de erro (para a janela de justificativa) ou null quando a Visita começou ou foi aberta a janela. */
+  async function start(pdvId: string, reason = ""): Promise<string | null> {
+    setError("");
+    setNotice("");
+    if (!online) {
+      const message = "Sem conexão: iniciar uma Visita exige internet.";
+      setError(message);
+      return message;
+    }
+    if (journeyKnown && !journey) {
+      setTab("Jornada");
+      const message = "Inicie a Jornada antes da Visita.";
+      setError(message);
+      return message;
+    }
+    let outcome: string | null = null;
+    await withLock(async () => {
+      setStartingPdv(pdvId);
+      try {
+        await requestJson("/api/visits", { method: "POST", body: JSON.stringify({ pdvId, justification: reason }) });
+      } catch (cause) {
+        const message = errorMessage(cause, "Não foi possível iniciar a Visita");
+        if (cause instanceof ApiError && cause.status === 422 && message.toLocaleLowerCase("pt-BR").includes("justificativa")) {
+          if (reason) outcome = message;
+          else setPendingPdv(pdvId);
+        } else {
+          outcome = message;
+          setError(message);
+          // Rede lenta ou 409: a Visita pode ter começado no servidor mesmo assim.
+          if (isNetworkFailure(cause) || (cause instanceof ApiError && cause.status === 409)) void refreshQuietly();
+        }
+        return;
+      } finally {
+        setStartingPdv(null);
+      }
+      setPendingPdv(null);
+      await refreshQuietly();
+      setTab("Jornada");
+    });
+    return outcome;
+  }
+
+  function closeVisitLocally(visitId: string, status: "COMPLETED" | "INCOMPLETE", boxesGenerated: number | null) {
+    const closedAt = new Date().toISOString();
+    setVisits((current) =>
+      current.map((visit) =>
+        visit.id === visitId ? { ...visit, status, completed_at: closedAt, boxes_generated: boxesGenerated } : visit,
+      ),
+    );
+    setActive(null);
+    clearFinishDraft(browserStorage(), user.id, visitId);
+  }
+
+  /** Guarda o encerramento neste aparelho quando a rede caiu ou a sessão venceu; a Visita segue aberta até o servidor confirmar. */
+  function queueClosing(kind: "finish" | "incomplete", payload: Record<string, unknown>, cause: unknown): boolean {
+    if (!active) return false;
+    const kept = outbox.enqueue({
+      id: closingPendingId(kind, active.id),
+      kind,
+      visitId: active.id,
+      createdAt: new Date().toISOString(),
+      attempts: 0,
+      payload,
+      label: `${kind === "finish" ? "Encerramento" : "Não consegui concluir"} · ${active.pdv_name}`,
+      error: cause ? errorMessage(cause, "") : "Sem conexão",
+    });
+    if (!kept) {
+      setVisitError("Não foi possível guardar o encerramento neste aparelho. Mantenha esta tela aberta e tente de novo.");
+      return false;
+    }
+    setNotice("Encerramento guardado neste aparelho. Ele será enviado quando houver conexão e sessão.");
+    return true;
+  }
+
+  // "Todos disponíveis" só vale sem Ruptura listada e sem "Não encontrei produtos" (ticket 12, item 4; ticket 09).
+  const hasStockout = formRecords.some((record) => record.kind === "stockout");
+
+  const allAvailableOn = allAvailable && !hasStockout && !noProducts;
+
+  async function finish(event: FormEvent) {
+    event.preventDefault();
+    if (!active) return;
+    if (!photoGate.ready) {
+      setVisitError(`Complete as fotos e etapas da Visita antes de finalizar: ${photoGate.missing.join("; ") || "etapas pendentes"}.`);
+      return;
+    }
+    const visit = active;
+    await withLock(async () => {
+      setVisitError("");
+      setNotice("");
+      setVisitPhase("reading");
+      try {
+        const position = await readPositionResult();
+        const payload = {
+          boxesGenerated: Number(boxes),
+          noProductsFound: noProducts,
+          allAvailable: allAvailableOn,
+          ...positionFields(position),
+        };
+        if (!online) {
+          queueClosing("finish", payload, null);
+          return;
+        }
+        setVisitPhase("sending");
+        try {
+          await requestJson(`/api/visits/${visit.id}/finish`, { method: "PATCH", body: JSON.stringify(payload) });
+        } catch (cause) {
+          if (isRetryableLater(cause)) {
+            queueClosing("finish", payload, cause);
+            return;
+          }
+          setVisitError(errorMessage(cause, "Não foi possível finalizar a Visita"));
+          if (cause instanceof ApiError && cause.status === 404) void refreshQuietly();
+          return;
+        }
+        closeVisitLocally(visit.id, "COMPLETED", Number(boxes));
+        noPositionNotice(position, "Visita finalizada.");
+        await refreshQuietly();
+        setTab("Rota");
+      } finally {
+        setVisitPhase(null);
+      }
+    });
+  }
+
+  /** Devolve a mensagem de erro para a janela "Não consegui concluir" ou null quando deu certo. */
+  async function submitIncomplete(reason: string): Promise<string | null> {
+    if (!active) return null;
+    const visit = active;
+    let outcome: string | null = null;
+    await withLock(async () => {
+      setVisitError("");
+      setNotice("");
+      setVisitPhase("reading");
+      try {
+        const position = await readPositionResult();
+        const payload = {
+          reason,
+          ...(position.ok ? { latitude: position.position.latitude, longitude: position.position.longitude } : {}),
+        };
+        if (!online) {
+          if (queueClosing("incomplete", payload, null)) setShowIncomplete(false);
+          return;
+        }
+        setVisitPhase("sending");
+        try {
+          await requestJson(`/api/visits/${visit.id}/incomplete`, { method: "PATCH", body: JSON.stringify(payload) });
+        } catch (cause) {
+          if (isRetryableLater(cause)) {
+            if (queueClosing("incomplete", payload, cause)) setShowIncomplete(false);
+            return;
+          }
+          outcome = errorMessage(cause, "Não foi possível encerrar a Visita");
+          if (cause instanceof ApiError && cause.status === 404) void refreshQuietly();
+          return;
+        }
+        closeVisitLocally(visit.id, "INCOMPLETE", null);
+        setShowIncomplete(false);
+        noPositionNotice(position, "Visita encerrada como incompleta.");
+        await refreshQuietly();
+        setTab("Rota");
+      } finally {
+        setVisitPhase(null);
+      }
+    });
+    return outcome;
+  }
+
+  return {
+    journeyPhase,
+    gpsConsent,
+    setGpsConsent,
+    visitError,
+    startingPdv,
+    visitPhase,
+    pendingPdv,
+    setPendingPdv,
+    showIncomplete,
+    setShowIncomplete,
+    boxes,
+    setBoxes,
+    noProducts,
+    setNoProducts,
+    setAllAvailable,
+    photoGate,
+    setPhotoGate,
+    startJourney,
+    finishJourney,
+    start,
+    hasStockout,
+    allAvailableOn,
+    finish,
+    submitIncomplete,
+  };
+}
+
+export type PromoterFlow = ReturnType<typeof usePromoterFlow>;
