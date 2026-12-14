@@ -114,7 +114,7 @@ describe("salvar rascunho", () => {
       INSERT INTO checklist_items(id,company_id,checklist_version_id,position,label,answer_type,required) VALUES ('i-text','c1','v-text',1,'Comentário','text',1);
       UPDATE checklist_versions SET state='PUBLISHED',published_at=datetime('now'),is_current=1 WHERE id='v-text'`);
     const config = await world.json<{ unsupportedItems: number; items: unknown[] }>(await world.request("a1", "GET", "/checklist/config"));
-    expect(config).toMatchObject({ unsupportedItems: 1, items: [] });
+    expect(config).toMatchObject({ unsupportedItems: 1, items: [{ answer_type: "text", label: "Comentário" }] });
     const response = await putDraft([item("A")]);
     expect(response.status).toBe(409);
     expect(versions()).toHaveLength(1);
@@ -140,7 +140,7 @@ describe("salvar rascunho", () => {
 
 describe("mínimo e máximo de fotos do item", () => {
   it("valida mínimo entre 0 e o máximo e exige 1 foto no item obrigatório", () => {
-    expect(parseDraftItems([{ label: "A", required: true, active: true, maxPhotos: 3 }])).toEqual({ items: [{ label: "A", required: true, active: true, minPhotos: 1, maxPhotos: 3 }] });
+    expect(parseDraftItems([{ label: "A", required: true, active: true, maxPhotos: 3 }])).toEqual({ items: [{ label: "A", required: true, active: true, answerType: "photo", minPhotos: 1, maxPhotos: 3, choices: null, photoRequired: false }] });
     expect(parseDraftItems([{ label: "A", required: false, active: true, maxPhotos: 3 }]).items?.[0].minPhotos).toBe(0);
     expect(parseDraftItems([{ label: "A", required: false, active: true, minPhotos: 2, maxPhotos: 3 }]).items?.[0].minPhotos).toBe(2);
     for (const bad of [

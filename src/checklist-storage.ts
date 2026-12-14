@@ -3,15 +3,20 @@
  * Versão publicada é imutável (triggers da migration 0007): desativar ou mudar um item exige uma versão nova.
  */
 import type { DraftItemInput } from "./checklist-domain";
+import { isReleasedType, typesForSql, type ChecklistItemType } from "./checklist-item-types";
 
 export type ChecklistVersionRef = { id: string; version_number: number; state: string; published_at?: string | null };
-export type ChecklistItemRow = { id: string; position: number; label: string; required: number; min_photos: number | null; max_photos: number | null; active: number };
+export type ChecklistItemRow = {
+  id: string; position: number; label: string; answer_type: ChecklistItemType; required: number;
+  min_photos: number | null; max_photos: number | null; choices: string[] | null; photo_required: number; active: number;
+};
+type StoredItemRow = Omit<ChecklistItemRow, "choices"> & { choices_json: string | null };
 
 export type ChecklistConfig = {
   draft: ChecklistVersionRef | null;
   current: ChecklistVersionRef | null;
   items: ChecklistItemRow[];
-  /** Itens de tipos que o editor ainda não suporta (texto, Sim/Não, escolha) na versão exibida. */
+  /** Itens da versão exibida cujo tipo ainda não está liberado (ver `checklist-item-types`). */
   unsupportedItems: number;
 };
 
@@ -29,15 +34,22 @@ export async function loadChecklistConfig(db: D1Database, companyId: string): Pr
   const current = versions.results.find((row) => row.state === "PUBLISHED") ?? null;
   const selected = draft ?? current;
   if (!selected) return { draft, current, items: [], unsupportedItems: 0 };
-  const [items, unsupported] = await Promise.all([
-    db.prepare("SELECT id,position,label,required,min_photos,max_photos,active FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type='photo' ORDER BY position")
-      .bind(companyId, selected.id).all<ChecklistItemRow>(),
-    db.prepare("SELECT COUNT(*) AS n FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type<>'photo'").bind(companyId, selected.id).first<{ n: number }>(),
-  ]);
-  return { draft, current, items: items.results, unsupportedItems: Number(unsupported?.n ?? 0) };
+  const stored = await db.prepare("SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required,active FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 ORDER BY position")
+    .bind(companyId, selected.id).all<StoredItemRow>();
+  const items = stored.results.map(({ choices_json, ...row }): ChecklistItemRow => ({ ...row, choices: parseChoices(choices_json) }));
+  return { draft, current, items, unsupportedItems: items.filter((item) => !isReleasedType(item.answer_type)).length };
+}
+
+function parseChoices(json: string | null): string[] | null {
+  if (!json) return null;
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) && value.every((choice) => typeof choice === "string") ? value : null;
+  } catch { return null; }
 }
 
 const UNSUPPORTED_DRAFT_MESSAGE = "Este checklist contém itens de outros tipos (texto, Sim/Não ou escolha) que o editor ainda não suporta. Eles seriam perdidos; a edição foi bloqueada.";
+const UNRELEASED_ITEMS_SQL = `SELECT COUNT(*) AS n FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type NOT IN (${typesForSql()})`;
 
 /** Salva a lista inteira como rascunho (cria o rascunho se não existir). */
 export async function saveChecklistDraft(db: D1Database, input: { companyId: string; actorId: string; items: DraftItemInput[] }): Promise<{ ok: true; draftId: string; created: boolean } | StorageFailure> {
@@ -46,7 +58,7 @@ export async function saveChecklistDraft(db: D1Database, input: { companyId: str
   const baseVersionId = existing?.id
     ?? (await db.prepare("SELECT id FROM checklist_versions WHERE company_id=?1 AND is_current=1 LIMIT 1").bind(companyId).first<{ id: string }>())?.id;
   if (baseVersionId) {
-    const others = await db.prepare("SELECT COUNT(*) AS n FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type<>'photo'").bind(companyId, baseVersionId).first<{ n: number }>();
+    const others = await db.prepare(UNRELEASED_ITEMS_SQL).bind(companyId, baseVersionId).first<{ n: number }>();
     if (Number(others?.n ?? 0) > 0) return { ok: false, status: 409, error: UNSUPPORTED_DRAFT_MESSAGE };
   }
   const draftId = existing?.id ?? crypto.randomUUID();
@@ -58,8 +70,9 @@ export async function saveChecklistDraft(db: D1Database, input: { companyId: str
     statements.push(db.prepare("INSERT INTO checklist_versions (id,company_id,version_number,state,created_by) VALUES (?1,?2,?3,'DRAFT',?4)").bind(draftId, companyId, Number(latest?.value ?? 0) + 1, actorId));
   }
   items.forEach((item, index) => statements.push(db.prepare(`INSERT INTO checklist_items
-    (id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos,photo_required,active) VALUES (?1,?2,?3,?4,?5,'photo',?6,?7,?8,0,?9)`)
-    .bind(crypto.randomUUID(), companyId, draftId, index + 1, item.label, item.required ? 1 : 0, item.minPhotos, item.maxPhotos, item.active ? 1 : 0)));
+    (id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required,active) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)`)
+    .bind(crypto.randomUUID(), companyId, draftId, index + 1, item.label, item.answerType, item.required ? 1 : 0, item.minPhotos, item.maxPhotos,
+      item.choices ? JSON.stringify(item.choices) : null, item.photoRequired ? 1 : 0, item.active ? 1 : 0)));
   try {
     await db.batch(statements);
   } catch (error) {
