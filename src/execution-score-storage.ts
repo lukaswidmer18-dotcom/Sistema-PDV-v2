@@ -94,15 +94,16 @@ async function currentLinkedProducts(db: D1Database, companyId: string, pdvId: s
  */
 async function loadScoringItems(db: D1Database, companyId: string, visit: VisitRow): Promise<ChecklistScoreItem[]> {
   if (!visit.checklist_version_id) return [];
-  const rows = await db.prepare(`SELECT i.answer_type,i.scoring_pillar_id,i.scoring_correct_json,a.answer_json,
+  const rows = await db.prepare(`SELECT i.label,i.answer_type,i.scoring_pillar_id,i.scoring_correct_json,a.answer_json,
       (SELECT COUNT(*) FROM visit_photos p WHERE p.company_id=i.company_id AND p.visit_id=?3 AND p.checklist_item_id=i.id AND p.upload_state IN ('WAITING','RECEIVED')) AS photo_count
     FROM checklist_items i
     LEFT JOIN visit_checklist_answers a ON a.company_id=i.company_id AND a.visit_id=?3 AND a.checklist_item_id=i.id
     WHERE i.company_id=?1 AND i.checklist_version_id=?2 AND i.active=1 AND i.scoring_pillar_id IS NOT NULL AND i.answer_type IN ('photo','yes_no','multiple_choice')
     ORDER BY i.position`).bind(companyId, visit.checklist_version_id, visit.id)
-    .all<{ answer_type: "photo" | "yes_no" | "multiple_choice"; scoring_pillar_id: string; scoring_correct_json: string | null; answer_json: string | null; photo_count: number }>();
+    .all<{ label: string; answer_type: "photo" | "yes_no" | "multiple_choice"; scoring_pillar_id: string; scoring_correct_json: string | null; answer_json: string | null; photo_count: number }>();
   return rows.results.map((row): ChecklistScoreItem => ({
     pillarId: row.scoring_pillar_id,
+    label: row.label,
     kind: row.answer_type,
     correct: parseStoredScoring(row.scoring_pillar_id, row.scoring_correct_json)?.correct ?? undefined,
     answer: parseStoredAnswer(row.answer_json),

@@ -202,7 +202,7 @@ describe("Nota com Pilares do Checklist (API)", () => {
     const score = await scoreOf(visit.id);
     expect(score).toMatchObject({ state: "scored", score: 70 });
     expect(score.pillars.filter((pillar) => pillar.applicable).map((pillar) => [pillar.label, pillar.weight, pillar.value])).toEqual([["Gôndola", 60, 50], ["Material de PDV", 40, 100]]);
-    expect(score.pillars.find((pillar) => pillar.label === "Gôndola")?.detail).toBe("1 item errado ou sem resposta de 2");
+    expect(score.pillars.find((pillar) => pillar.label === "Gôndola")?.detail).toBe('1 item errado ou sem resposta de 2: "Gôndola limpa?"');
   });
 
   it("item que pontua e não foi respondido vale 0, mesmo opcional, sem redistribuir o peso", async () => {
@@ -294,8 +294,9 @@ describe("Nota com Pilares do Checklist (API)", () => {
     const { visit, items } = await startedVisit();
     await answer(visit.id, items[0]!, false);
     await finish(visit.id);
-    const body = JSON.stringify(await scoreOf(visit.id));
-    expect(body).toContain("2 itens errados ou sem resposta de 2");
+    const score = await scoreOf(visit.id);
+    const body = JSON.stringify(score);
+    expect(score.pillars.find((pillar) => pillar.label === "Gôndola")?.detail).toBe('2 itens errados ou sem resposta de 2: "Gôndola cheia?", "Gôndola limpa?"');
     // "correctedAt" é a data da correção do Admin, não a resposta certa.
     expect(body).not.toMatch(/"correct"|resposta certa|vale ponto|scoring/i);
   });
