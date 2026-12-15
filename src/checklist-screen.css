@@ -204,3 +204,7 @@
 .photo-checklist-choices-footer small { color: var(--pdv-ink-soft); }
 .photo-checklist-choice-add { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--pdv-line); border-radius: 9px; background: var(--pdv-card); color: var(--pdv-ink); font: inherit; font-weight: 800; cursor: pointer; }
 .photo-checklist-choice-add:disabled { opacity: .4; cursor: default; }
+.photo-checklist-scoring{display:grid;gap:10px;min-width:0;margin:0;padding:12px 14px;border:1px dashed #b9c3da;border-radius:10px}
+.photo-checklist-correct{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.photo-checklist-correct > span{font-weight:800}
+.photo-checklist-correct label{display:inline-flex;align-items:center;gap:6px}

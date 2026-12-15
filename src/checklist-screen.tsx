@@ -5,8 +5,9 @@ import { PHOTO_COMPANY_CAP_BYTES, formatMegabytes, photoStorageLevel } from "./p
 import { useSystemConfirm } from "./system-dialog";
 import { isReleasedType, itemTypeHint } from "./checklist-item-types";
 import { ChoicesEditor } from "./checklist-choices-editor";
+import { ScoringFields, type PillarOption } from "./checklist-scoring-fields";
 import {
-  PHOTO_REQUIRED_HINT, checklistStatus, editorTypeOptions, finalizeItem, itemListSummary, itemsFromConfig, newEditorItem, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
+  PHOTO_REQUIRED_HINT, checklistStatus, editorTypeOptions, finalizeItem, itemScoringSummary, itemsFromConfig, newEditorItem, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
   type ChecklistConfigResponse, type EditorItem,
 } from "./checklist-editor-model";
 import "./checklist-screen.css";
@@ -29,6 +30,7 @@ export function ChecklistScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [pillars, setPillars] = useState<PillarOption[]>([]);
   const { confirm, dialog } = useSystemConfirm();
 
   async function load(resetItems: boolean) {
@@ -40,6 +42,10 @@ export function ChecklistScreen() {
   }
 
   useEffect(() => { load(true).catch((cause) => setError(describeApiError(cause, "Não foi possível carregar o checklist"))); }, []);
+  // Pilares do Checklist (Pesos da Nota): sem eles o editor só não oferece a marca "pontua"; o resto do checklist segue.
+  useEffect(() => {
+    requestJson<{ checklistPillars: PillarOption[] }>("/api/score/config").then((data) => setPillars(data.checklistPillars)).catch(() => setPillars([]));
+  }, []);
 
   function patchItem(localId: string, patch: Partial<EditorItem>) {
     setItems((current) => current.map((item) => item.localId === localId ? normalizeItem({ ...item, ...patch }) : item));
@@ -112,6 +118,7 @@ export function ChecklistScreen() {
     <label className="photo-checklist-check"><input type="checkbox" checked={editing.photoRequired} onChange={(event) => updateEditing({ photoRequired: event.target.checked })} /> A resposta exige foto</label>
     {editing.photoRequired ? <p className="photo-checklist-note">{PHOTO_REQUIRED_HINT}</p> : null}
     </> : null}
+    <ScoringFields item={editing} pillars={pillars} onChange={updateEditing} />
     <label className="photo-checklist-check"><input type="checkbox" checked={editing.required} onChange={(event) => updateEditing({ required: event.target.checked, minPhotos: event.target.checked ? Math.max(editing.minPhotos, 1) : 0 })} /> Obrigatório pra concluir a visita</label>
     <label className="photo-checklist-check"><input type="checkbox" checked={editing.active} onChange={(event) => updateEditing({ active: event.target.checked })} /> Item ativo</label>
     <div className="photo-checklist-editor-footer">{items.some((item) => item.localId === editing.localId) ? <button className="photo-checklist-remove" type="button" onClick={() => { setItems(items.filter((item) => item.localId !== editing.localId)); setEditing(null); setDirty(true); }}>Remover item</button> : null}<button className="photo-checklist-close" type="button" aria-label="Cancelar edição" onClick={() => setEditing(null)}><X size={19} /></button><button className="photo-checklist-done" type="button" onClick={finishEdit}><Check size={17} /> Concluído</button></div>
@@ -125,7 +132,7 @@ export function ChecklistScreen() {
     <div className="photo-checklist-list">{items.map((item, index) => <div className="photo-checklist-card" key={item.localId}><div className="photo-checklist-row">
       <div className="photo-checklist-arrows"><button type="button" aria-label={`Mover ${item.label} para cima`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={17} /></button><button type="button" aria-label={`Mover ${item.label} para baixo`} disabled={index === items.length - 1} onClick={() => move(index, 1)}><ArrowDown size={17} /></button></div>
       <button className="photo-checklist-label" type="button" disabled={!isReleasedType(item.answerType)} onClick={() => setEditing({ ...item })}>{item.label}<Pencil size={15} /></button>
-      <span className="photo-checklist-count">{itemListSummary(item)}</span>
+      <span className="photo-checklist-count">{itemScoringSummary(item, pillars)}</span>
       <button className={`photo-checklist-pill ${item.required ? "required" : "optional"}`} type="button" onClick={() => patchItem(item.localId, { required: !item.required })}>{item.required ? "Obrigatório" : "Opcional"}</button>
       <button className={`photo-checklist-pill ${item.active ? "active" : "inactive"}`} type="button" onClick={() => patchItem(item.localId, { active: !item.active })}>{item.active ? "Ativo" : "Inativo"}</button>
     </div>{editing?.localId === item.localId ? editor : null}</div>)}

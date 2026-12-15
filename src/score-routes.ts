@@ -13,7 +13,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { ChecklistPillarConfig, ScoreConfig } from "./execution-score";
 import { SCORE_RULES_VERSION, SYSTEM_PILLAR_LABELS } from "./execution-score";
-import { loadScoreConfig, loadVisitScore, recalculateVisitScore, saveScoreConfig } from "./execution-score-storage";
+import { loadScoreConfig, loadVisitScore, recalculateVisitScore, saveScoreConfig, scoringItemCounts } from "./execution-score-storage";
 import { readJsonObject } from "./json-body";
 import { isUuid } from "./photo-domain";
 
@@ -37,6 +37,21 @@ function parseWeights(raw: unknown): ScoreConfig["weights"] | null {
   const { availability, validity, price } = record;
   if (typeof availability !== "number" || typeof validity !== "number" || typeof price !== "number") return null;
   return { availability, validity, price };
+}
+
+/** Pilares do Checklist vindos do painel: `id` só existe para Pilar já criado (o servidor cria o id do novo). */
+function parsePillars(raw: unknown, known: readonly ChecklistPillarConfig[]): { pillars: ChecklistPillarConfig[] } | { error: string } {
+  if (!Array.isArray(raw)) return { error: "Informe os Pilares do Checklist em uma lista" };
+  const ids = new Set(known.map((pillar) => pillar.id));
+  const pillars: ChecklistPillarConfig[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return { error: "Pilar do Checklist inválido" };
+    const { id, name, weight } = entry as Record<string, unknown>;
+    if (typeof name !== "string" || typeof weight !== "number") return { error: "Cada Pilar do Checklist precisa de nome e peso" };
+    if (id !== undefined && (typeof id !== "string" || !ids.has(id))) return { error: "Pilar do Checklist desconhecido: recarregue a tela" };
+    pillars.push({ id: typeof id === "string" ? id : crypto.randomUUID(), name: name.trim(), weight });
+  }
+  return { pillars };
 }
 
 export function createScoreRoutes<E extends ScoreEnv>(deps: ScoreRouteDeps<E>): Hono<E> {
@@ -97,8 +112,15 @@ export function createScoreRoutes<E extends ScoreEnv>(deps: ScoreRouteDeps<E>): 
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
     if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
-    const stored = await loadScoreConfig(deps.operationDatabase(c), actor.company_id);
-    return c.json({ version: stored.version, isDefault: stored.id === null, rulesVersion: SCORE_RULES_VERSION, labels: SYSTEM_PILLAR_LABELS, ...stored.config }, 200, PRIVATE);
+    const db = deps.operationDatabase(c);
+    const stored = await loadScoreConfig(db, actor.company_id);
+    // Quantos itens ativos que pontuam cada Pilar tem na versão do Checklist em uso: só com ao menos um o Pilar pode ter peso.
+    const current = await db.prepare("SELECT id FROM checklist_versions WHERE company_id=?1 AND state='PUBLISHED' AND is_current=1 LIMIT 1").bind(actor.company_id).first<{ id: string }>();
+    const scoringItems = current ? await scoringItemCounts(db, actor.company_id, current.id) : {};
+    return c.json({
+      version: stored.version, isDefault: stored.id === null, rulesVersion: SCORE_RULES_VERSION, labels: SYSTEM_PILLAR_LABELS,
+      createdAt: stored.createdAt, scoringItems, ...stored.config,
+    }, 200, PRIVATE);
   });
 
   routes.put("/score/config", async (c) => {
@@ -109,11 +131,13 @@ export function createScoreRoutes<E extends ScoreEnv>(deps: ScoreRouteDeps<E>): 
     if (!body) return c.json({ error: "Corpo da requisição inválido" }, 400);
     const weights = parseWeights(body.weights);
     if (!weights) return c.json({ error: "Informe os pesos de Disponibilidade, Validade e Preço" }, 400);
-    const pillars = body.checklistPillars ?? [];
-    // Os itens do Checklist ainda não têm a marca "pontua" nem Pilar (o editor só cria itens de foto): Pilar do Checklist sem item não pode ter peso.
-    if (!Array.isArray(pillars) || pillars.length > 0) return c.json({ error: "Pilares do Checklist ainda não estão disponíveis: o Checklist atual não tem itens que pontuam" }, 422);
-    const config: ScoreConfig = { weights, checklistPillars: [] as ChecklistPillarConfig[] };
-    const saved = await saveScoreConfig(deps.operationDatabase(c), actor.company_id, actor.id, config);
+    const db = deps.operationDatabase(c);
+    // Quem não manda a lista de Pilares do Checklist (cliente antigo) mantém os que já existem.
+    const known = (await loadScoreConfig(db, actor.company_id)).config.checklistPillars;
+    const parsed = body.checklistPillars === undefined ? { pillars: [...known] } : parsePillars(body.checklistPillars, known);
+    if ("error" in parsed) return c.json({ error: parsed.error }, 422);
+    const config: ScoreConfig = { weights, checklistPillars: parsed.pillars };
+    const saved = await saveScoreConfig(db, actor.company_id, actor.id, config);
     if (saved.errors.length) return c.json({ error: saved.errors.join("; ") }, 422);
     const stored = "stored" in saved ? saved.stored : null;
     return c.json({ ok: true, version: stored?.version ?? 0, ...(stored?.config ?? config) }, 200, PRIVATE);

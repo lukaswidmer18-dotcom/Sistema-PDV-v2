@@ -129,7 +129,7 @@ describe("salvar rascunho", () => {
 
 describe("mínimo e máximo de fotos do item", () => {
   it("valida mínimo entre 0 e o máximo e exige 1 foto no item obrigatório", () => {
-    expect(parseDraftItems([{ label: "A", required: true, active: true, maxPhotos: 3 }])).toEqual({ items: [{ label: "A", required: true, active: true, answerType: "photo", minPhotos: 1, maxPhotos: 3, choices: null, photoRequired: false }] });
+    expect(parseDraftItems([{ label: "A", required: true, active: true, maxPhotos: 3 }])).toEqual({ items: [{ label: "A", required: true, active: true, answerType: "photo", minPhotos: 1, maxPhotos: 3, choices: null, photoRequired: false, scoring: null }] });
     expect(parseDraftItems([{ label: "A", required: false, active: true, maxPhotos: 3 }]).items?.[0].minPhotos).toBe(0);
     expect(parseDraftItems([{ label: "A", required: false, active: true, minPhotos: 2, maxPhotos: 3 }]).items?.[0].minPhotos).toBe(2);
     for (const bad of [

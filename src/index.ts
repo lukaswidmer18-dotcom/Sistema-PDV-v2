@@ -44,7 +44,7 @@ import { CHALLENGE_TTL_MINUTES, createChallenge, secondFactorEnabled, userFactor
 import { consentStateFor, hasAcceptedCurrentTerm, pendingPromoterIds } from "./consent-term";
 import { syncOnlyVerdict } from "./device-binding";
 import { bindAfterPasswordChange, currentDeviceState, gateDeviceLogin, syncOnlyNotice } from "./device-service";
-import { scoreCompletedVisitSafely } from "./execution-score-storage";
+import { loadScoreConfig, scoreCompletedVisitSafely } from "./execution-score-storage";
 import { createScoreRoutes } from "./score-routes";
 import { createMonthRoutes } from "./month-routes";
 import { createImportRoutes } from "./import-routes";
@@ -583,7 +583,9 @@ app.put("/checklist/draft", async (c) => {
   const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const body = await readJsonObject<{ items?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
-  const parsed = parseDraftItems(body.items);
+  // A marca "pontua" só aceita Pilares que existem na configuração da Nota.
+  const pillarIds = new Set((await loadScoreConfig(operationDatabase(c), actor.company_id)).config.checklistPillars.map((pillar) => pillar.id));
+  const parsed = parseDraftItems(body.items, undefined, pillarIds);
   if (!parsed.items) return bad(c, parsed.error, parsed.status);
   const saved = await saveChecklistDraft(operationDatabase(c), { companyId: actor.company_id, actorId: actor.id, items: parsed.items });
   if (!saved.ok) return bad(c, saved.error, saved.status);

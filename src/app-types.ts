@@ -37,6 +37,7 @@ export type Screen =
   | "Checklist"
   | "Campos dos Formulários"
   | "Desempenho"
+  | "Pesos da Nota"
   | "PDVs em atraso"
   | "Conteúdo"
   | "Degustação"

@@ -4,13 +4,17 @@
  */
 import type { DraftItemInput } from "./checklist-domain";
 import { isReleasedType, typesForSql, type ChecklistItemType } from "./checklist-item-types";
+import { parseStoredScoring, pillarsLeftWithoutItems, serializeCorrect } from "./checklist-scoring";
+import { loadScoreConfig, scoringItemCounts } from "./execution-score-storage";
 
 export type ChecklistVersionRef = { id: string; version_number: number; state: string; published_at?: string | null };
 export type ChecklistItemRow = {
   id: string; position: number; label: string; answer_type: ChecklistItemType; required: number;
   min_photos: number | null; max_photos: number | null; choices: string[] | null; photo_required: number; active: number;
+  /** Marca "pontua" (só o Admin lê): Pilar do Checklist e resposta certa (Sim/Não: booleano; escolha: opções; Foto: nulo). */
+  scoring_pillar_id: string | null; scoring_correct: boolean | string[] | null;
 };
-type StoredItemRow = Omit<ChecklistItemRow, "choices"> & { choices_json: string | null };
+type StoredItemRow = Omit<ChecklistItemRow, "choices" | "scoring_correct"> & { choices_json: string | null; scoring_correct_json: string | null };
 
 export type ChecklistConfig = {
   draft: ChecklistVersionRef | null;
@@ -34,9 +38,11 @@ export async function loadChecklistConfig(db: D1Database, companyId: string): Pr
   const current = versions.results.find((row) => row.state === "PUBLISHED") ?? null;
   const selected = draft ?? current;
   if (!selected) return { draft, current, items: [], unsupportedItems: 0 };
-  const stored = await db.prepare("SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required,active FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 ORDER BY position")
+  const stored = await db.prepare("SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required,active,scoring_pillar_id,scoring_correct_json FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 ORDER BY position")
     .bind(companyId, selected.id).all<StoredItemRow>();
-  const items = stored.results.map(({ choices_json, ...row }): ChecklistItemRow => ({ ...row, choices: parseChoices(choices_json) }));
+  const items = stored.results.map(({ choices_json, scoring_correct_json, ...row }): ChecklistItemRow => ({
+    ...row, choices: parseChoices(choices_json), scoring_correct: parseStoredScoring(row.scoring_pillar_id, scoring_correct_json)?.correct ?? null,
+  }));
   return { draft, current, items, unsupportedItems: items.filter((item) => !isReleasedType(item.answer_type)).length };
 }
 
@@ -70,9 +76,11 @@ export async function saveChecklistDraft(db: D1Database, input: { companyId: str
     statements.push(db.prepare("INSERT INTO checklist_versions (id,company_id,version_number,state,created_by) VALUES (?1,?2,?3,'DRAFT',?4)").bind(draftId, companyId, Number(latest?.value ?? 0) + 1, actorId));
   }
   items.forEach((item, index) => statements.push(db.prepare(`INSERT INTO checklist_items
-    (id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required,active) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)`)
+    (id,company_id,checklist_version_id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required,active,scoring_pillar_id,scoring_correct_json)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)`)
     .bind(crypto.randomUUID(), companyId, draftId, index + 1, item.label, item.answerType, item.required ? 1 : 0, item.minPhotos, item.maxPhotos,
-      item.choices ? JSON.stringify(item.choices) : null, item.photoRequired ? 1 : 0, item.active ? 1 : 0)));
+      item.choices ? JSON.stringify(item.choices) : null, item.photoRequired ? 1 : 0, item.active ? 1 : 0,
+      item.scoring?.pillarId ?? null, serializeCorrect(item.scoring ?? null))));
   try {
     await db.batch(statements);
   } catch (error) {
@@ -96,6 +104,10 @@ export async function publishChecklistDraft(db: D1Database, input: { companyId: 
   if (!draft) return { ok: false, status: 404, error: "Não há rascunho para publicar. Salve o checklist primeiro." };
   if (input.expectedDraftId && input.expectedDraftId !== draft.id) return { ok: false, status: 409, error: "O rascunho mudou. Recarregue a página antes de publicar." };
   if (Number(draft.item_count) < 1) return { ok: false, status: 422, error: "Adicione ao menos um item antes de publicar." };
+  const orphaned = await pillarsWithoutItemsAfter(db, companyId, draft.id);
+  if (orphaned.length) {
+    return { ok: false, status: 422, error: `Pilar com peso precisa de ao menos um item ativo que pontua: ${orphaned.join(", ")}. Marque um item neste checklist ou zere o peso em Pesos da Nota.` };
+  }
   const results = await db.batch([
     db.prepare(`UPDATE checklist_versions SET is_current=0 WHERE company_id=?1 AND is_current=1
       AND EXISTS (SELECT 1 FROM checklist_versions WHERE id=?2 AND company_id=?1 AND state='DRAFT')`).bind(companyId, draft.id),
@@ -103,4 +115,11 @@ export async function publishChecklistDraft(db: D1Database, input: { companyId: 
   ]);
   if (Number(results[1]?.meta?.changes ?? 0) !== 1) return { ok: false, status: 409, error: "Este rascunho já foi publicado ou mudou. Recarregue a página." };
   return { ok: true, versionId: draft.id, version: Number(draft.version_number) };
+}
+
+/** Pilares com peso na configuração vigente da Nota que ficariam sem item que pontua na versão que vai valer. */
+async function pillarsWithoutItemsAfter(db: D1Database, companyId: string, versionId: string): Promise<string[]> {
+  const stored = await loadScoreConfig(db, companyId);
+  if (!stored.config.checklistPillars.length) return [];
+  return pillarsLeftWithoutItems(stored.config.checklistPillars, await scoringItemCounts(db, companyId, versionId));
 }

@@ -22,6 +22,8 @@
     { "file": "src/checklist-answer-routes.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-answer-storage.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-domain.ts", "area": "Visita e validadores" },
+    { "file": "src/checklist-scoring.ts", "area": "Nota de Execução Perfeita" },
+    { "file": "src/score-weights-model.ts", "area": "Nota de Execução Perfeita" },
     { "file": "src/checklist-item-types.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-text-draft.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-storage.ts", "area": "Visita e validadores" },
