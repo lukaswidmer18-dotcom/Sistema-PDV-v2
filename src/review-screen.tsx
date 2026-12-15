@@ -5,7 +5,7 @@ import { VisitPhotosPanel } from "./visit-photos-panel";
 import "./review-screen.css";
 
 type ReviewItem={id:string;reason:string;audience:string;created_at:string;active:number;resolved_at:string|null;resolution_note:string|null;visit_id:string;visit_status:string;incomplete_reason:string|null;sequence_justification:string|null;promoter_name:string;pdv_name:string;clifor:string;reviewer_name:string|null;reviewer_role:string|null};
-const reasonLabel=(reason:string)=>reason==="route_deviation"?"Desvio da Rota":reason==="incomplete_without_facade"?"Visita incompleta sem foto da fachada":reason==="closed_by_system"?"Visita esquecida, encerrada pelo sistema":reason;
+const reasonLabel=(reason:string)=>reason==="route_deviation"?"Desvio da Rota":reason==="out_of_order"?"Fora de ordem":reason==="incomplete_without_facade"?"Visita incompleta sem foto da fachada":reason==="closed_by_system"?"Visita esquecida, encerrada pelo sistema":reason;
 const deciderLabel=(role:string|null)=>role==="supervisor"?"Decidida pelo Supervisor":null;
 const dateTime=(value:string)=>new Date(value.replace(" ","T")+(value.length===19?"Z":"")).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
 
