@@ -111,10 +111,10 @@ describe("salvar rascunho", () => {
 
   it("bloqueia (409) criar rascunho a partir de versão com itens que o editor não suporta", async () => {
     world.sqlite.exec(`INSERT INTO checklist_versions(id,company_id,version_number,state,created_by) VALUES ('v-text','c1',1,'DRAFT','a1');
-      INSERT INTO checklist_items(id,company_id,checklist_version_id,position,label,answer_type,required) VALUES ('i-text','c1','v-text',1,'Comentário','text',1);
+      INSERT INTO checklist_items(id,company_id,checklist_version_id,position,label,answer_type,required,choices_json) VALUES ('i-text','c1','v-text',1,'Comentário','multiple_choice',1,'["Sim","Não"]');
       UPDATE checklist_versions SET state='PUBLISHED',published_at=datetime('now'),is_current=1 WHERE id='v-text'`);
     const config = await world.json<{ unsupportedItems: number; items: unknown[] }>(await world.request("a1", "GET", "/checklist/config"));
-    expect(config).toMatchObject({ unsupportedItems: 1, items: [{ answer_type: "text", label: "Comentário" }] });
+    expect(config).toMatchObject({ unsupportedItems: 1, items: [{ answer_type: "multiple_choice", label: "Comentário" }] });
     const response = await putDraft([item("A")]);
     expect(response.status).toBe(409);
     expect(versions()).toHaveLength(1);

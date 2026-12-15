@@ -23,6 +23,7 @@
     { "file": "src/checklist-answer-storage.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-domain.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-item-types.ts", "area": "Visita e validadores" },
+    { "file": "src/checklist-text-draft.ts", "area": "Visita e validadores" },
     { "file": "src/checklist-storage.ts", "area": "Visita e validadores" },
     { "file": "src/form-fields-domain.ts", "area": "Visita e validadores" },
     { "file": "src/form-record-storage.ts", "area": "Visita e validadores" },

@@ -29,7 +29,7 @@ function limitsText(item: ChecklistItemView): string {
 
 function answerLimitsText(item: ChecklistItemView): string {
   const required = item.required === true || item.required === 1;
-  return `${required ? "Obrigatório" : "Opcional"} · ${item.answer_type === "yes_no" ? "Sim ou Não" : "Resposta"}`;
+  return `${required ? "Obrigatório" : "Opcional"} · ${item.answer_type === "yes_no" ? "Sim ou Não" : item.answer_type === "text" ? "Texto curto" : "Resposta"}`;
 }
 
 export function VisitPhotosPanel({ visitId }: { visitId: string }) {
@@ -65,7 +65,8 @@ export function VisitPhotosPanel({ visitId }: { visitId: string }) {
       if (item.answer_type !== "photo") {
         const answered = answers.has(item.id);
         return <section className="vs-step" key={item.id} aria-label={item.label}>
-          <header className="vs-step-head"><div><h4>{item.label}</h4><p>{answerLimitsText(item)}</p></div><span className="vs-progress">{answered ? describeAnswer(answers.get(item.id)) : "Sem resposta"}</span></header>
+          <header className="vs-step-head"><div><h4>{item.label}</h4><p>{answerLimitsText(item)}</p></div><span className="vs-progress">{answered && item.answer_type === "text" ? "Respondido" : answered ? describeAnswer(answers.get(item.id)) : "Sem resposta"}</span></header>
+          {answered && item.answer_type === "text" ? <p className="vs-answer-text">{describeAnswer(answers.get(item.id))}</p> : null}
         </section>;
       }
       const photos = snapshot.photos.filter((photo) => photo.kind === "checklist" && photo.checklistItemId === item.id);

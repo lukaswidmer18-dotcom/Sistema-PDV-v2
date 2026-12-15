@@ -1,3 +1,5 @@
+import { textAnswerProblem } from "./checklist-item-types";
+
 export type ChecklistAnswerDefinition = {
   id: string;
   type: "photo" | "text" | "yes_no" | "multiple_choice";
@@ -172,7 +174,13 @@ export function validateChecklistAnswer(input: ChecklistAnswerInput): string[] {
   }
 
   if (definition.required && !hasAnswer) errors.push("Resposta obrigatória");
-  if (definition.type === "text" && hasAnswer && typeof answer !== "string") errors.push("Resposta deve ser texto");
+  if (definition.type === "text" && hasAnswer) {
+    if (typeof answer !== "string") errors.push("Resposta deve ser texto");
+    else {
+      const problem = textAnswerProblem(answer);
+      if (problem) errors.push(problem);
+    }
+  }
   if (definition.type === "yes_no" && hasAnswer && typeof answer !== "boolean") errors.push("Resposta deve ser Sim ou Não");
   if (definition.type === "multiple_choice" && hasAnswer
     && (typeof answer !== "string" || !definition.choices?.includes(answer))) {

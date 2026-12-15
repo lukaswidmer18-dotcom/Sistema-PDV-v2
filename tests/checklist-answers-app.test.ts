@@ -49,7 +49,7 @@ describe("progresso com itens Sim/Não", () => {
   });
 
   it("tipo que o app ainda não responde, se obrigatório, avisa em texto e não deixa encerrar", () => {
-    const progress = buildProgress(snapshot([view("t", { answer_type: "text", min_photos: null, max_photos: null })]), []);
+    const progress = buildProgress(snapshot([view("t", { answer_type: "multiple_choice", min_photos: null, max_photos: null })]), []);
     expect(progress.answerItems[0]).toMatchObject({ supported: false });
     expect(progress.ready).toBe(false);
     expect(progress.missing[0]).toMatch(/não pode ser respondido neste aparelho/);

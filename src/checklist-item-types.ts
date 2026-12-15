@@ -8,8 +8,8 @@
 export const CHECKLIST_ITEM_TYPES = ["photo", "text", "yes_no", "multiple_choice"] as const;
 export type ChecklistItemType = (typeof CHECKLIST_ITEM_TYPES)[number];
 
-/** Tipos que o Admin já pode criar: Foto e Sim/Não. Os tickets 03 e 04 acrescentam Texto curto e Múltipla escolha. */
-export const RELEASED_ITEM_TYPES: readonly ChecklistItemType[] = ["photo", "yes_no"];
+/** Tipos que o Admin já pode criar: Foto, Sim/Não e Texto curto. O ticket 04 acrescenta a Múltipla escolha. */
+export const RELEASED_ITEM_TYPES: readonly ChecklistItemType[] = ["photo", "yes_no", "text"];
 
 export const ITEM_TYPE_LABELS: Readonly<Record<ChecklistItemType, string>> = {
   photo: "Foto",
@@ -21,6 +21,27 @@ export const ITEM_TYPE_LABELS: Readonly<Record<ChecklistItemType, string>> = {
 export const CHOICES_MIN = 2;
 export const CHOICES_MAX = 10;
 export const CHOICE_MAX_LENGTH = 80;
+
+/** Texto curto: de 1 a 500 caracteres depois de tirar os espaços das pontas (limite a confirmar com o dono do produto). */
+export const TEXT_ANSWER_MAX = 500;
+
+/** Caracteres como a pessoa os conta (emoji e letra acentuada valem 1), não unidades internas do JavaScript. */
+export function textAnswerLength(text: string): number {
+  return Array.from(text.trim()).length;
+}
+
+/** Problema do texto curto em português, ou null quando vale. A mesma regra vale no app e no servidor. */
+export function textAnswerProblem(text: string): string | null {
+  const length = textAnswerLength(text);
+  if (length === 0) return "Escreva a resposta.";
+  if (length > TEXT_ANSWER_MAX) return `A resposta passou de ${TEXT_ANSWER_MAX} caracteres (tem ${length}). Encurte o texto.`;
+  return null;
+}
+
+/** Contador mostrado ao Promotor, por exemplo "120 de 500". */
+export function textCounterLabel(text: string): string {
+  return `${textAnswerLength(text)} de ${TEXT_ANSWER_MAX}`;
+}
 
 export function isChecklistItemType(value: unknown): value is ChecklistItemType {
   return typeof value === "string" && (CHECKLIST_ITEM_TYPES as readonly string[]).includes(value);
@@ -72,5 +93,6 @@ export function validateChoices(raw: unknown): { choices: string[]; error?: unde
 /** O que o tipo significa para o Promotor, para o Admin configurar sem testar no celular. Vazio para os tipos sem explicação própria. */
 export function itemTypeHint(type: ChecklistItemType): string {
   if (type === "yes_no") return "O Promotor responde Sim ou Não, com dois botões grandes. A pergunta aparece na Visita, na ordem desta lista.";
+  if (type === "text") return `O Promotor digita uma resposta de até ${TEXT_ANSWER_MAX} caracteres, com contador. O texto nunca pontua na Nota. A pergunta aparece na Visita, na ordem desta lista.`;
   return "";
 }
