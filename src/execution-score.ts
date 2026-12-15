@@ -39,6 +39,8 @@ export const DEFAULT_SCORE_CONFIG: ScoreConfig = { weights: { availability: 50, 
 export type ScoreProduct = { id: string; suggestedPrice: number | null };
 export type ChecklistScoreItem = {
   pillarId: string;
+  /** Rótulo do item, citado em "o que não pontuou" quando o item erra ou fica sem resposta. */
+  label?: string;
   kind: "yes_no" | "multiple_choice" | "photo";
   /** Sim/Não: o valor que pontua. Múltipla escolha: as opções certas. Foto: ignorado (pontua a presença). */
   correct?: boolean | readonly string[];
@@ -182,12 +184,24 @@ export function checklistItemHit(item: ChecklistScoreItem): boolean {
   return typeof item.answer === "string" && Array.isArray(item.correct) && item.correct.includes(item.answer);
 }
 
+/** Quantos itens errados o detalhe cita pelo nome; o resto vira "e mais N". */
+export const MISSED_ITEMS_LISTED = 5;
+
+function missedItemsText(missed: readonly ChecklistScoreItem[]): string {
+  const labels = missed.map((item) => item.label?.trim()).filter((label): label is string => Boolean(label));
+  if (labels.length === 0) return "";
+  const listed = labels.slice(0, MISSED_ITEMS_LISTED).map((label) => `"${label}"`).join(", ");
+  const rest = labels.length - MISSED_ITEMS_LISTED;
+  return `: ${listed}${rest > 0 ? ` e mais ${rest}` : ""}`;
+}
+
 function evaluateChecklistPillar(input: ScoreInput, pillar: ChecklistPillarConfig): Evaluation {
   const items = input.checklistItems.filter((item) => item.pillarId === pillar.id);
   if (items.length === 0) return notApplicable("Sem item que pontua");
-  const hits = items.filter(checklistItemHit).length;
-  const missed = items.length - hits;
-  return { applicable: true, value: ratio(hits, items.length), detail: missed === 0 ? `${plural(items.length, "item certo", "itens certos")}` : `${plural(missed, "item errado ou sem resposta", "itens errados ou sem resposta")} de ${items.length}` };
+  const missedItems = items.filter((item) => !checklistItemHit(item));
+  const hits = items.length - missedItems.length;
+  const missed = missedItems.length;
+  return { applicable: true, value: ratio(hits, items.length), detail: missed === 0 ? `${plural(items.length, "item certo", "itens certos")}` : `${plural(missed, "item errado ou sem resposta", "itens errados ou sem resposta")} de ${items.length}${missedItemsText(missedItems)}` };
 }
 
 /** Nota da Visita completa. Soma dos Pilares aplicáveis × pesos ÷ soma dos pesos aplicáveis, com uma casa decimal. */

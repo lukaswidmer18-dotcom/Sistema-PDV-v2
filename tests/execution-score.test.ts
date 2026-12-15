@@ -157,6 +157,18 @@ describe("Pilares do Checklist", () => {
     expect(pillar(result, "checklist:m").value).toBe(100);
     expect(result.score).toBe(70); // (60×50 + 40×100) ÷ 100
   });
+  it("o detalhe cita pelo nome os itens errados ou sem resposta, até 5, sem a resposta certa", () => {
+    const wrong = (label: string) => ({ pillarId: "g", label, kind: "yes_no" as const, correct: true, answer: false });
+    const right = { pillarId: "g", label: "Certo?", kind: "yes_no" as const, correct: true, answer: true };
+    const one = computeExecutionScore(base({ checklistItems: [right, wrong("Gôndola limpa?")] }), config);
+    expect(pillar(one, "checklist:g").detail).toBe('1 item errado ou sem resposta de 2: "Gôndola limpa?"');
+    const many = computeExecutionScore(base({ checklistItems: ["A", "B", "C", "D", "E", "F", "G"].map(wrong) }), config);
+    expect(pillar(many, "checklist:g").detail).toBe('7 itens errados ou sem resposta de 7: "A", "B", "C", "D", "E" e mais 2');
+    const allRight = computeExecutionScore(base({ checklistItems: [right] }), config);
+    expect(pillar(allRight, "checklist:g").detail).toBe("1 item certo");
+    const noLabel = computeExecutionScore(base({ checklistItems: [{ pillarId: "g", kind: "yes_no", correct: true, answer: false }] }), config);
+    expect(pillar(noLabel, "checklist:g").detail).toBe("1 item errado ou sem resposta de 1");
+  });
   it("Pilar do Checklist sem item que pontua sai da nota daquela Visita", () => {
     const result = computeExecutionScore(base({ checklistItems: [{ pillarId: "m", kind: "photo", photoCount: 1 }] }), config);
     expect(pillar(result, "checklist:g").applicable).toBe(false);
