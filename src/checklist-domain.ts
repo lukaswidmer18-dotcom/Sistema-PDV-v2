@@ -5,6 +5,7 @@
 import {
   RELEASED_ITEM_TYPES, isChecklistItemType, isReleasedType, unreleasedTypeMessage, validateChoices, type ChecklistItemType,
 } from "./checklist-item-types";
+import { validateItemScoring, type ItemScoring } from "./checklist-scoring";
 
 export const CHECKLIST_MAX_ITEMS = 50;
 export const CHECKLIST_MAX_PHOTOS_PER_ITEM = 30;
@@ -22,6 +23,8 @@ export type DraftItemInput = {
   choices: string[] | null;
   /** "A resposta exige foto": vale para os tipos que não são Foto; no item de Foto é sempre `false`. */
   photoRequired: boolean;
+  /** Marca "pontua" na Nota: Pilar e resposta certa. Texto nunca pontua. `null` quando o item não pontua. */
+  scoring: ItemScoring | null;
 };
 
 export type ParsedDraft =
@@ -35,7 +38,7 @@ export function defaultMinPhotos(required: boolean): number {
 
 const fail = (error: string, status: 400 | 422 = 400): ParsedDraft => ({ error, status });
 
-export function parseDraftItems(raw: unknown, released: readonly ChecklistItemType[] = RELEASED_ITEM_TYPES): ParsedDraft {
+export function parseDraftItems(raw: unknown, released: readonly ChecklistItemType[] = RELEASED_ITEM_TYPES, pillarIds: ReadonlySet<string> = new Set()): ParsedDraft {
   if (!Array.isArray(raw) || raw.length > CHECKLIST_MAX_ITEMS) return fail(`Informe até ${CHECKLIST_MAX_ITEMS} itens.`);
   const items: DraftItemInput[] = [];
   for (const entry of raw) {
@@ -56,8 +59,11 @@ export function parseDraftItems(raw: unknown, released: readonly ChecklistItemTy
     const photoRequired = item.photoRequired === undefined ? false : item.photoRequired;
     if (typeof photoRequired !== "boolean") return fail(`A marca "a resposta exige foto" é inválida em "${label}".`);
 
+    const scoring = validateItemScoring(item.scoring, { answerType, label, choices: choices.value, pillarIds });
+    if (scoring.error !== undefined) return fail(scoring.error, 422);
+
     if (answerType !== "photo") {
-      items.push({ label, required, active, answerType, minPhotos: null, maxPhotos: null, choices: choices.value, photoRequired });
+      items.push({ label, required, active, answerType, minPhotos: null, maxPhotos: null, choices: choices.value, photoRequired, scoring: scoring.scoring });
       continue;
     }
     const { maxPhotos } = item;
@@ -70,7 +76,7 @@ export function parseDraftItems(raw: unknown, released: readonly ChecklistItemTy
     }
     if (required && minPhotos < 1) return fail(`"${label}" é obrigatório e precisa de pelo menos 1 foto.`);
     // O item de Foto não usa a marca "exige foto": a foto é a própria resposta.
-    items.push({ label, required, active, answerType, minPhotos, maxPhotos, choices: null, photoRequired: false });
+    items.push({ label, required, active, answerType, minPhotos, maxPhotos, choices: null, photoRequired: false, scoring: scoring.scoring });
   }
   return { items };
 }

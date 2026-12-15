@@ -101,6 +101,7 @@ export function validateScoreConfig(config: ScoreConfig, scoringItemCounts: Read
     if (ids.has(pillar.id)) errors.push("Pilar do Checklist repetido");
     ids.add(pillar.id);
     const key = name.toLocaleLowerCase("pt-BR");
+    if (Object.values(SYSTEM_PILLAR_LABELS).some((label) => label.toLocaleLowerCase("pt-BR") === key)) errors.push(`"${name}" é o nome de um Pilar do sistema`);
     if (names.has(key)) errors.push(`Já existe um Pilar chamado "${name}"`);
     names.add(key);
     if (pillar.weight > 0 && (scoringItemCounts[pillar.id] ?? 0) < 1) errors.push(`O Pilar "${name}" tem peso e precisa de ao menos um item que pontua`);

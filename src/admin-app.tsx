@@ -19,6 +19,8 @@ const FormFieldsScreen = lazy(() => import("./form-fields-screen").then((module)
 
 const PerformanceScreen = lazy(() => import("./performance-screen").then((module) => ({ default: module.PerformanceScreen })));
 
+const ScoreWeightsScreen = lazy(() => import("./score-weights-screen").then((module) => ({ default: module.ScoreWeightsScreen })));
+
 const OverdueScreen = lazy(() => import("./overdue-screen").then((module) => ({ default: module.OverdueScreen })));
 
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
@@ -82,6 +84,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     if (screen === "Checklist") return <ChecklistScreen />;
     if (screen === "Campos dos Formulários") return <FormFieldsScreen />;
     if (screen === "Desempenho") return <PerformanceScreen aggregateOnly={user.role === "diretoria"} />;
+    if (screen === "Pesos da Nota" && roleIsAdmin(user.role)) return <ScoreWeightsScreen />;
     if (screen === "PDVs em atraso") return <OverdueScreen aggregateOnly={user.role === "diretoria"} canEdit={roleIsAdmin(user.role)} />;
     if (screen === "Revisão") return <ReviewScreen />;
     if (screen === "Degustação") return <DegustationScreen companyId={user.companyId} canDecide={roleIsAdmin(user.role)} />;

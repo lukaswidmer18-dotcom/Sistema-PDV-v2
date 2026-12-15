@@ -27,7 +27,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   visit_form_extra_answers: ["id", "company_id", "visit_id", "event_id", "form_kind", "field_key", "label_snapshot", "answer_type", "answer_json", "created_at"],
   form_field_configs: ["id", "company_id", "form_kind", "field_key", "label", "answer_type", "required", "active", "position"],
   checklist_versions: ["id", "company_id", "version_number", "state", "is_current", "created_by", "published_at"],
-  checklist_items: ["id", "company_id", "checklist_version_id", "position", "label", "answer_type", "required", "min_photos", "max_photos", "choices_json", "photo_required", "active"],
+  checklist_items: ["id", "company_id", "checklist_version_id", "position", "label", "answer_type", "required", "min_photos", "max_photos", "choices_json", "photo_required", "active", "scoring_pillar_id", "scoring_correct_json"],
   visit_review_flags: ["id", "company_id", "visit_id", "reason", "audience", "active", "created_at", "resolved_at", "resolved_by", "resolution_note", "resolved_support_session_id"],
   score_configs: ["id", "company_id", "version_number", "config_json", "is_current", "created_by", "created_at"],
   visit_scores: ["visit_id", "company_id", "score", "no_score_reason", "rules_version", "config_id", "config_version", "config_json", "linked_products_json", "pillars_json", "computed_at", "recomputed_at"],

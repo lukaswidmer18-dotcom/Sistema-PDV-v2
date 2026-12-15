@@ -69,13 +69,27 @@ A data de referência da Validade é o dia local da Visita.
 |---|---|---|
 | `GET /api/visits/:id/score` | Admin, Supervisor da Região da Visita, Promotor dono | Estado (`scored`, `no_score`, `pending`, `annulled`, `not_scored`), nota e Pilares com peso, peso efetivo, valor e fato contável. Nunca devolve preço sugerido. |
 | `POST /api/visits/:id/score/recalculate` | Admin | Recalcula (veja acima). |
-| `GET /api/score/config` | Admin | Pesos vigentes (padrão se nunca configurado). |
-| `PUT /api/score/config` | Admin | Nova versão `{ "weights": { "availability", "validity", "price" } }`; recusa soma diferente de 100, pesos fracionados ou fora de 0 a 100. |
+| `GET /api/score/config` | Admin | Pesos vigentes (padrão se nunca configurado), os Pilares do Checklist e `scoringItems` (itens ativos que pontuam por Pilar na versão do Checklist em uso). |
+| `PUT /api/score/config` | Admin | Nova versão `{ "weights": { "availability", "validity", "price" }, "checklistPillars": [{ "id"?, "name", "weight" }] }`. Pilar novo vai sem `id` (o servidor o cria). Recusa soma diferente de 100, pesos fracionados ou fora de 0 a 100, nome repetido ou de Pilar do sistema, Pilar removido e Pilar com peso sem item que pontua. Sem `checklistPillars`, mantém os existentes. |
 | `GET /api/me/month` | Promotor | Seu mês: `score`, `coverage`, `position`, `total`, `noPositionReason` e `uncovered`. Nunca devolve colega. |
 | `GET /api/performance` | Admin, Supervisor, Diretoria (como antes) | Acrescenta `totals.score`/`scoredVisits`, `promoters[].score`, `scoreByPdv`, `scoreByRegion`. Diretoria: só `totals.score` e `regions[].score`/`otherRegions.score` (mesma regra de Região pequena). |
 
 A tela de Desempenho mostra a "Nota média" e a coluna por Promotor (ou por Região, para a Diretoria), mais a tabela por PDV e por Região para Admin e Supervisor.
 O detalhe da Visita do Admin mostra a nota e a decomposição por Pilar (`src/visit-score-panel.tsx`).
+
+## Pilares do Checklist e tela "Pesos da Nota"
+
+Spec `rotas-nota-e-importacao` (Pilares do Checklist e pesos) e `checklist-tipos-de-item/06`. Código: `src/checklist-scoring.ts` (marca "pontua", pura), `src/execution-score-storage.ts`, `src/score-routes.ts`, `src/score-weights-model.ts` e `src/score-weights-screen.tsx`; migration `0040_checklist_item_scoring.sql`.
+
+- **Pilar do Checklist** tem nome livre (até 60 caracteres, único na Empresa, diferente de Disponibilidade, Validade e Preço) e vive **dentro da configuração versionada** (`score_configs.config_json`). Criar, renomear ou mudar o peso cria uma versão nova. Um Pilar nunca é removido (itens publicados e notas gravadas o citam): para desligar, peso 0. No máximo 10 Pilares.
+- **Pilar novo nasce com peso 0.** Só ganha peso depois que ao menos um item **ativo** que pontua, na versão **publicada e em uso** do Checklist, aponta para ele. Fluxo do Admin: criar o Pilar em Pesos da Nota, marcar os itens em Checklist, publicar a versão e então dar o peso.
+- **Marca "pontua" no item** (`checklist_items.scoring_pillar_id` e `scoring_correct_json`): Foto pontua pela presença de ao menos uma foto; Sim/Não escolhe qual resposta vale ponto (Sim ou Não); múltipla escolha marca uma ou mais opções que valem ponto (nunca nenhuma e nunca todas); Texto nunca pontua (422). O servidor recusa Pilar que não existe. A marca é imutável com a versão publicada.
+- **A resposta certa nunca sai do painel do Admin:** nem o pacote do dia, nem o app, nem `GET /api/visits/:id/score` a devolvem. O fato contável diz só "N itens errados ou sem resposta de M".
+- **Conta:** item que pontua e não foi respondido vale 0, mesmo opcional, e o peso não se redistribui. O Pilar vale acertos ÷ itens que pontuam × 100. Os itens e a definição vêm da **versão do Checklist fixada na Visita** (imutável), então uma versão posterior do Checklist ou nova configuração de pesos não muda a nota gravada; a correção do Admin recalcula com a definição e os pesos da época.
+- **Publicação:** o servidor recusa publicar uma versão do Checklist que deixaria um Pilar com peso sem nenhum item ativo que pontua (422, "Pilar com peso precisa de ao menos um item ativo que pontua"). Zere o peso em Pesos da Nota antes, ou mantenha um item.
+- **Tela "Pesos da Nota"** (menu Indicadores, só Admin): lista os três Pilares do sistema e os do Checklist, peso inteiro de 0 a 100, soma em tempo real e botão Salvar só com soma 100 e sem recusa da API. Mostra a versão vigente e quando ela vale.
+- **A partir de quando vale (divergência com o ticket 12 anotada):** o ticket diz que a configuração vale para Visitas que "começam depois"; o código congela a configuração quando a Visita **termina**. A tela diz o que o código faz: vale para as Visitas que terminarem depois de salvar; Visita já completa nunca é recalculada; Visita em andamento usa os pesos vigentes quando terminar.
+- **Quem lê:** Admin edita. Supervisor lê o valor de cada Pilar no detalhe da Visita da Região dele; Diretoria só lê as médias agregadas (que já incluem os Pilares do Checklist, porque a nota inclui); Promotor vê a nota em "Ver nota" sem a resposta certa; Admin de outra Empresa e Supervisor de outra Região recebem "não encontrado".
 
 ## Ranking dos Promotores e "Seu mês"
 
@@ -102,16 +116,13 @@ Itens 14, 15 e 17 do ticket 12. Código: `src/ranking.ts` (conta), `src/promoter
 
 ## Lacunas conhecidas (não feitas)
 
-- **Pilares do Checklist e a marca "pontua".** O cálculo está pronto e testado, mas o cadastro não: o editor de Checklist só cria itens de foto, `checklist_items`
-  não tem coluna de Pilar nem de resposta certa, e itens publicados são imutáveis por trigger (exigiria nova versão de Checklist e migration própria).
-  Por isso `PUT /api/score/config` recusa `checklistPillars` (422) e a nota hoje sai só dos três Pilares do sistema.
 - **Fluxo de correção e anulação pelo Admin.** Não existe no código (só a coluna `annulled_at`). As médias já excluem Visita anulada e o recálculo está exposto,
   mas ele precisa ser chamado depois de cada correção quando o fluxo existir.
 - **Visitas concluídas antes da migration 0028** aparecem como "nota pendente" até o Admin recalcular uma a uma (usa a configuração vigente e a lista atual); não há carga em lote.
 - **Cobertura com Justificativa** (item 9) e **Ranking de Regiões** (item 17 do ticket 20): fora desta entrega; a Justificativa não existe no sistema.
 - **Telas do Promotor** (itens 16 a 18): o cartão "Seu mês" e "Ver nota" no Histórico existem; faltam a nota na tela de resultado logo após encerrar a Visita, "nota ao sincronizar" para Visita ainda na fila, a marca "Anulada" com o motivo e "corrigida pelo Admin em dd/mm" no app (hoje a "Anulada" aparece só dentro da nota). O desenho tela a tela é o do ticket 29.
 - **Configuração padrão na criação da Empresa:** hoje ela é implícita (sem linha em `score_configs`, versão 0), não criada pelo comando técnico de criar Empresa.
-- **Painel do Admin para os pesos:** só a API existe; a tela de configuração não foi feita.
+- **Histórico de versões de pesos na tela:** a tela mostra só a versão vigente; as versões anteriores existem em `score_configs`, sem tela.
 - **Período padrão** da tela de Desempenho continua sendo os últimos 7 dias (o ticket fala no mês corrente).
 
 ## Ambiente de desenvolvimento

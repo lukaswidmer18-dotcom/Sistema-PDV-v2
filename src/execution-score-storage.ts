@@ -5,10 +5,12 @@
  */
 import {
   DEFAULT_SCORE_CONFIG, SCORE_RULES_VERSION, computeExecutionScore, validateScoreConfig,
-  type PillarResult, type ScoreConfig, type ScoreInput, type ScoreProduct, type SystemPillarKey,
+  type ChecklistScoreItem, type PillarResult, type ScoreConfig, type ScoreInput, type ScoreProduct, type SystemPillarKey,
 } from "./execution-score";
+import { countScoringItems, parseStoredScoring } from "./checklist-scoring";
+import { parseStoredAnswer } from "./checklist-answer-domain";
 
-export type StoredScoreConfig = { id: string | null; version: number; config: ScoreConfig };
+export type StoredScoreConfig = { id: string | null; version: number; config: ScoreConfig; createdAt: string | null };
 export type StoredVisitScore = {
   visitId: string;
   score: number | null;
@@ -37,14 +39,32 @@ export function parseScoreConfig(json: string | null): ScoreConfig {
 }
 
 export async function loadScoreConfig(db: D1Database, companyId: string): Promise<StoredScoreConfig> {
-  const row = await db.prepare("SELECT id,version_number,config_json FROM score_configs WHERE company_id=?1 AND is_current=1 LIMIT 1")
-    .bind(companyId).first<{ id: string; version_number: number; config_json: string }>();
-  return row ? { id: row.id, version: row.version_number, config: parseScoreConfig(row.config_json) } : { id: null, version: 0, config: DEFAULT_SCORE_CONFIG };
+  const row = await db.prepare("SELECT id,version_number,config_json,created_at FROM score_configs WHERE company_id=?1 AND is_current=1 LIMIT 1")
+    .bind(companyId).first<{ id: string; version_number: number; config_json: string; created_at: string }>();
+  return row ? { id: row.id, version: row.version_number, config: parseScoreConfig(row.config_json), createdAt: row.created_at } : { id: null, version: 0, config: DEFAULT_SCORE_CONFIG, createdAt: null };
+}
+
+/** Itens ativos que pontuam em uma versão do Checklist, por Pilar. */
+export async function scoringItemCounts(db: D1Database, companyId: string, versionId: string): Promise<Record<string, number>> {
+  const rows = await db.prepare("SELECT scoring_pillar_id,active FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND scoring_pillar_id IS NOT NULL")
+    .bind(companyId, versionId).all<{ scoring_pillar_id: string; active: number }>();
+  return countScoringItems(rows.results.map((row) => ({ active: row.active, scoringPillarId: row.scoring_pillar_id })));
+}
+
+/** Itens que pontuam na versão do Checklist em uso (a que as próximas Visitas recebem). */
+async function currentScoringItemCounts(db: D1Database, companyId: string): Promise<Record<string, number>> {
+  const current = await db.prepare("SELECT id FROM checklist_versions WHERE company_id=?1 AND state='PUBLISHED' AND is_current=1 LIMIT 1").bind(companyId).first<{ id: string }>();
+  return current ? scoringItemCounts(db, companyId, current.id) : {};
 }
 
 /** Nova versão de pesos, vigente só para Visitas completas que terminam depois. Devolve os erros de validação, se houver. */
 export async function saveScoreConfig(db: D1Database, companyId: string, actorId: string, config: ScoreConfig): Promise<{ errors: string[] } | { errors: []; stored: StoredScoreConfig }> {
-  const errors = validateScoreConfig(config);
+  const previous = await loadScoreConfig(db, companyId);
+  const errors = validateScoreConfig(config, await currentScoringItemCounts(db, companyId));
+  // Um Pilar já usado por itens publicados e por notas gravadas nunca some: para parar de valer, o peso vai a 0.
+  const kept = new Set(config.checklistPillars.map((pillar) => pillar.id));
+  const dropped = previous.config.checklistPillars.filter((pillar) => !kept.has(pillar.id));
+  if (dropped.length) errors.push(`Pilar não pode ser removido (${dropped.map((pillar) => pillar.name).join(", ")}): zere o peso para desligá-lo`);
   if (errors.length) return { errors };
   const id = crypto.randomUUID();
   const json = JSON.stringify({ weights: config.weights, checklistPillars: config.checklistPillars });
@@ -56,10 +76,10 @@ export async function saveScoreConfig(db: D1Database, companyId: string, actorId
   return { errors: [], stored: await loadScoreConfig(db, companyId) };
 }
 
-type VisitRow = { id: string; pdv_id: string; status: string; annulled_at: string | null; no_products_found: number | null; all_available: number | null; local_date: string | null; started_at: string };
+type VisitRow = { id: string; pdv_id: string; status: string; annulled_at: string | null; no_products_found: number | null; all_available: number | null; local_date: string | null; started_at: string; checklist_version_id: string | null };
 
 const loadVisit = (db: D1Database, companyId: string, visitId: string) => db.prepare(
-  "SELECT id,pdv_id,status,annulled_at,no_products_found,all_available,local_date,started_at FROM visits WHERE id=?1 AND company_id=?2",
+  "SELECT id,pdv_id,status,annulled_at,no_products_found,all_available,local_date,started_at,checklist_version_id FROM visits WHERE id=?1 AND company_id=?2",
 ).bind(visitId, companyId).first<VisitRow>();
 
 async function currentLinkedProducts(db: D1Database, companyId: string, pdvId: string): Promise<ScoreProduct[]> {
@@ -68,12 +88,35 @@ async function currentLinkedProducts(db: D1Database, companyId: string, pdvId: s
   return rows.results.map((row) => ({ id: row.id, suggestedPrice: row.suggested_price }));
 }
 
-/** Fatos da Visita lidos dos registros atuais (a correção do Admin muda estes). Itens que pontuam do Checklist ainda não existem no cadastro. */
+/**
+ * Itens que pontuam da versão do Checklist fixada na Visita (versão publicada é imutável, então a definição já está congelada),
+ * com a resposta gravada e as fotos. Item inativo e Texto não entram. Item sem resposta entra e vale 0.
+ */
+async function loadScoringItems(db: D1Database, companyId: string, visit: VisitRow): Promise<ChecklistScoreItem[]> {
+  if (!visit.checklist_version_id) return [];
+  const rows = await db.prepare(`SELECT i.answer_type,i.scoring_pillar_id,i.scoring_correct_json,a.answer_json,
+      (SELECT COUNT(*) FROM visit_photos p WHERE p.company_id=i.company_id AND p.visit_id=?3 AND p.checklist_item_id=i.id AND p.upload_state IN ('WAITING','RECEIVED')) AS photo_count
+    FROM checklist_items i
+    LEFT JOIN visit_checklist_answers a ON a.company_id=i.company_id AND a.visit_id=?3 AND a.checklist_item_id=i.id
+    WHERE i.company_id=?1 AND i.checklist_version_id=?2 AND i.active=1 AND i.scoring_pillar_id IS NOT NULL AND i.answer_type IN ('photo','yes_no','multiple_choice')
+    ORDER BY i.position`).bind(companyId, visit.checklist_version_id, visit.id)
+    .all<{ answer_type: "photo" | "yes_no" | "multiple_choice"; scoring_pillar_id: string; scoring_correct_json: string | null; answer_json: string | null; photo_count: number }>();
+  return rows.results.map((row): ChecklistScoreItem => ({
+    pillarId: row.scoring_pillar_id,
+    kind: row.answer_type,
+    correct: parseStoredScoring(row.scoring_pillar_id, row.scoring_correct_json)?.correct ?? undefined,
+    answer: parseStoredAnswer(row.answer_json),
+    photoCount: Number(row.photo_count),
+  }));
+}
+
+/** Fatos da Visita lidos dos registros atuais (a correção do Admin muda estes). */
 async function gatherScoreInput(db: D1Database, companyId: string, visit: VisitRow, linkedProducts: ScoreProduct[]): Promise<ScoreInput> {
-  const [stockouts, validities, prices] = await Promise.all([
+  const [stockouts, validities, prices, checklistItems] = await Promise.all([
     db.prepare("SELECT product_id FROM visit_stockouts WHERE company_id=?1 AND visit_id=?2").bind(companyId, visit.id).all<{ product_id: string }>(),
     db.prepare("SELECT product_id,expiration_date FROM visit_validities WHERE company_id=?1 AND visit_id=?2").bind(companyId, visit.id).all<{ product_id: string; expiration_date: string }>(),
     db.prepare("SELECT product_id,observed_price FROM visit_price_checks WHERE company_id=?1 AND visit_id=?2").bind(companyId, visit.id).all<{ product_id: string; observed_price: number }>(),
+    loadScoringItems(db, companyId, visit),
   ]);
   return {
     noProductsFound: Boolean(visit.no_products_found),
@@ -84,7 +127,7 @@ async function gatherScoreInput(db: D1Database, companyId: string, visit: VisitR
     stockoutStepConcluded: stockouts.results.length > 0 || Boolean(visit.all_available),
     validities: validities.results.map((row) => ({ productId: row.product_id, expirationDate: row.expiration_date })),
     priceChecks: prices.results.map((row) => ({ productId: row.product_id, observedPrice: Number(row.observed_price) })),
-    checklistItems: [],
+    checklistItems,
   };
 }
 

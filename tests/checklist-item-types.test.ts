@@ -113,8 +113,8 @@ describe("validação por tipo (liberando os tipos só no teste)", () => {
   it("Sim/Não e Texto não levam fotos nem opções, e guardam a marca 'exige foto'", () => {
     const parsed = parseDraftItems([{ ...validItem.yes_no, photoRequired: true }, validItem.text], all);
     expect(parsed.items).toEqual([
-      { label: "Preço visível?", required: true, active: true, answerType: "yes_no", minPhotos: null, maxPhotos: null, choices: null, photoRequired: true },
-      { label: "Observação", required: false, active: true, answerType: "text", minPhotos: null, maxPhotos: null, choices: null, photoRequired: false },
+      { label: "Preço visível?", required: true, active: true, answerType: "yes_no", minPhotos: null, maxPhotos: null, choices: null, photoRequired: true, scoring: null },
+      { label: "Observação", required: false, active: true, answerType: "text", minPhotos: null, maxPhotos: null, choices: null, photoRequired: false, scoring: null },
     ]);
   });
 
