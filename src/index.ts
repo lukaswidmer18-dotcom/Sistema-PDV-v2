@@ -46,6 +46,7 @@ import { syncOnlyVerdict } from "./device-binding";
 import { bindAfterPasswordChange, currentDeviceState, gateDeviceLogin, syncOnlyNotice } from "./device-service";
 import { loadScoreConfig, scoreCompletedVisitSafely } from "./execution-score-storage";
 import { createScoreRoutes } from "./score-routes";
+import { createContentRoutes } from "./content-routes";
 import { createMonthRoutes } from "./month-routes";
 import { createImportRoutes } from "./import-routes";
 import { readCoordinatePayload } from "./pdv-coordinates";
@@ -2082,6 +2083,7 @@ app.route("/", createCompanySwitchRoutes<{ Bindings: Bindings; Variables: { comp
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
+app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword }));
 
