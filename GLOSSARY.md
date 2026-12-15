@@ -75,7 +75,7 @@ Letra A, B ou C que o Admin dá a um PDV para dizer a importância dele. Define 
 _Avoid_: Curva ABC, prioridade
 
 **Rota**:
-Lista ordenada de PDVs que um Promotor deve visitar em uma data, montada pelo Admin à mão ou criada pela Repetição. A ordem é só sugestão de percurso.
+Lista ordenada de PDVs que um Promotor deve visitar em uma data, montada pelo Admin à mão ou criada pela Repetição. O Promotor segue a ordem; iniciar outro PDV exige justificativa e a Visita fica "a revisar". A ordem não pesa na Cobertura nem na Nota.
 _Avoid_: Roteiro, agenda, itinerário
 
 **Revisão da Rota**:
@@ -116,6 +116,9 @@ _Avoid_: Atendimento, check-in
 
 **Visita fora da rota**:
 Visita a um PDV que não estava na Rota do Promotor naquela data.
+
+**Visita fora de ordem**:
+Visita a um PDV que estava na Rota do Promotor, mas não era o próximo da ordem. Pede justificativa ao iniciar e fica "a revisar".
 
 **Visita incompleta**:
 Visita encerrada sem cumprir o que a Empresa exige: pelo Promotor, com motivo (loja fechada, sem acesso), pelo sistema quando esquecida em aberto, ou pelo Admin à força. Não conta como visitada; a Visita que cumpre tudo é a completa.

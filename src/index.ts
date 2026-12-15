@@ -55,6 +55,7 @@ import { accessContext, listLocationAccess, parseAccessContext, purgeExpiredLoca
 import { queryGpsHistory, queryLiveLocations } from "./gps-storage";
 import { createScheduledRoutes } from "./scheduled-routes";
 import { handleScheduled } from "./scheduled-handler";
+import { classifyStart, justificationLengthOk, justificationRequiredMessage, START_JUSTIFICATION_MAX, START_REVIEW_REASONS } from "./route-order";
 
 type Bindings = { DB: D1Database; PHOTOS?: R2Bucket; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; MASTER_MFA_ENCRYPTION_KEY?: string; USER_MFA_ENCRYPTION_KEY?: string; USER_MFA_KEY_ID?: string; LOGIN_RATE_LIMIT?: RateLimit } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
@@ -1573,15 +1574,16 @@ app.post("/visits", async (c) => {
     .bind(actor.company_id, actor.id, pdvId, today).first();
   if (done) return bad(c, "Esse PDV já foi concluído hoje", 409);
 
-  const route = await operationDatabase(c).prepare("SELECT r.id,rs.id AS route_stop_id,rs.order_index FROM routes r JOIN route_stops rs ON rs.route_id=r.id WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND rs.pdv_id=?4 AND rs.removed_at IS NULL")
-    .bind(actor.id, today, actor.company_id, pdvId).first<{ id: string; route_stop_id: string; order_index: number }>();
-  const expected = await operationDatabase(c).prepare("SELECT rs.pdv_id,p.name FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id LEFT JOIN visits v ON v.route_stop_id=rs.id AND v.status='COMPLETED' WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND v.id IS NULL AND rs.removed_at IS NULL ORDER BY rs.order_index LIMIT 1")
-    .bind(actor.id, today, actor.company_id).first<{ pdv_id: string; name: string }>();
-  const justification = cleanText(body.justification, 500);
-  if ((!route || expected?.pdv_id !== pdvId) && (justification.length < 10 || justification.length > 500)) {
-    return c.json({ error: expected
-      ? `A sequência esperada começa em ${expected.name}. Informe uma justificativa de 10 a 500 caracteres.`
-      : "Visita fora da rota exige justificativa de 10 a 500 caracteres." }, 422);
+  // Ordem da Rota (rotas-nota-e-importacao/11): sair da ordem, ou da Rota, exige justificativa, nunca bloqueia, e a Visita nasce "a revisar".
+  const stopRows = await operationDatabase(c).prepare(`SELECT rs.id AS route_stop_id,rs.pdv_id,p.name AS pdv_name,
+      EXISTS (SELECT 1 FROM visits v WHERE v.route_stop_id=rs.id AND v.status='COMPLETED') AS completed
+    FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=r.company_id
+    WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND rs.removed_at IS NULL ORDER BY rs.order_index`)
+    .bind(actor.id, today, actor.company_id).all<{ route_stop_id: string; pdv_id: string; pdv_name: string; completed: number }>();
+  const placement = classifyStart(pdvId, stopRows.results.map((stop) => ({ routeStopId: stop.route_stop_id, pdvId: stop.pdv_id, pdvName: stop.pdv_name, completed: stop.completed === 1 })));
+  const justification = cleanText(body.justification, START_JUSTIFICATION_MAX);
+  if (placement.kind !== "in_order" && !justificationLengthOk(justification)) {
+    return c.json({ error: justificationRequiredMessage(placement), code: placement.kind }, 422);
   }
 
   const id = crypto.randomUUID();
@@ -1595,9 +1597,9 @@ app.post("/visits", async (c) => {
     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,'IN_PROGRESS',?9,?10
     WHERE NOT EXISTS (SELECT 1 FROM journey_lunches l WHERE l.journey_id=?6 AND l.company_id=?2 AND l.returned_at IS NULL
       AND EXISTS (SELECT 1 FROM lunch_settings s WHERE s.company_id=?2 AND s.enabled=1))`)
-    .bind(id, actor.company_id, actor.id, pdvId, route?.route_stop_id ?? null, journey.id, today, journey.time_zone, justification || null, publishedChecklist?.id ?? null)];
-  if(!route||expected?.pdv_id!==pdvId)statements.push(db.prepare("INSERT INTO visit_review_flags (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,'route_deviation','BOTH' WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2)")
-    .bind(crypto.randomUUID(),actor.company_id,id));
+    .bind(id, actor.company_id, actor.id, pdvId, placement.routeStopId, journey.id, today, journey.time_zone, justification || null, publishedChecklist?.id ?? null)];
+  if(placement.kind!=="in_order")statements.push(db.prepare("INSERT INTO visit_review_flags (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,?4,'BOTH' WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2)")
+    .bind(crypto.randomUUID(),actor.company_id,id,START_REVIEW_REASONS[placement.kind]));
   const started = await db.batch(statements);
   if (Number(started[0]?.meta.changes) !== 1) return c.json({ error: "Registre o retorno do Almoço antes de iniciar uma Visita", code: "lunch_open" }, 409);
   return c.json({ id, status: "IN_PROGRESS", checklistVersionId: publishedChecklist?.id ?? null }, 201);

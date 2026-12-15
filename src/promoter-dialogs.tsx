@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { AlertTriangle, CloudUpload, Trash2, X } from "lucide-react";
 import type { PendingItem } from "./promoter-drafts";
+import type { StartJustificationKind } from "./route-order";
 import { useBackLayer } from "./use-back-layer";
 
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -57,7 +58,12 @@ type ReasonDialogProps = {
   onSubmit: (reason: string) => Promise<string | null>;
 };
 
-export function JustificationDialog({ online, onClose, onSubmit }: ReasonDialogProps) {
+const JUSTIFICATION_TEXT: Record<StartJustificationKind, { eyebrow: string; text: string }> = {
+  out_of_order: { eyebrow: "Fora de ordem", text: "Este não é o próximo PDV da sua Rota. Informe o motivo para continuar." },
+  off_route: { eyebrow: "Fora da Rota", text: "Este PDV não está na sua Rota de hoje. Informe o motivo para continuar." },
+};
+
+export function JustificationDialog({ kind = "out_of_order", online, onClose, onSubmit }: ReasonDialogProps & { kind?: StartJustificationKind }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -68,8 +74,8 @@ export function JustificationDialog({ online, onClose, onSubmit }: ReasonDialogP
     setBusy(true); setError("");
     try { setError((await onSubmit(reason.trim())) ?? ""); } finally { setBusy(false); }
   }
-  return <PromoterModal eyebrow="Quebra de sequência" title="Explique antes de iniciar" onClose={onClose} busy={busy}>
-    <p>O sistema identificou que este não é o próximo PDV esperado. Informe o motivo para continuar.</p>
+  return <PromoterModal eyebrow={JUSTIFICATION_TEXT[kind].eyebrow} title="Explique antes de iniciar" onClose={onClose} busy={busy}>
+    <p>{JUSTIFICATION_TEXT[kind].text}</p>
     <form onSubmit={submit}>
       <label className="modal-field" htmlFor={fieldId}>Motivo (mínimo de 10 caracteres)</label>
       <textarea id={fieldId} value={reason} onChange={(event) => setReason(event.target.value)} minLength={10} maxLength={500} placeholder="Ex.: o PDV anterior estava fechado" aria-describedby={error ? `${fieldId}-error` : undefined} aria-invalid={error ? true : undefined} />

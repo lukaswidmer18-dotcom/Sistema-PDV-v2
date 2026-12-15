@@ -6,6 +6,7 @@ import { geoFailureMessage, type GeoResult, positionFields, readPositionResult }
 import { requestJson } from "./app-helpers";
 import { type Journey } from "./app-types";
 import type { LunchState } from "./lunch";
+import type { StartJustificationKind } from "./route-order";
 import { ApiError, errorMessage, isNetworkFailure, isRetryableLater } from "./api-client";
 import type { User } from "./app-types";
 import type { PromoterData } from "./use-promoter-data";
@@ -41,7 +42,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
 
   const [visitPhase, setVisitPhase] = useState<ActionPhase>(null);
 
-  const [pendingPdv, setPendingPdv] = useState<string | null>(null);
+  // Visita que pede justificativa antes de começar, e por quê (fora da ordem ou fora da Rota).
+  const [pending, setPending] = useState<{ pdvId: string; kind: StartJustificationKind } | null>(null);
 
   const [showIncomplete, setShowIncomplete] = useState(false);
 
@@ -177,7 +179,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
         const message = errorMessage(cause, "Não foi possível iniciar a Visita");
         if (cause instanceof ApiError && cause.status === 422 && message.toLocaleLowerCase("pt-BR").includes("justificativa")) {
           if (reason) outcome = message;
-          else setPendingPdv(pdvId);
+          else setPending({ pdvId, kind: cause.code === "off_route" ? "off_route" : "out_of_order" });
         } else {
           outcome = message;
           setError(message);
@@ -188,7 +190,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       } finally {
         setStartingPdv(null);
       }
-      setPendingPdv(null);
+      setPending(null);
       await refreshQuietly();
       setTab("Jornada");
     });
@@ -329,8 +331,9 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     visitError,
     startingPdv,
     visitPhase,
-    pendingPdv,
-    setPendingPdv,
+    pendingPdv: pending?.pdvId ?? null,
+    pendingKind: pending?.kind ?? "out_of_order",
+    clearPendingStart: () => setPending(null),
     showIncomplete,
     setShowIncomplete,
     boxes,
