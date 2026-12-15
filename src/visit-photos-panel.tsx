@@ -29,7 +29,8 @@ function limitsText(item: ChecklistItemView): string {
 
 function answerLimitsText(item: ChecklistItemView): string {
   const required = item.required === true || item.required === 1;
-  return `${required ? "Obrigatório" : "Opcional"} · ${item.answer_type === "yes_no" ? "Sim ou Não" : item.answer_type === "text" ? "Texto curto" : item.answer_type === "multiple_choice" ? "Múltipla escolha" : "Resposta"}`;
+  const kind = item.answer_type === "yes_no" ? "Sim ou Não" : item.answer_type === "text" ? "Texto curto" : item.answer_type === "multiple_choice" ? "Múltipla escolha" : "Resposta";
+  return `${required ? "Obrigatório" : "Opcional"} · ${kind}${item.photo_required === true || item.photo_required === 1 ? " · exige foto" : ""}`;
 }
 
 export function VisitPhotosPanel({ visitId }: { visitId: string }) {
@@ -53,7 +54,8 @@ export function VisitPhotosPanel({ visitId }: { visitId: string }) {
   const answerItems = snapshot.checklist ? activeAnswerItems(snapshot.checklist.items) : [];
   const answers = new Map((snapshot.answers ?? []).map((entry) => [entry.itemId, entry.answer]));
   const ordered = [...items, ...answerItems].sort((a, b) => a.position - b.position);
-  const known = new Set(items.map((item) => item.id));
+  // A foto de um item de resposta que exige foto aparece no cartão dele, não entre as de itens desativados.
+  const known = new Set([...items, ...answerItems].map((item) => item.id));
   const others = snapshot.photos.filter((photo) => photo.kind === "checklist" && !known.has(photo.checklistItemId ?? ""));
   return <div className="visit-photos-panel">
     <p className="form-note">{snapshot.checklist ? `Checklist versão ${snapshot.checklist.version} fixada nesta Visita.` : "Esta Visita não tem checklist publicado (iniciada antes da primeira publicação)."}</p>
@@ -67,6 +69,9 @@ export function VisitPhotosPanel({ visitId }: { visitId: string }) {
         return <section className="vs-step" key={item.id} aria-label={item.label}>
           <header className="vs-step-head"><div><h4>{item.label}</h4><p>{answerLimitsText(item)}</p></div><span className="vs-progress">{answered && item.answer_type !== "yes_no" ? "Respondido" : answered ? describeAnswer(answers.get(item.id)) : "Sem resposta"}</span></header>
           {answered && item.answer_type !== "yes_no" ? <p className="vs-answer-text">{describeAnswer(answers.get(item.id))}</p> : null}
+          {item.photo_required === true || item.photo_required === 1
+            ? <PhotoGrid visitId={visitId} label={`Foto da resposta de ${item.label}`} photos={snapshot.photos.filter((photo) => photo.kind === "checklist" && photo.checklistItemId === item.id)} />
+            : null}
         </section>;
       }
       const photos = snapshot.photos.filter((photo) => photo.kind === "checklist" && photo.checklistItemId === item.id);

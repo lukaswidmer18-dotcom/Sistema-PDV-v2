@@ -2,7 +2,7 @@
  * Resposta de item do Checklist (spec checklist-tipos-de-item, ticket 02). Uma função só valida a resposta,
  * e a gravação e o encerramento da Visita usam a mesma: o app e o servidor nunca divergem.
  */
-import { validateChecklistAnswer } from "./visit-domain";
+import { PHOTO_REQUIRED_MESSAGE, PHOTO_WITHOUT_ANSWER_MESSAGE, validateChecklistAnswer } from "./visit-domain";
 import type { ChecklistItemType } from "./checklist-item-types";
 
 /** O item como o banco o guarda (colunas de `checklist_items` que a validação precisa). */
@@ -51,6 +51,11 @@ export function checklistItemErrors(item: StoredChecklistItem, answer: unknown, 
     answer,
     photoCount,
   });
+}
+
+/** O erro é do vínculo entre a resposta e a foto que ela exige (não da resposta em si). */
+export function isPhotoPairingError(error: string): boolean {
+  return error === PHOTO_REQUIRED_MESSAGE || error === PHOTO_WITHOUT_ANSWER_MESSAGE;
 }
 
 /**

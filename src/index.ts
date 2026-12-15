@@ -22,7 +22,7 @@ import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "
 import { createPhotoRoutes } from "./photo-routes";
 import { createChecklistAnswerRoutes } from "./checklist-answer-routes";
 import { loadVisitChecklistAnswers } from "./checklist-answer-storage";
-import { checklistItemErrors, parseStoredAnswer, type StoredChecklistItem } from "./checklist-answer-domain";
+import { checklistItemErrors, isPhotoPairingError, parseStoredAnswer, type StoredChecklistItem } from "./checklist-answer-domain";
 import { R2PhotoStorage } from "./photo-r2-storage";
 import { migratePhotosToR2 } from "./photo-migration";
 import { D1PhotoStorage } from "./photo-storage";
@@ -1766,11 +1766,15 @@ app.patch("/visits/:id/finish", async (c) => {
 
     let completedRequiredChecklistCount = 0;
     const checklistErrors: string[] = [];
+    const photoPairingErrors: string[] = [];
     for (const item of items.results) {
       // A mesma função que valida a resposta ao gravá-la (checklist-answer-domain).
       const errors = checklistItemErrors(item, parseStoredAnswer(item.answer_json), Number(item.photo_count));
       if (!errors.length && item.required) completedRequiredChecklistCount += 1;
-      if (errors.length && item.required) checklistErrors.push(item.label);
+      // Resposta sem a foto que exige (e foto sem resposta) trava o encerramento também no item opcional.
+      const pairing = errors.filter(isPhotoPairingError);
+      if (pairing.length) photoPairingErrors.push(`${pairing[0]}: ${item.label}`);
+      if (errors.length > pairing.length && item.required) checklistErrors.push(item.label);
     }
 
     const validationErrors = validateVisitCompletion({
@@ -1785,6 +1789,7 @@ app.patch("/visits/:id/finish", async (c) => {
       priceCheckCount: Number(formCounts?.price_count ?? 0),
     });
     if (checklistErrors.length) validationErrors.push(`Checklist obrigatório incompleto: ${checklistErrors.join(", ")}`);
+    validationErrors.push(...photoPairingErrors);
     if (validationErrors.length) return c.json({ error: "A Visita ainda não pode ser concluída", details: validationErrors }, 422);
 
     const duplicate = await operationDatabase(c).prepare(`SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2
