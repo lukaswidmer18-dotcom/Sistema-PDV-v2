@@ -110,7 +110,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               </div>
             }
           >
-            <VisitChecklist key={active.id} visitId={active.id} online={online} onReadinessChange={setPhotoGate} />
+            <VisitChecklist key={active.id} visitId={active.id} online={online} outbox={outbox} onReadinessChange={setPhotoGate} />
           </Suspense>
           {closingPending ? (
             <div className="closing-pending" role="status">

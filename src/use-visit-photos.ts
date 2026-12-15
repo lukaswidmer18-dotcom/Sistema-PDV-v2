@@ -8,7 +8,7 @@ import { describeApiError, isNetworkFailure, requestJson } from "./api-client";
 import { PhotoCaptureError, prepareCapturedPhoto } from "./photo-capture";
 import { createOutboxStore, newOutboxEntry, type OutboxEntry } from "./photo-outbox";
 import { flushOutbox, OFFLINE_MESSAGE, SESSION_MESSAGE } from "./photo-upload";
-import { buildProgress, type PendingPhoto, type StepProgress, type VisitPhotosSnapshot, type VisitProgress } from "./visit-photos-model";
+import { buildProgress, type PendingPhoto, type QueuedAnswers, type StepProgress, type VisitPhotosSnapshot, type VisitProgress } from "./visit-photos-model";
 
 export type LocalPhoto = PendingPhoto & { previewUrl: string };
 
@@ -28,7 +28,11 @@ export type VisitPhotosApi = {
   retryAll: () => Promise<void>;
   discard: (clientId: string) => Promise<void>;
   removeUploaded: (photoId: string) => Promise<boolean>;
+  /** Mostra já a resposta que o servidor acabou de confirmar, sem esperar a recarga das etapas. */
+  applyAnswer: (itemId: string, value: unknown) => void;
 };
+
+const NO_QUEUED_ANSWERS: QueuedAnswers = {};
 
 const NO_CONNECTION_REMOVE = "Sem conexão com a internet. Conecte-se para remover a foto.";
 
@@ -37,7 +41,8 @@ function localState(entry: OutboxEntry): PendingPhoto["state"] {
   return entry.lastError ? "failed" : "queued";
 }
 
-export function useVisitPhotos(visitId: string, online: boolean): VisitPhotosApi {
+/** `queuedAnswers` precisa ser estável entre renderizações (useMemo) para a conta do progresso não refazer à toa. */
+export function useVisitPhotos(visitId: string, online: boolean, queuedAnswers: QueuedAnswers = NO_QUEUED_ANSWERS): VisitPhotosApi {
   const store = useMemo(() => createOutboxStore(), []);
   const [snapshot, setSnapshot] = useState<VisitPhotosSnapshot | null>(null);
   const [fromCache, setFromCache] = useState(false);
@@ -190,6 +195,11 @@ export function useVisitPhotos(visitId: string, online: boolean): VisitPhotosApi
     }
   }, [visitId, reload, setBusy, setError]);
 
-  const progress = useMemo(() => snapshot ? buildProgress(snapshot, pending) : null, [snapshot, pending]);
-  return { snapshot, progress, pending, fromCache, loadError, notice, volatileQueue: !store.persistent, busyKeys, errors, reload, capture, retryAll: flush, discard, removeUploaded };
+  const applyAnswer = useCallback((itemId: string, value: unknown) => setSnapshot((current) => current ? {
+    ...current,
+    answers: [...(current.answers ?? []).filter((entry) => entry.itemId !== itemId), { itemId, answer: value, answeredAt: new Date().toISOString() }],
+  } : current), []);
+
+  const progress = useMemo(() => snapshot ? buildProgress(snapshot, pending, queuedAnswers) : null, [snapshot, pending, queuedAnswers]);
+  return { snapshot, progress, pending, fromCache, loadError, notice, volatileQueue: !store.persistent, busyKeys, errors, reload, capture, retryAll: flush, discard, removeUploaded, applyAnswer };
 }

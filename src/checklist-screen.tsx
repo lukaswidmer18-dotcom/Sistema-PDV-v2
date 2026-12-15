@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, Camera, Check, ListChecks, Pencil, P
 import { describeApiError, requestJson } from "./api-client";
 import { PHOTO_COMPANY_CAP_BYTES, formatMegabytes, photoStorageLevel } from "./photo-domain";
 import { useSystemConfirm } from "./system-dialog";
-import { ITEM_TYPE_LABELS, isReleasedType } from "./checklist-item-types";
+import { ITEM_TYPE_LABELS, isReleasedType, itemTypeHint } from "./checklist-item-types";
 import {
   checklistStatus, editorTypeOptions, itemsFromConfig, newEditorItem, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
   type ChecklistConfigResponse, type EditorItem,
@@ -105,6 +105,7 @@ export function ChecklistScreen() {
     <label className="photo-checklist-max"><span>MÍN. DE FOTOS</span><input type="number" min={editing.required ? 1 : 0} max={editing.maxPhotos} value={editing.minPhotos} disabled={!editing.required} onChange={(event) => updateEditing({ minPhotos: Number(event.target.value) })} /></label>
     {!editing.required ? <p className="photo-checklist-note">Item opcional não exige fotos para concluir a Visita.</p> : null}
     </> : null}
+    {itemTypeHint(editing.answerType) ? <p className="photo-checklist-note">{itemTypeHint(editing.answerType)}</p> : null}
     <label className="photo-checklist-check"><input type="checkbox" checked={editing.required} onChange={(event) => updateEditing({ required: event.target.checked, minPhotos: event.target.checked ? Math.max(editing.minPhotos, 1) : 0 })} /> Obrigatório pra concluir a visita</label>
     <label className="photo-checklist-check"><input type="checkbox" checked={editing.active} onChange={(event) => updateEditing({ active: event.target.checked })} /> Item ativo</label>
     <div className="photo-checklist-editor-footer">{items.some((item) => item.localId === editing.localId) ? <button className="photo-checklist-remove" type="button" onClick={() => { setItems(items.filter((item) => item.localId !== editing.localId)); setEditing(null); setDirty(true); }}>Remover item</button> : null}<button className="photo-checklist-close" type="button" aria-label="Cancelar edição" onClick={() => setEditing(null)}><X size={19} /></button><button className="photo-checklist-done" type="button" onClick={finishEdit}><Check size={17} /> Concluído</button></div>

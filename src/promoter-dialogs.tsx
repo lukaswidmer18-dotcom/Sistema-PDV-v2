@@ -111,7 +111,7 @@ type PendingSheetProps = {
   onClose: () => void;
 };
 
-const kindLabel = (item: PendingItem) => item.kind === "form-record" ? "Registro" : item.kind === "finish" ? "Encerramento" : "Encerramento como incompleta";
+const kindLabel = (item: PendingItem) => item.kind === "form-record" ? "Registro" : item.kind === "checklist-answer" ? "Resposta do Checklist" : item.kind === "finish" ? "Encerramento" : "Encerramento como incompleta";
 
 export function PendingSheet({ items, resending, online, notice, onResend, onDiscard, onClose }: PendingSheetProps) {
   const sendable = items.some((item) => !item.rejected);

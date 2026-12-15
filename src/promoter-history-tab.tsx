@@ -1,10 +1,13 @@
 import { formatDate, visitStatusLabel } from "./app-helpers";
-import { Suspense } from "react";
+import { Suspense, lazy, useState } from "react";
 import { EmptyState, VisitScorePanel } from "./app-shared";
 import type { PromoterView } from "./use-promoter-app";
 
+const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
+
 export function HistoryTab({ view }: { view: PromoterView }) {
   const { history, scoreVisitId, setScoreVisitId, online, loading } = view;
+  const [answersVisitId, setAnswersVisitId] = useState<string | null>(null);
   return history.length ? (
     <section className="panel data-panel">
       <div className="table-wrap">
@@ -16,6 +19,7 @@ export function HistoryTab({ view }: { view: PromoterView }) {
               <th>Status</th>
               <th>Caixas</th>
               <th>Nota</th>
+              <th>Respostas</th>
               <th>Motivo</th>
             </tr>
           </thead>
@@ -40,12 +44,31 @@ export function HistoryTab({ view }: { view: PromoterView }) {
                     "Sem nota"
                   )}
                 </td>
+                <td>
+                  {visit.status === "COMPLETED" ? (
+                    <button
+                      className="link-button inline"
+                      type="button"
+                      aria-expanded={answersVisitId === visit.id}
+                      onClick={() => setAnswersVisitId(answersVisitId === visit.id ? null : visit.id)}
+                    >
+                      {answersVisitId === visit.id ? "Ocultar respostas" : online ? "Ver respostas" : "Respostas ao voltar a conexão"}
+                    </button>
+                  ) : (
+                    "—"
+                  )}
+                </td>
                 <td>{visit.incomplete_reason || "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {answersVisitId && online && history.some((visit) => visit.id === answersVisitId) ? (
+        <Suspense fallback={<div className="visits-table-skeleton" aria-label="Carregando respostas"><span className="skeleton-line" /></div>}>
+          <VisitPhotosPanel visitId={answersVisitId} />
+        </Suspense>
+      ) : null}
       {scoreVisitId && history.some((visit) => visit.id === scoreVisitId) ? (
         <Suspense
           fallback={

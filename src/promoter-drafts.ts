@@ -5,7 +5,7 @@
  */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export type PendingKind = "form-record" | "finish" | "incomplete";
+export type PendingKind = "form-record" | "checklist-answer" | "finish" | "incomplete";
 export type PendingItem = {
   id: string;
   kind: PendingKind;
@@ -36,7 +36,7 @@ export type FormDraft = {
 export type FinishDraft = { boxes: string; noProducts: boolean; /** "Todos disponíveis" da etapa de Ruptura. */ allAvailable: boolean; incompleteReason: string };
 type DraftsDocument = { version: 1; forms: Record<string, FormDraft>; finish: Record<string, FinishDraft> };
 
-const PENDING_KINDS: readonly PendingKind[] = ["form-record", "finish", "incomplete"];
+const PENDING_KINDS: readonly PendingKind[] = ["form-record", "checklist-answer", "finish", "incomplete"];
 export const outboxKey = (userId: string) => `primor:outbox:v1:${userId}`;
 export const draftsKey = (userId: string) => `primor:drafts:v1:${userId}`;
 
@@ -101,6 +101,9 @@ export const writeOutbox = (storage: StorageLike, userId: string, items: readonl
 };
 
 /** Encerrar e "não consegui concluir" são exclusivos por Visita: só um deles fica guardado. */
+/** Uma resposta guardada por item e Visita: responder de novo antes de enviar troca a guardada. */
+export const checklistAnswerPendingId = (visitId: string, itemId: string) => `checklist-answer:${visitId}:${itemId}`;
+
 export const closingPendingId = (kind: "finish" | "incomplete", visitId: string) => `${kind}:${visitId}`;
 
 export function upsertPending(items: readonly PendingItem[], item: PendingItem): PendingItem[] {
@@ -116,11 +119,12 @@ export function recordAttempt(items: readonly PendingItem[], id: string, result:
   return items.map((item) => item.id === id ? { ...item, attempts: item.attempts + 1, error: result.error, ...(result.rejected ? { rejected: true } : {}) } : item);
 }
 
-/** Registros primeiro (do mais antigo ao mais novo) e o encerramento por último, senão o servidor recusa registros de Visita já encerrada. */
+/** Registros e respostas primeiro (do mais antigo ao mais novo) e o encerramento por último, senão o servidor recusa registros de Visita já encerrada. */
 export function orderForSending(items: readonly PendingItem[]): PendingItem[] {
   const sendable = items.filter((item) => !item.rejected);
   const byAge = (a: PendingItem, b: PendingItem) => a.createdAt.localeCompare(b.createdAt);
-  return [...sendable.filter((item) => item.kind === "form-record").sort(byAge), ...sendable.filter((item) => item.kind !== "form-record").sort(byAge)];
+  const isRecord = (item: PendingItem) => item.kind === "form-record" || item.kind === "checklist-answer";
+  return [...sendable.filter(isRecord).sort(byAge), ...sendable.filter((item) => !isRecord(item)).sort(byAge)];
 }
 
 function readDrafts(storage: StorageLike, userId: string): DraftsDocument {

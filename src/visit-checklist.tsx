@@ -3,17 +3,19 @@
  * Cada foto é tirada na câmera, reduzida no aparelho, guardada na fila local e enviada; só a foto confirmada pelo servidor
  * conta para encerrar a Visita. A tela avisa o app (`onReadinessChange`) se já pode encerrar e o que falta.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ChangeEvent } from "react";
-import { Camera, CheckCircle2, CloudOff, LockKeyhole, RefreshCw, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, CircleHelp, CloudOff, LockKeyhole, RefreshCw, Trash2 } from "lucide-react";
 import { useSystemConfirm } from "./system-dialog";
+import { useChecklistAnswers, type ChecklistAnswers } from "./use-checklist-answers";
+import type { Outbox } from "./use-outbox";
 import { useVisitPhotos, type LocalPhoto, type VisitPhotosApi } from "./use-visit-photos";
-import { progressLabel, type ServerPhoto, type StepProgress } from "./visit-photos-model";
+import { describeAnswer, progressLabel, queuedAnswersFor, type AnswerStepProgress, type ServerPhoto, type StepProgress } from "./visit-photos-model";
 import "./visit-checklist.css";
 
 export type PhotoGate = { ready: boolean; missing: string[] };
 
-type Props = { visitId: string; online: boolean; onReadinessChange: (gate: PhotoGate) => void };
+type Props = { visitId: string; online: boolean; outbox: Outbox; onReadinessChange: (gate: PhotoGate) => void };
 
 const PENDING_LABEL: Record<LocalPhoto["state"], string> = {
   queued: "Na fila para enviar",
@@ -80,9 +82,46 @@ function StepCard({ step, uploaded, waiting, visitId, api, online, onPick, onRem
   </article>;
 }
 
-export function VisitChecklist({ visitId, online, onReadinessChange }: Props) {
-  const api = useVisitPhotos(visitId, online);
+function answerHint(step: AnswerStepProgress): string {
+  if (step.locked) return "Libera depois da foto da fachada.";
+  if (!step.supported) return "Este tipo de item ainda não pode ser respondido neste aparelho.";
+  return `${step.required ? "Obrigatório" : "Opcional"}: responda Sim ou Não.`;
+}
+
+type AnswerCardProps = { step: AnswerStepProgress; answers: ChecklistAnswers };
+
+/** Item Sim/Não: dois botões grandes. O estado "respondido" aparece em texto, nunca só por cor. */
+function AnswerCard({ step, answers }: AnswerCardProps) {
+  const busy = answers.busyItems.has(step.itemId);
+  const disabled = step.locked || !step.supported || busy;
+  const choose = (value: boolean) => { if (!disabled && step.value !== value) void answers.submit({ id: step.itemId, label: step.label }, value); };
+  return <article className={`vs-step vs-answer${step.answered ? " is-complete" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
+    <header className="vs-step-head">
+      <span className="vs-step-icon" aria-hidden="true">{step.locked ? <LockKeyhole size={18} /> : step.answered ? <CheckCircle2 size={18} /> : <CircleHelp size={18} />}</span>
+      <div><h4>{step.label}</h4><p>{answerHint(step)}</p></div>
+      <span className="vs-progress">{step.answered ? `Respondido: ${describeAnswer(step.value)}` : "Sem resposta"}</span>
+    </header>
+    <div className="vs-answer-buttons" role="group" aria-label={`Resposta de ${step.label}`}>
+      {([[true, "Sim"], [false, "Não"]] as const).map(([value, text]) => <button key={text} type="button" className={`vs-answer-button${step.answered && step.value === value ? " is-selected" : ""}`}
+        aria-pressed={step.answered && step.value === value} disabled={disabled} onClick={() => choose(value)}>{text}</button>)}
+    </div>
+    {step.queued ? <p className="form-note" role="status"><CloudOff size={15} aria-hidden="true" /> Resposta guardada neste aparelho. Ela será enviada quando houver conexão.</p> : null}
+    {answers.errors[step.itemId] ? <p className="form-error" role="alert">{answers.errors[step.itemId]}</p> : null}
+  </article>;
+}
+
+export function VisitChecklist({ visitId, online, outbox, onReadinessChange }: Props) {
+  const queued = useMemo(() => queuedAnswersFor(outbox.items, visitId), [outbox.items, visitId]);
+  const api = useVisitPhotos(visitId, online, queued);
+  const answers = useChecklistAnswers({ visitId, online, outbox, applyAnswer: api.applyAnswer, reload: api.reload });
   const { confirm, dialog } = useSystemConfirm();
+  // Resposta guardada que o servidor acabou de receber (a caixa de saída esvaziou): recarrega para a tela mostrar a confirmada.
+  const queuedCount = Object.keys(queued).length;
+  const lastQueuedCount = useRef(queuedCount);
+  useEffect(() => {
+    if (queuedCount < lastQueuedCount.current) void api.reload();
+    lastQueuedCount.current = queuedCount;
+  }, [queuedCount]);
   const inputRef = useRef<HTMLInputElement>(null);
   const targetRef = useRef<StepProgress | null>(null);
   const { progress, snapshot } = api;
@@ -141,8 +180,10 @@ export function VisitChecklist({ visitId, online, onReadinessChange }: Props) {
     {progress ? <>
       {!progress.hasChecklist ? <p className="form-note">Esta Visita não tem checklist publicado. A foto da fachada é opcional e nenhum item de foto é exigido para encerrar.</p> : null}
       <StepCard {...cardProps} step={progress.facade} uploaded={uploadedBy(progress.facade)} waiting={waitingBy(progress.facade)} />
-      {progress.items.map((step) => <StepCard key={step.key} {...cardProps} step={step} uploaded={uploadedBy(step)} waiting={waitingBy(step)} />)}
-      {progress.hasChecklist && !progress.items.length ? <p className="form-note">O checklist desta Visita não tem itens de foto além da fachada.</p> : null}
+      {[...progress.items, ...progress.answerItems].sort((a, b) => a.position - b.position).map((step) => "itemId" in step
+        ? <AnswerCard key={step.key} step={step} answers={answers} />
+        : <StepCard key={step.key} {...cardProps} step={step} uploaded={uploadedBy(step)} waiting={waitingBy(step)} />)}
+      {progress.hasChecklist && !progress.items.length && !progress.answerItems.length ? <p className="form-note">O checklist desta Visita não tem itens além da foto da fachada.</p> : null}
       {progress.ready
         ? <p className="success-banner" role="status"><CheckCircle2 size={16} aria-hidden="true" /> Fotos e checklist completos. Falta só finalizar a Visita.</p>
         : <div className="vs-missing" role="status"><strong>Falta para encerrar a Visita</strong><ul>{progress.missing.map((entry) => <li key={entry}>{entry}</li>)}</ul></div>}

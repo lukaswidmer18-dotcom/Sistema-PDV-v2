@@ -55,6 +55,8 @@ export type FieldPackage = {
     observation:string|null;observed_price:number|null;competitor_name:string|null;competitor_price:number|null;created_at:string;
     extras:Array<{key:string;label:string;value:string|number|boolean}>;
   }>;
+  /** Respostas já gravadas de itens do Checklist da Visita em andamento (vazio sem Visita em andamento). */
+  checklistAnswers: Array<{ itemId: string; answer: unknown; answeredAt: string }>;
   checklist: { id: string; version: number; items: FieldChecklistItem[] } | null;
   visits: FieldVisit[];
 };
