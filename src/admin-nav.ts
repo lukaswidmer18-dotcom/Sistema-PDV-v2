@@ -1,4 +1,4 @@
-import { type Screen } from "./app-types";
+import { roleIsAdmin, type Role, type Screen } from "./app-types";
 import {
   AlarmClock,
   AlertTriangle,
@@ -40,3 +40,13 @@ export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; grou
   { label: "Degustação", icon: Sparkles, group: "Indicadores" },
   { label: "Auditoria", icon: ShieldCheck, group: "Segurança" },
 ];
+
+const DIRECTORATE_SCREENS: readonly Screen[] = ["Resumo", "Desempenho", "PDVs em atraso", "Auditoria"];
+const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Visitas", "Revisão", "Desempenho", "PDVs em atraso", "Conteúdo"];
+
+/** Itens do menu de cada perfil. A Diretoria não tem Conteúdo; o Supervisor tem, só nas Regiões dele (o servidor limita os dados). */
+export function visibleNavItems(role: Role): typeof navItems {
+  if (role === "diretoria") return navItems.filter((item) => DIRECTORATE_SCREENS.includes(item.label));
+  if (role === "supervisor") return navItems.filter((item) => SUPERVISOR_SCREENS.includes(item.label));
+  return navItems.filter((item) => item.label !== "GPS" || roleIsAdmin(role));
+}

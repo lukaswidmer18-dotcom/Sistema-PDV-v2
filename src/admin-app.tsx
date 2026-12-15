@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { roleIsAdmin, roleLabels, type Screen, type User } from "./app-types";
-import { navItems } from "./admin-nav";
+import { visibleNavItems } from "./admin-nav";
 import { EmptyState, ScreenSkeleton } from "./app-shared";
 import { SummaryScreen } from "./admin-summary-screen";
 import { UsersScreen } from "./admin-users-screen";
@@ -21,6 +21,8 @@ const PerformanceScreen = lazy(() => import("./performance-screen").then((module
 
 const ScoreWeightsScreen = lazy(() => import("./score-weights-screen").then((module) => ({ default: module.ScoreWeightsScreen })));
 
+const ContentScreen = lazy(() => import("./content-screen").then((module) => ({ default: module.ContentScreen })));
+
 const OverdueScreen = lazy(() => import("./overdue-screen").then((module) => ({ default: module.OverdueScreen })));
 
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
@@ -36,19 +38,16 @@ const ImportScreen = lazy(() => import("./import-screen").then((module) => ({ de
 const SecurityLogScreen = lazy(() => import("./security-log-screen").then((module) => ({ default: module.SecurityLogScreen })));
 
 export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const allowed =
-    user.role === "diretoria"
-      ? navItems.filter((item) => ["Resumo", "Desempenho", "PDVs em atraso", "Auditoria"].includes(item.label))
-      : user.role === "supervisor"
-        ? navItems.filter((item) => ["Resumo", "Visitas", "Revisão", "Desempenho", "PDVs em atraso"].includes(item.label))
-        : navItems.filter((item) => item.label !== "GPS" || roleIsAdmin(user.role));
-  const [screen, setScreen] = useState<Screen>(user.role === "supervisor" ? "Revisão" : "Resumo");
+  const allowed = visibleNavItems(user.role);
+  // Link de um recorte do Conteúdo (`?tela=conteudo&...`): reabre a tela com os mesmos filtros.
+  const opensContent = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tela") === "conteudo" && allowed.some((item) => item.label === "Conteúdo");
+  const [screen, setScreen] = useState<Screen>(opensContent ? "Conteúdo" : user.role === "supervisor" ? "Revisão" : "Resumo");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     "Visão geral": true,
     "Operação de campo": true,
     Cadastros: true,
     Indicadores: true,
-    Configuração: false,
+    Configuração: opensContent,
     Segurança: false,
   });
   const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]);
@@ -86,6 +85,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     if (screen === "Desempenho") return <PerformanceScreen aggregateOnly={user.role === "diretoria"} />;
     if (screen === "Pesos da Nota" && roleIsAdmin(user.role)) return <ScoreWeightsScreen />;
     if (screen === "PDVs em atraso") return <OverdueScreen aggregateOnly={user.role === "diretoria"} canEdit={roleIsAdmin(user.role)} />;
+    if (screen === "Conteúdo" && user.role !== "diretoria") return <ContentScreen />;
     if (screen === "Revisão") return <ReviewScreen />;
     if (screen === "Degustação") return <DegustationScreen companyId={user.companyId} canDecide={roleIsAdmin(user.role)} />;
     if (screen === "Visitas") return <VisitsScreen />;

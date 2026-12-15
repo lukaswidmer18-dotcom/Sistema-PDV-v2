@@ -104,6 +104,10 @@
     { "file": "src/performance-domain.ts", "area": "Desempenho" },
     { "file": "src/performance-queries.ts", "area": "Desempenho" },
     { "file": "src/performance-service.ts", "area": "Desempenho" },
+    { "file": "src/content-report-domain.ts", "area": "Conteúdo do painel" },
+    { "file": "src/content-report-service.ts", "area": "Conteúdo do painel" },
+    { "file": "src/content-routes.ts", "area": "Conteúdo do painel" },
+    { "file": "src/admin-nav.ts", "area": "Conteúdo do painel" },
 
     { "file": "src/gps-points.ts", "area": "GPS e acesso à localização" },
     { "file": "src/gps-access.ts", "area": "GPS e acesso à localização" },
@@ -124,7 +128,6 @@
     { "pattern": "src/app-types.ts", "reason": "Só tipos e rótulos compartilhados da interface." },
     { "pattern": "src/promoter-types.ts", "reason": "Só tipos do app do Promotor." },
     { "pattern": "src/field-package.ts", "reason": "Só tipos do pacote de campo." },
-    { "pattern": "src/admin-nav.ts", "reason": "Lista de itens do menu do painel." },
     { "pattern": "src/form-fields-model.ts", "reason": "Tipos e rótulos dos campos de formulário da tela." },
 
     { "pattern": "src/app-helpers.ts", "reason": "Formatação de datas e valores para a tela." },

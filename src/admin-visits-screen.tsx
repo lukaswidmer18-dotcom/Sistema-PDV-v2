@@ -1,12 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { type Visit } from "./app-types";
-import { type FieldPackage } from "./field-package";
-import { formatCurrency, formatDate, requestJson, visitStatusLabel } from "./app-helpers";
-import { EmptyState, ErrorNotice, PanelHeading, VisitScorePanel } from "./app-shared";
-import { formSections } from "./form-fields-model";
+import { formatDate, requestJson, visitStatusLabel } from "./app-helpers";
+import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { AdminLunchPanel } from "./admin-lunch-panel";
-
-const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
+import { VisitDetailPanel } from "./visit-detail-panel";
 
 export function VisitsScreen() {
   const [rows, setRows] = useState<Visit[]>([]);
@@ -15,9 +12,6 @@ export function VisitsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Visit | null>(null);
-  const [records, setRecords] = useState<FieldPackage["formRecords"]>([]);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState("");
   useEffect(() => {
     let current = true;
     setLoading(true);
@@ -39,29 +33,6 @@ export function VisitsScreen() {
       current = false;
     };
   }, [page]);
-  useEffect(() => {
-    if (!selected) {
-      setRecords([]);
-      setDetailError("");
-      return;
-    }
-    let current = true;
-    setDetailLoading(true);
-    setDetailError("");
-    requestJson<{ records: FieldPackage["formRecords"] }>(`/api/visits/${selected.id}/form-records`)
-      .then((data) => {
-        if (current) setRecords(data.records);
-      })
-      .catch((cause) => {
-        if (current) setDetailError(cause instanceof Error ? cause.message : "Não foi possível carregar os registros");
-      })
-      .finally(() => {
-        if (current) setDetailLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [selected?.id]);
   return (
     <section className="panel data-panel">
       <PanelHeading eyebrow="Operação de campo" title="Visitas" />
@@ -139,87 +110,7 @@ export function VisitsScreen() {
         </button>
       </nav>
       <AdminLunchPanel />
-      {selected ? (
-        <section className="visit-detail" aria-label={`Registros da visita em ${selected.pdv_name}`}>
-          <div className="visit-detail-head">
-            <div>
-              <p className="eyebrow">Registros da visita</p>
-              <h3>{selected.pdv_name}</h3>
-              <p>
-                {selected.promoter_name} · {formatDate(selected.started_at)}
-              </p>
-            </div>
-            <button className="ghost-button" type="button" onClick={() => setSelected(null)}>
-              Fechar
-            </button>
-          </div>
-          {detailLoading ? (
-            <div className="visits-table-skeleton" aria-label="Carregando registros">
-              <span className="skeleton-line" />
-              <span className="skeleton-line" />
-            </div>
-          ) : null}
-          {detailError ? (
-            <p className="form-error" role="alert">
-              {detailError}
-            </p>
-          ) : null}
-          {!detailLoading && !detailError ? (
-            records.length ? (
-              <div className="visit-detail-list">
-                {records.map((record) => (
-                  <article key={record.id}>
-                    <div>
-                      <span className="visit-detail-kind">
-                        {formSections.find((section) => section.kind === record.kind)?.title ?? record.kind}
-                      </span>
-                      <strong>{record.product_name ?? "Produto"}</strong>
-                      <small>{formatDate(record.created_at)}</small>
-                    </div>
-                    <p>
-                      {record.kind === "validity"
-                        ? `Validade ${record.expiration_date?.split("-").reverse().join("/") ?? "—"} · ${record.quantity} unidade(s)`
-                        : record.kind === "stockout"
-                          ? record.observation || "Ruptura registrada"
-                          : `Preço observado ${formatCurrency(record.observed_price)}${record.competitor_name ? ` · ${record.competitor_name}: ${formatCurrency(record.competitor_price)}` : ""}`}
-                    </p>
-                    {record.extras.length ? (
-                      <dl>
-                        {record.extras.map((answer) => (
-                          <div key={answer.key}>
-                            <dt>{answer.label}</dt>
-                            <dd>{typeof answer.value === "boolean" ? (answer.value ? "Sim" : "Não") : String(answer.value)}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    ) : null}
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <p className="form-note">Nenhum formulário registrado nesta Visita.</p>
-            )
-          ) : null}
-          <Suspense
-            fallback={
-              <div className="visits-table-skeleton" aria-label="Carregando nota">
-                <span className="skeleton-line" />
-              </div>
-            }
-          >
-            <VisitScorePanel visitId={selected.id} />
-          </Suspense>
-          <Suspense
-            fallback={
-              <div className="visits-table-skeleton" aria-label="Carregando fotos">
-                <span className="skeleton-line" />
-              </div>
-            }
-          >
-            <VisitPhotosPanel visitId={selected.id} />
-          </Suspense>
-        </section>
-      ) : null}
+      {selected ? <VisitDetailPanel visit={selected} onClose={() => setSelected(null)} /> : null}
     </section>
   );
 }
