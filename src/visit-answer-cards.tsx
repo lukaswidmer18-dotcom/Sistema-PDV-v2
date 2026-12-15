@@ -16,7 +16,8 @@ function answerHint(step: AnswerStepProgress): string {
   if (step.locked) return "Libera depois da foto da fachada.";
   if (!step.supported) return "Este tipo de item ainda não pode ser respondido neste aparelho.";
   const kind = step.required ? "Obrigatório" : "Opcional";
-  return step.type === "text" ? `${kind}: escreva até ${TEXT_ANSWER_MAX} caracteres.` : `${kind}: responda Sim ou Não.`;
+  if (step.type === "text") return `${kind}: escreva até ${TEXT_ANSWER_MAX} caracteres.`;
+  return step.type === "multiple_choice" ? `${kind}: escolha uma opção.` : `${kind}: responda Sim ou Não.`;
 }
 
 function StepIcon({ step }: { step: AnswerStepProgress }) {
@@ -99,6 +100,32 @@ function TextCard({ step, answers, visitId }: CardProps & { visitId: string }) {
   </article>;
 }
 
+/** Item de múltipla escolha: lista de seleção única, na ordem do Admin; tocar numa opção envia a resposta. */
+function ChoiceCard({ step, answers }: CardProps) {
+  const busy = answers.busyItems.has(step.itemId);
+  const disabled = step.locked || !step.supported || busy;
+  const choose = (value: string) => { if (!disabled && step.value !== value) void answers.submit({ id: step.itemId, label: step.label }, value); };
+  return <article className={`vs-step vs-answer${step.answered ? " is-complete" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
+    <header className="vs-step-head">
+      <StepIcon step={step} />
+      <div><h4>{step.label}</h4><p>{answerHint(step)}</p></div>
+      <span className="vs-progress">{step.answered ? "Respondido" : "Sem resposta"}</span>
+    </header>
+    <div className="vs-choice-list" role="radiogroup" aria-label={`Resposta de ${step.label}`}>
+      {step.choices.map((choice) => {
+        const selected = step.answered && step.value === choice;
+        return <button key={choice} type="button" role="radio" aria-checked={selected} className={`vs-choice${selected ? " is-selected" : ""}`} disabled={disabled} onClick={() => choose(choice)}>
+          <span className="vs-choice-mark" aria-hidden="true" />{choice}{selected ? <span className="vs-choice-state"> · escolhida</span> : null}
+        </button>;
+      })}
+    </div>
+    <QueuedNote step={step} />
+    {answers.errors[step.itemId] ? <p className="form-error" role="alert">{answers.errors[step.itemId]}</p> : null}
+  </article>;
+}
+
 export function AnswerCard({ step, answers, visitId }: CardProps & { visitId: string }) {
-  return step.type === "text" && step.supported ? <TextCard step={step} answers={answers} visitId={visitId} /> : <YesNoCard step={step} answers={answers} />;
+  if (step.type === "text" && step.supported) return <TextCard step={step} answers={answers} visitId={visitId} />;
+  if (step.type === "multiple_choice" && step.supported) return <ChoiceCard step={step} answers={answers} />;
+  return <YesNoCard step={step} answers={answers} />;
 }

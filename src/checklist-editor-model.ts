@@ -2,7 +2,7 @@
  * Regras do editor de Checklist no cliente (sem React): modelo inicial, conversão do que o servidor devolve,
  * validação do item e o texto de estado (rascunho x versão em uso). O servidor repete toda a validação.
  */
-import { isReleasedType, selectableItemTypes, unreleasedTypeMessage, validateChoices, type ChecklistItemType } from "./checklist-item-types";
+import { CHOICES_MAX, CHOICES_MIN, isReleasedType, selectableItemTypes, unreleasedTypeMessage, validateChoices, type ChecklistItemType } from "./checklist-item-types";
 
 export type EditorItem = {
   localId: string; label: string; required: boolean; active: boolean;
@@ -44,12 +44,47 @@ export function editorTypeOptions(): Array<{ value: ChecklistItemType; label: st
   return selectableItemTypes();
 }
 
+/** Opções da múltipla escolha no editor: troque o tipo e já aparecem as duas linhas mínimas, em branco. */
+function withMinimumChoices(item: EditorItem): EditorItem {
+  if (item.answerType !== "multiple_choice" || item.choices.length >= CHOICES_MIN) return item;
+  return { ...item, choices: [...item.choices, ...Array.from({ length: CHOICES_MIN - item.choices.length }, () => "")] };
+}
+
 /** Item opcional não tem mínimo; item obrigatório tem pelo menos uma foto; o mínimo nunca passa do máximo. */
 export function normalizeItem(item: EditorItem): EditorItem {
+  if (item.answerType === "multiple_choice") return withMinimumChoices(item);
   if (item.answerType !== "photo") return item;
   const maxPhotos = Number.isFinite(item.maxPhotos) ? item.maxPhotos : 1;
   const minPhotos = item.required ? Math.min(Math.max(Math.trunc(item.minPhotos) || 1, 1), Math.max(Math.trunc(maxPhotos), 1)) : 0;
   return { ...item, minPhotos, maxPhotos };
+}
+
+/** O item como será guardado ao concluir a edição: descrição e opções sem espaços nas pontas. */
+export function finalizeItem(item: EditorItem): EditorItem {
+  const label = item.label.trim();
+  return normalizeItem(item.answerType === "multiple_choice" ? { ...item, label, choices: item.choices.map((choice) => choice.trim()) } : { ...item, label });
+}
+
+/** Lista de opções: cada função devolve uma lista nova, sem alterar a recebida. */
+export function setChoice(choices: readonly string[], index: number, value: string): string[] {
+  return choices.map((choice, position) => position === index ? value : choice);
+}
+export function addChoice(choices: readonly string[]): string[] {
+  return choices.length >= CHOICES_MAX ? [...choices] : [...choices, ""];
+}
+export function removeChoice(choices: readonly string[], index: number): string[] {
+  return choices.length <= CHOICES_MIN ? [...choices] : choices.filter((_, position) => position !== index);
+}
+export function moveChoice(choices: readonly string[], index: number, direction: -1 | 1): string[] {
+  const target = index + direction;
+  if (index < 0 || index >= choices.length || target < 0 || target >= choices.length) return [...choices];
+  const next = [...choices];
+  [next[index], next[target]] = [next[target]!, next[index]!];
+  return next;
+}
+/** O que impede as opções de valer, em português, ou null. */
+export function choicesProblem(choices: readonly string[]): string | null {
+  return validateChoices([...choices]).error ?? null;
 }
 
 export function validateEditorItem(item: EditorItem): string | null {

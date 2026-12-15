@@ -28,8 +28,8 @@ export type ChecklistItemView = {
 /** Resposta já gravada no servidor para um item do Checklist. */
 export type ServerAnswer = { itemId: string; answer: unknown; answeredAt: string };
 
-/** Tipos que o app do Promotor já sabe responder. Cresce com o ticket 04 (múltipla escolha). */
-export const ANSWERABLE_TYPES: readonly string[] = ["yes_no", "text"];
+/** Tipos que o app do Promotor já sabe responder: os quatro tipos de item, a Foto vindo pelas etapas de foto. */
+export const ANSWERABLE_TYPES: readonly string[] = ["yes_no", "text", "multiple_choice"];
 
 export type ServerPhoto = {
   id: string;
@@ -90,6 +90,8 @@ export type AnswerStepProgress = {
   position: number;
   type: string;
   label: string;
+  /** Opções da múltipla escolha, na ordem do Admin; vazio nos outros tipos. */
+  choices: string[];
   required: boolean;
   /** O app sabe responder este tipo; se não, a etapa só avisa. */
   supported: boolean;
@@ -145,6 +147,12 @@ export function activeAnswerItems(items: readonly ChecklistItemView[]): Checklis
   return items.filter((item) => item.answer_type !== "photo" && flag(item.active)).slice().sort((a, b) => a.position - b.position);
 }
 
+/** O app responde o tipo; a múltipla escolha também precisa chegar com as opções (resposta antiga do servidor não as traz). */
+function isAnswerable(item: ChecklistItemView): boolean {
+  if (!ANSWERABLE_TYPES.includes(item.answer_type)) return false;
+  return item.answer_type !== "multiple_choice" || (item.choices?.length ?? 0) >= 2;
+}
+
 export function buildProgress(snapshot: VisitPhotosSnapshot, pending: readonly PendingPhoto[], queuedAnswers: QueuedAnswers = {}): VisitProgress {
   const hasChecklist = snapshot.checklist !== null;
   const facadeConfirmed = countFor(snapshot.photos, "facade", null);
@@ -170,8 +178,8 @@ export function buildProgress(snapshot: VisitPhotosSnapshot, pending: readonly P
     const queued = Object.prototype.hasOwnProperty.call(queuedAnswers, item.id);
     const value = queued ? queuedAnswers[item.id] : serverAnswers.get(item.id);
     return {
-      key: item.id, itemId: item.id, position: item.position, type: item.answer_type, label: item.label, required: flag(item.required),
-      supported: ANSWERABLE_TYPES.includes(item.answer_type), locked: !unlocked, answered: value !== undefined && value !== null, value, queued,
+      key: item.id, itemId: item.id, position: item.position, type: item.answer_type, label: item.label, choices: item.choices ?? [], required: flag(item.required),
+      supported: isAnswerable(item), locked: !unlocked, answered: value !== undefined && value !== null, value, queued,
     };
   }) : [];
 

@@ -4,8 +4,9 @@ import { describeApiError, requestJson } from "./api-client";
 import { PHOTO_COMPANY_CAP_BYTES, formatMegabytes, photoStorageLevel } from "./photo-domain";
 import { useSystemConfirm } from "./system-dialog";
 import { ITEM_TYPE_LABELS, isReleasedType, itemTypeHint } from "./checklist-item-types";
+import { ChoicesEditor } from "./checklist-choices-editor";
 import {
-  checklistStatus, editorTypeOptions, itemsFromConfig, newEditorItem, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
+  checklistStatus, editorTypeOptions, finalizeItem, itemsFromConfig, newEditorItem, normalizeItem, templateItems, toDraftPayload, validateEditorItem,
   type ChecklistConfigResponse, type EditorItem,
 } from "./checklist-editor-model";
 import "./checklist-screen.css";
@@ -54,7 +55,7 @@ export function ChecklistScreen() {
   function updateEditing(patch: Partial<EditorItem>) { if (editing) setEditing(normalizeItem({ ...editing, ...patch })); }
   function finishEdit() {
     if (!editing) return;
-    const item = normalizeItem({ ...editing, label: editing.label.trim() });
+    const item = finalizeItem(editing);
     const problem = validateEditorItem(item);
     if (problem) { setError(problem); return; }
     if (items.some((existing) => existing.localId === item.localId)) patchItem(item.localId, item);
@@ -106,6 +107,7 @@ export function ChecklistScreen() {
     {!editing.required ? <p className="photo-checklist-note">Item opcional não exige fotos para concluir a Visita.</p> : null}
     </> : null}
     {itemTypeHint(editing.answerType) ? <p className="photo-checklist-note">{itemTypeHint(editing.answerType)}</p> : null}
+    {editing.answerType === "multiple_choice" ? <ChoicesEditor choices={editing.choices} onChange={(choices) => updateEditing({ choices })} /> : null}
     <label className="photo-checklist-check"><input type="checkbox" checked={editing.required} onChange={(event) => updateEditing({ required: event.target.checked, minPhotos: event.target.checked ? Math.max(editing.minPhotos, 1) : 0 })} /> Obrigatório pra concluir a visita</label>
     <label className="photo-checklist-check"><input type="checkbox" checked={editing.active} onChange={(event) => updateEditing({ active: event.target.checked })} /> Item ativo</label>
     <div className="photo-checklist-editor-footer">{items.some((item) => item.localId === editing.localId) ? <button className="photo-checklist-remove" type="button" onClick={() => { setItems(items.filter((item) => item.localId !== editing.localId)); setEditing(null); setDirty(true); }}>Remover item</button> : null}<button className="photo-checklist-close" type="button" aria-label="Cancelar edição" onClick={() => setEditing(null)}><X size={19} /></button><button className="photo-checklist-done" type="button" onClick={finishEdit}><Check size={17} /> Concluído</button></div>
@@ -115,11 +117,11 @@ export function ChecklistScreen() {
     <header className="photo-checklist-header"><div><p className="eyebrow">Operação de campo</p><h1><ListChecks size={30} /> Checklist de Fotos</h1><p>Define as fotos que o promotor precisa tirar pra concluir uma visita. Vale pra todos os PDVs desta Empresa.</p></div><button className="photo-checklist-new" type="button" onClick={() => { setEditing(newEditorItem(newId())); setError(""); }}><Plus size={20} /> Novo Item</button></header>
     <p className="photo-checklist-note" role="note"><Camera size={15} aria-hidden="true" /> A <strong>foto da fachada</strong> é um item fixo do sistema: é sempre obrigatória e é a primeira etapa de toda Visita. Não precisa cadastrar aqui.</p>
     <div className="photo-checklist-state"><strong>{status.title}</strong><span>{status.detail}</span></div>
-    {unsupported > 0 ? <p className="form-error" role="alert">Esta versão tem {unsupported} {unsupported === 1 ? "item" : "itens"} de outro tipo (texto, Sim/Não ou escolha) que este editor ainda não mostra. Para não perder esses itens, salvar um rascunho a partir dela está bloqueado.</p> : null}
+    {unsupported > 0 ? <p className="form-error" role="alert">Esta versão tem {unsupported} {unsupported === 1 ? "item" : "itens"} de um tipo que este editor não mostra. Para não perder esses itens, salvar um rascunho a partir dela está bloqueado.</p> : null}
     <div className="photo-checklist-list">{items.map((item, index) => <div className="photo-checklist-card" key={item.localId}><div className="photo-checklist-row">
       <div className="photo-checklist-arrows"><button type="button" aria-label={`Mover ${item.label} para cima`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={17} /></button><button type="button" aria-label={`Mover ${item.label} para baixo`} disabled={index === items.length - 1} onClick={() => move(index, 1)}><ArrowDown size={17} /></button></div>
       <button className="photo-checklist-label" type="button" disabled={!isReleasedType(item.answerType)} onClick={() => setEditing({ ...item })}>{item.label}<Pencil size={15} /></button>
-      <span className="photo-checklist-count">{item.answerType !== "photo" ? ITEM_TYPE_LABELS[item.answerType] : `${item.required ? `Mín. ${item.minPhotos} · ` : ""}Máx. ${item.maxPhotos} ${item.maxPhotos === 1 ? "foto" : "fotos"}`}</span>
+      <span className="photo-checklist-count">{item.answerType === "multiple_choice" ? `${ITEM_TYPE_LABELS[item.answerType]} · ${item.choices.length} opções` : item.answerType !== "photo" ? ITEM_TYPE_LABELS[item.answerType] : `${item.required ? `Mín. ${item.minPhotos} · ` : ""}Máx. ${item.maxPhotos} ${item.maxPhotos === 1 ? "foto" : "fotos"}`}</span>
       <button className={`photo-checklist-pill ${item.required ? "required" : "optional"}`} type="button" onClick={() => patchItem(item.localId, { required: !item.required })}>{item.required ? "Obrigatório" : "Opcional"}</button>
       <button className={`photo-checklist-pill ${item.active ? "active" : "inactive"}`} type="button" onClick={() => patchItem(item.localId, { active: !item.active })}>{item.active ? "Ativo" : "Inativo"}</button>
     </div>{editing?.localId === item.localId ? editor : null}</div>)}

@@ -37,3 +37,10 @@
 .vs-counter{margin:0;font-size:var(--pdv-fs-xs);font-weight:var(--pdv-fw-black);text-align:right}
 .vs-counter.is-over{color:var(--pdv-danger-text)}
 .vs-answer-text{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.vs-choice-list{display:grid;gap:8px}
+.vs-choice{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 14px;border:var(--pdv-bw) solid var(--pdv-line);border-radius:var(--pdv-r-lg);background:var(--pdv-card);color:var(--pdv-ink);font:inherit;font-weight:var(--pdv-fw-black);text-align:left;cursor:pointer}
+.vs-choice-mark{flex:none;width:18px;height:18px;border:2px solid var(--pdv-line);border-radius:50%}
+.vs-choice.is-selected{border-color:var(--pdv-success-text);background:var(--pdv-success-bg);color:var(--pdv-success-text)}
+.vs-choice.is-selected .vs-choice-mark{border-color:var(--pdv-success-text);background:var(--pdv-success-text)}
+.vs-choice:disabled{background:var(--pdv-disabled-bg);color:var(--pdv-disabled-ink);cursor:not-allowed}
+.vs-choice:focus-visible{outline:3px solid var(--pdv-accent-text);outline-offset:2px}

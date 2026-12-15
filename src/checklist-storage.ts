@@ -48,7 +48,7 @@ function parseChoices(json: string | null): string[] | null {
   } catch { return null; }
 }
 
-const UNSUPPORTED_DRAFT_MESSAGE = "Este checklist contém itens de outros tipos (texto, Sim/Não ou escolha) que o editor ainda não suporta. Eles seriam perdidos; a edição foi bloqueada.";
+const UNSUPPORTED_DRAFT_MESSAGE = "Este checklist contém itens de um tipo que o editor não suporta. Eles seriam perdidos; a edição foi bloqueada.";
 const UNRELEASED_ITEMS_SQL = `SELECT COUNT(*) AS n FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND answer_type NOT IN (${typesForSql()})`;
 
 /** Salva a lista inteira como rascunho (cria o rascunho se não existir). */
