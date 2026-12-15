@@ -22,7 +22,8 @@ type Args = {
 export type ChecklistAnswers = {
   busyItems: ReadonlySet<string>;
   errors: Readonly<Record<string, string>>;
-  submit: (item: AnswerTarget, value: unknown) => Promise<void>;
+  /** Devolve true quando a resposta foi enviada ou guardada no aparelho; false quando foi recusada ou não coube. */
+  submit: (item: AnswerTarget, value: unknown) => Promise<boolean>;
 };
 
 const KEEP_FAILED = "Não foi possível guardar a resposta neste aparelho. Mantenha esta tela aberta e responda de novo.";
@@ -41,33 +42,35 @@ export function useChecklistAnswers({ visitId, online, outbox, applyAnswer, relo
     return { ...current, [itemId]: message };
   }), []);
 
-  const submit = useCallback(async (item: AnswerTarget, value: unknown) => {
+  const submit = useCallback(async (item: AnswerTarget, value: unknown): Promise<boolean> => {
     setBusy(item.id, true);
     setError(item.id, "");
     const pendingId = checklistAnswerPendingId(visitId, item.id);
     const payload = { itemId: item.id, answer: value, clientId: crypto.randomUUID() };
-    const keepForLater = (cause: unknown) => {
+    const keepForLater = (cause: unknown): boolean => {
       const kept = outbox.enqueue({
         id: pendingId, kind: "checklist-answer", visitId, createdAt: new Date().toISOString(), attempts: 0,
         label: `Checklist · ${item.label}`, payload, ...(cause ? { error: errorMessage(cause, "") } : {}),
       });
       if (!kept) setError(item.id, KEEP_FAILED);
+      return kept;
     };
     try {
-      if (!online) { keepForLater(null); return; }
+      if (!online) return keepForLater(null);
       try {
         await requestJson(`/api/visits/${visitId}/checklist-answers`, { method: "POST", body: JSON.stringify(payload) });
       } catch (cause) {
-        if (isRetryableLater(cause)) { keepForLater(cause); return; }
+        if (isRetryableLater(cause)) return keepForLater(cause);
         setError(item.id, errorMessage(cause, "Não foi possível enviar a resposta."));
         // Item desativado ou Visita encerrada: a tela precisa se atualizar para refletir o que o servidor diz.
         if (cause instanceof ApiError && (cause.status === 404 || cause.status === 422)) void reload().catch(() => undefined);
-        return;
+        return false;
       }
       // O servidor já tem esta resposta: uma versão mais antiga guardada para este item não vale mais.
       if (outbox.items.some((entry) => entry.id === pendingId)) outbox.discard(pendingId);
       applyAnswer(item.id, value);
       void reload().catch(() => undefined);
+      return true;
     } finally {
       setBusy(item.id, false);
     }

@@ -5,7 +5,7 @@
  * Refazer troca a resposta: a anterior sai com um `record_removed` e as duas ficam na trilha de eventos.
  */
 import { batchWithSequenceRetry } from "./form-record-storage";
-import { parseStoredAnswer, submittedAnswerErrors, type StoredChecklistItem } from "./checklist-answer-domain";
+import { normalizeSubmittedAnswer, parseStoredAnswer, submittedAnswerErrors, type StoredChecklistItem } from "./checklist-answer-domain";
 
 export type RecordAnswerResult =
   | { status: "recorded"; answerId: string; eventId: string; replaced: boolean }
@@ -42,13 +42,14 @@ async function attempt(db: D1Database, input: RecordAnswerInput): Promise<Record
   const item = await db.prepare(`SELECT ${ITEM_COLUMNS} FROM checklist_items WHERE id=?1 AND company_id=?2 AND checklist_version_id=?3 AND active=1`)
     .bind(input.itemId, input.companyId, visit.checklist_version_id).first<StoredChecklistItem>();
   if (!item) return { status: "item_not_found" };
-  const errors = submittedAnswerErrors(item, input.answer);
+  const answer = normalizeSubmittedAnswer(item, input.answer);
+  const errors = submittedAnswerErrors(item, answer);
   if (errors.length) return { status: "invalid", errors };
 
   const existing = await db.prepare("SELECT id,event_id FROM visit_checklist_answers WHERE company_id=?1 AND visit_id=?2 AND checklist_item_id=?3")
     .bind(input.companyId, input.visitId, item.id).first<ExistingAnswer>();
   const answerId = crypto.randomUUID();
-  const answerJson = JSON.stringify(input.answer);
+  const answerJson = JSON.stringify(answer);
   const now = new Date().toISOString();
   const nextSequence = "COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1)";
   try {
@@ -61,7 +62,7 @@ async function attempt(db: D1Database, input: RecordAnswerInput): Promise<Record
       ] : []),
       db.prepare(`INSERT INTO visit_events (id,company_id,visit_id,sequence_number,event_type,happened_at,format_version,payload_json)
         VALUES (?1,?2,?3,${nextSequence},'checklist_answered',?4,1,?5)`)
-        .bind(input.clientId, input.companyId, input.visitId, now, JSON.stringify({ checklistItemId: item.id, checklistVersionId: visit.checklist_version_id, answer: input.answer })),
+        .bind(input.clientId, input.companyId, input.visitId, now, JSON.stringify({ checklistItemId: item.id, checklistVersionId: visit.checklist_version_id, answer })),
       db.prepare("INSERT INTO visit_checklist_answers (id,company_id,visit_id,event_id,checklist_version_id,checklist_item_id,answer_json) VALUES (?1,?2,?3,?4,?5,?6,?7)")
         .bind(answerId, input.companyId, input.visitId, input.clientId, visit.checklist_version_id, item.id, answerJson),
     ]);

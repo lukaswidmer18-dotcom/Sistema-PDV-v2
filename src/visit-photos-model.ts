@@ -28,8 +28,8 @@ export type ChecklistItemView = {
 /** Resposta já gravada no servidor para um item do Checklist. */
 export type ServerAnswer = { itemId: string; answer: unknown; answeredAt: string };
 
-/** Tipos que o app do Promotor já sabe responder. Cresce com os tickets 03 e 04 (texto e múltipla escolha). */
-export const ANSWERABLE_TYPES: readonly string[] = ["yes_no"];
+/** Tipos que o app do Promotor já sabe responder. Cresce com o ticket 04 (múltipla escolha). */
+export const ANSWERABLE_TYPES: readonly string[] = ["yes_no", "text"];
 
 export type ServerPhoto = {
   id: string;

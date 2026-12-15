@@ -54,6 +54,14 @@ export function checklistItemErrors(item: StoredChecklistItem, answer: unknown, 
 }
 
 /**
+ * A resposta como será gravada: o texto curto perde os espaços das pontas (o contador e o limite valem para o texto
+ * limpo). Os demais tipos seguem como chegaram.
+ */
+export function normalizeSubmittedAnswer(item: StoredChecklistItem, answer: unknown): unknown {
+  return item.answer_type === "text" && typeof answer === "string" ? answer.trim() : answer;
+}
+
+/**
  * Erros de uma resposta que o Promotor está enviando agora. A resposta tem de existir (um item opcional também não
  * aceita resposta vazia: para "não responder", basta não enviar) e o item de Foto não recebe resposta, só fotos.
  * A foto que a resposta exige (ticket 05) é conferida no encerramento, não aqui.
