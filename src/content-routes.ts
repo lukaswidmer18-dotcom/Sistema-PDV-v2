@@ -3,6 +3,7 @@
  *
  *  GET /content/filters  Regiões e Promotores que o perfil pode escolher (Admin: Empresa toda; Supervisor: a Região dele)
  *  GET /content/boxes    relatório Caixas abertas: por Promotor, por PDV ou lista de Visitas (50 por página)
+ *  GET /content/validity relatório de Validade: por Produto, por PDV ou lista de registros (50 por página)
  *
  * Perfis: Admin e Supervisor. Diretoria e Promotor recebem 403, anônimo 401. A Empresa vem sempre da sessão.
  * Nenhuma resposta traz coordenada ou posição (a área Conteúdo nunca vira rastro).
@@ -11,6 +12,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { parseContentFilters } from "./content-report-domain";
 import { loadBoxesReport, loadFilterOptions, missingFilterTarget, type ContentScope } from "./content-report-service";
+import { parseValidityFilters } from "./content-validity-domain";
+import { loadValidityReport } from "./content-validity-service";
 import { companyLocalDate } from "./performance-service";
 import { supervisorRegion } from "./review-queue";
 
@@ -56,6 +59,17 @@ export function createContentRoutes<E extends ContentEnv>(deps: ContentRouteDeps
     const missing = await missingFilterTarget(auth.db, auth.scope, filters.value);
     if (missing) return c.json({ error: missing }, 404);
     return c.json(await loadBoxesReport(auth.db, auth.scope, filters.value), 200, PRIVATE);
+  });
+
+  routes.get("/content/validity", async (c) => {
+    const auth = await authorize(c);
+    if ("error" in auth) return auth.error;
+    const today = await companyLocalDate(auth.db, auth.scope.companyId);
+    const filters = parseValidityFilters(c.req.query(), today);
+    if (!filters.ok) return c.json({ error: filters.error }, 400);
+    const missing = await missingFilterTarget(auth.db, auth.scope, filters.value);
+    if (missing) return c.json({ error: missing }, 404);
+    return c.json(await loadValidityReport(auth.db, auth.scope, filters.value), 200, PRIVATE);
   });
 
   return routes;

@@ -14,16 +14,18 @@ export type ContentView = "promoters" | "pdvs" | "visits";
 export type ContentSituation = "all" | "completed";
 export type SortDirection = "asc" | "desc";
 
-export type ContentFilters = {
+export type ContentFilters<V extends string = ContentView> = {
   from: string;
   to: string;
   regionId: string | null;
   promoterId: string | null;
   pdvId: string | null;
+  /** Produto (só nos relatórios que o usam). */
+  productId: string | null;
   /** Busca por nome ou Clifor do PDV. */
   pdvQuery: string;
   situation: ContentSituation;
-  view: ContentView;
+  view: V;
   sort: string;
   dir: SortDirection;
   page: number;
@@ -37,7 +39,12 @@ export const BOXES_SORTS: Record<ContentView, { default: string; dir: SortDirect
   visits: { default: "day", dir: "desc", keys: ["day", "promoter", "pdv", "situation", "boxes"] },
 };
 
-export type FiltersResult = { ok: true; value: ContentFilters } | { ok: false; error: string };
+export type ViewSorts = { default: string; dir: SortDirection; keys: readonly string[] };
+/** O que cada relatório define: a visão de abertura e as colunas ordenáveis de cada visão. */
+export type ReportSpec<V extends string> = { defaultView: V; views: Readonly<Record<V, ViewSorts>> };
+export const BOXES_SPEC: ReportSpec<ContentView> = { defaultView: "promoters", views: BOXES_SORTS };
+
+export type FiltersResult<V extends string = ContentView> = { ok: true; value: ContentFilters<V> } | { ok: false; error: string };
 type RawQuery = Readonly<Record<string, string | undefined>>;
 
 function utcDate(value: string): Date {
@@ -112,7 +119,7 @@ function parsePage(raw: string | undefined): number | null {
 }
 
 /** Valida os filtros que chegam no endereço. `today` é o dia local da Empresa (padrão do período: mês corrente). */
-export function parseContentFilters(query: RawQuery, today: string, defaultView: ContentView = "promoters"): FiltersResult {
+export function parseReportFilters<V extends string>(query: RawQuery, today: string, spec: ReportSpec<V>): FiltersResult<V> {
   const fallback = periodForShortcut("month", today);
   const from = query.from?.trim() || fallback.from;
   const to = query.to?.trim() || fallback.to;
@@ -120,10 +127,10 @@ export function parseContentFilters(query: RawQuery, today: string, defaultView:
   if (problem) return { ok: false, error: problem };
   const situation = query.situation ?? "all";
   if (situation !== "all" && situation !== "completed") return { ok: false, error: "Situação da Visita inválida." };
-  const requestedView = query.view ?? defaultView;
-  if (!Object.hasOwn(BOXES_SORTS, requestedView)) return { ok: false, error: "Visão do relatório inválida." };
-  const view = requestedView as ContentView;
-  const sorts = BOXES_SORTS[view];
+  const requestedView = query.view ?? spec.defaultView;
+  if (!Object.hasOwn(spec.views, requestedView)) return { ok: false, error: "Visão do relatório inválida." };
+  const view = requestedView as V;
+  const sorts = spec.views[view];
   const sort = query.sort || sorts.default;
   if (!sorts.keys.includes(sort)) return { ok: false, error: "Coluna de ordenação inválida." };
   const dir = query.dir ?? (sort === sorts.default ? sorts.dir : "asc");
@@ -136,26 +143,36 @@ export function parseContentFilters(query: RawQuery, today: string, defaultView:
     ok: true,
     value: {
       from, to, regionId: query.regionId || null, promoterId: query.promoterId || null, pdvId: query.pdvId || null,
-      pdvQuery, situation, view, sort, dir, page,
+      productId: query.productId || null, pdvQuery, situation, view, sort, dir, page,
     },
   };
 }
 
+/** Filtros de Caixas abertas (visão de abertura: por Promotor). */
+export function parseContentFilters(query: RawQuery, today: string, defaultView: ContentView = "promoters"): FiltersResult {
+  return parseReportFilters(query, today, { ...BOXES_SPEC, defaultView });
+}
+
 /** Endereço dos filtros: só o que difere do padrão da visão, para o link ficar curto. */
-export function contentSearchParams(filters: ContentFilters, today: string): URLSearchParams {
+export function reportSearchParams<V extends string>(filters: ContentFilters<V>, today: string, spec: ReportSpec<V>): URLSearchParams {
   const params = new URLSearchParams();
   const month = periodForShortcut("month", today);
   if (filters.from !== month.from || filters.to !== month.to) { params.set("from", filters.from); params.set("to", filters.to); }
   if (filters.regionId) params.set("regionId", filters.regionId);
   if (filters.promoterId) params.set("promoterId", filters.promoterId);
   if (filters.pdvId) params.set("pdvId", filters.pdvId);
+  if (filters.productId) params.set("productId", filters.productId);
   if (filters.pdvQuery) params.set("q", filters.pdvQuery);
   if (filters.situation !== "all") params.set("situation", filters.situation);
-  if (filters.view !== "promoters") params.set("view", filters.view);
-  const sorts = BOXES_SORTS[filters.view];
+  if (filters.view !== spec.defaultView) params.set("view", filters.view);
+  const sorts = spec.views[filters.view];
   if (filters.sort !== sorts.default || filters.dir !== sorts.dir) { params.set("sort", filters.sort); params.set("dir", filters.dir); }
   if (filters.page > 1) params.set("page", String(filters.page));
   return params;
+}
+
+export function contentSearchParams(filters: ContentFilters, today: string): URLSearchParams {
+  return reportSearchParams(filters, today, BOXES_SPEC);
 }
 
 /** Texto do aviso "dados até hh:mm" a partir do instante da consulta. */
