@@ -2,7 +2,7 @@
  * Regras do editor de Checklist no cliente (sem React): modelo inicial, conversão do que o servidor devolve,
  * validação do item e o texto de estado (rascunho x versão em uso). O servidor repete toda a validação.
  */
-import { CHOICES_MAX, CHOICES_MIN, isReleasedType, selectableItemTypes, unreleasedTypeMessage, validateChoices, type ChecklistItemType } from "./checklist-item-types";
+import { CHOICES_MAX, CHOICES_MIN, ITEM_TYPE_LABELS, isReleasedType, selectableItemTypes, unreleasedTypeMessage, validateChoices, type ChecklistItemType } from "./checklist-item-types";
 
 export type EditorItem = {
   localId: string; label: string; required: boolean; active: boolean;
@@ -56,7 +56,18 @@ export function normalizeItem(item: EditorItem): EditorItem {
   if (item.answerType !== "photo") return item;
   const maxPhotos = Number.isFinite(item.maxPhotos) ? item.maxPhotos : 1;
   const minPhotos = item.required ? Math.min(Math.max(Math.trunc(item.minPhotos) || 1, 1), Math.max(Math.trunc(maxPhotos), 1)) : 0;
-  return { ...item, minPhotos, maxPhotos };
+  // O item de Foto não usa a marca "exige foto": a foto é a própria resposta.
+  return { ...item, photoRequired: false, minPhotos, maxPhotos };
+}
+
+/** Explica a marca "a resposta exige foto" ao Admin (só os tipos que não são Foto a têm). */
+export const PHOTO_REQUIRED_HINT = "Uma foto, tirada pela câmera no mesmo cartão do item. A Visita só encerra com a resposta e a foto. Se o item for opcional e o Promotor responder, a foto passa a ser exigida; se ele não responder, nada trava.";
+
+/** Texto da linha do item na lista do editor: o tipo (com as opções) e, quando vale, "exige foto". */
+export function itemListSummary(item: EditorItem): string {
+  if (item.answerType === "photo") return `${item.required ? `Mín. ${item.minPhotos} · ` : ""}Máx. ${item.maxPhotos} ${item.maxPhotos === 1 ? "foto" : "fotos"}`;
+  const base = item.answerType === "multiple_choice" ? `${ITEM_TYPE_LABELS[item.answerType]} · ${item.choices.length} opções` : ITEM_TYPE_LABELS[item.answerType];
+  return item.photoRequired ? `${base} · exige foto` : base;
 }
 
 /** O item como será guardado ao concluir a edição: descrição e opções sem espaços nas pontas. */

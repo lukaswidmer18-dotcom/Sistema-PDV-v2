@@ -5,7 +5,7 @@ import {
 import { makeJpeg } from "./photo-fixture";
 
 const uuid = "3f1b7c0e-5d2a-4c8b-9e61-0a1b2c3d4e5f";
-const baseRules: PhotoRuleContext = { kind: "checklist", hasChecklist: true, item: { active: true, maxPhotos: 2 }, facadeCount: 1, itemPhotoCount: 0, usedBytes: 0, incomingBytes: 1000, capBytes: 10_000 };
+const baseRules: PhotoRuleContext = { kind: "checklist", hasChecklist: true, item: { active: true, maxPhotos: 2, acceptsPhotos: true }, facadeCount: 1, itemPhotoCount: 0, usedBytes: 0, incomingBytes: 1000, capBytes: 10_000 };
 
 describe("inspectJpeg", () => {
   it("aceita JPEG com marcador de fim, mesmo com zeros de preenchimento", () => {
@@ -52,9 +52,9 @@ describe("evaluatePhotoRules", () => {
     expect(evaluatePhotoRules({ ...baseRules, kind: "facade", facadeCount: 1 })).toMatchObject({ code: "max_photos" });
     expect(evaluatePhotoRules({ ...baseRules, kind: "facade", facadeCount: 0 })).toBeNull();
     expect(evaluatePhotoRules({ ...baseRules, item: null })).toMatchObject({ code: "item_not_found" });
-    expect(evaluatePhotoRules({ ...baseRules, item: { active: false, maxPhotos: 2 } })).toMatchObject({ code: "item_inactive" });
+    expect(evaluatePhotoRules({ ...baseRules, item: { active: false, maxPhotos: 2, acceptsPhotos: true } })).toMatchObject({ code: "item_inactive" });
     expect(evaluatePhotoRules({ ...baseRules, itemPhotoCount: 2 })).toMatchObject({ code: "max_photos", message: "Este item aceita no máximo 2 fotos." });
-    expect(evaluatePhotoRules({ ...baseRules, item: { active: true, maxPhotos: 1 }, itemPhotoCount: 1 })?.message).toBe("Este item aceita no máximo 1 foto.");
+    expect(evaluatePhotoRules({ ...baseRules, item: { active: true, maxPhotos: 1, acceptsPhotos: true }, itemPhotoCount: 1 })?.message).toBe("Este item aceita no máximo 1 foto.");
     expect(evaluatePhotoRules({ ...baseRules, hasChecklist: false })).toMatchObject({ code: "no_checklist" });
   });
   it("recusa com 507 e mensagem em português ao passar do teto, sem truncar", () => {

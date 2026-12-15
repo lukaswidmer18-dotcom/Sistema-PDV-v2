@@ -158,6 +158,10 @@ export function validatePriceCheck(input: PriceCheckInput): string[] {
   return errors;
 }
 
+/** Mensagens do vínculo entre a resposta e a foto que ela exige (ticket 05); o encerramento as reconhece pelo texto. */
+export const PHOTO_REQUIRED_MESSAGE = "Foto obrigatória para esta resposta";
+export const PHOTO_WITHOUT_ANSWER_MESSAGE = "Foto sem resposta: responda o item ou remova a foto";
+
 export function validateChecklistAnswer(input: ChecklistAnswerInput): string[] {
   const { definition, answer } = input;
   const photoCount = input.photoCount ?? 0;
@@ -186,7 +190,11 @@ export function validateChecklistAnswer(input: ChecklistAnswerInput): string[] {
     && (typeof answer !== "string" || !definition.choices?.includes(answer))) {
     errors.push("Escolha uma opção válida");
   }
-  if (definition.photoRequired && photoCount < 1) errors.push("Foto obrigatória para esta resposta");
+  if (definition.photoRequired) {
+    // A foto e a resposta andam juntas: responder exige a foto, e foto sem resposta não fica solta.
+    if (hasAnswer && photoCount < 1) errors.push(PHOTO_REQUIRED_MESSAGE);
+    if (!hasAnswer && photoCount >= 1) errors.push(PHOTO_WITHOUT_ANSWER_MESSAGE);
+  }
   return errors;
 }
 

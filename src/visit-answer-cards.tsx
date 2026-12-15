@@ -8,16 +8,25 @@ import { CheckCircle2, CircleHelp, CloudOff, LockKeyhole } from "lucide-react";
 import { TEXT_ANSWER_MAX, textAnswerProblem, textCounterLabel } from "./checklist-item-types";
 import { browserDraftStorage, clearTextDraft, loadTextDraft, saveTextDraft } from "./checklist-text-draft";
 import type { ChecklistAnswers } from "./use-checklist-answers";
+import { AnswerPhoto, type PhotoUi, type StepPhotos } from "./visit-photo-attachment";
 import { describeAnswer, type AnswerStepProgress } from "./visit-photos-model";
 
-type CardProps = { step: AnswerStepProgress; answers: ChecklistAnswers };
+/** As peças para a foto que a resposta exige: as fotos do item e o que a tela de fotos oferece. */
+export type AnswerPhotoProps = { photos: StepPhotos; ui: PhotoUi };
+type CardProps = { step: AnswerStepProgress; answers: ChecklistAnswers; photo?: AnswerPhotoProps };
+
+/** A foto que a resposta exige, no fim do cartão (nada quando o item não a exige). */
+function PhotoSlot({ step, photo }: { step: AnswerStepProgress; photo?: AnswerPhotoProps }) {
+  return photo && step.photo ? <AnswerPhoto step={step} photos={photo.photos} ui={photo.ui} /> : null;
+}
 
 function answerHint(step: AnswerStepProgress): string {
   if (step.locked) return "Libera depois da foto da fachada.";
   if (!step.supported) return "Este tipo de item ainda não pode ser respondido neste aparelho.";
   const kind = step.required ? "Obrigatório" : "Opcional";
-  if (step.type === "text") return `${kind}: escreva até ${TEXT_ANSWER_MAX} caracteres.`;
-  return step.type === "multiple_choice" ? `${kind}: escolha uma opção.` : `${kind}: responda Sim ou Não.`;
+  const photo = step.photo ? " A resposta exige foto." : "";
+  if (step.type === "text") return `${kind}: escreva até ${TEXT_ANSWER_MAX} caracteres.${photo}`;
+  return (step.type === "multiple_choice" ? `${kind}: escolha uma opção.` : `${kind}: responda Sim ou Não.`) + photo;
 }
 
 function StepIcon({ step }: { step: AnswerStepProgress }) {
@@ -29,7 +38,7 @@ function QueuedNote({ step }: { step: AnswerStepProgress }) {
 }
 
 /** Item Sim/Não: dois botões grandes. */
-function YesNoCard({ step, answers }: CardProps) {
+function YesNoCard({ step, answers, photo }: CardProps) {
   const busy = answers.busyItems.has(step.itemId);
   const disabled = step.locked || !step.supported || busy;
   const choose = (value: boolean) => { if (!disabled && step.value !== value) void answers.submit({ id: step.itemId, label: step.label }, value); };
@@ -45,11 +54,12 @@ function YesNoCard({ step, answers }: CardProps) {
     </div>
     <QueuedNote step={step} />
     {answers.errors[step.itemId] ? <p className="form-error" role="alert">{answers.errors[step.itemId]}</p> : null}
+    <PhotoSlot step={step} photo={photo} />
   </article>;
 }
 
 /** Item de texto curto: campo com contador e rascunho no aparelho até a resposta ser enviada. */
-function TextCard({ step, answers, visitId }: CardProps & { visitId: string }) {
+function TextCard({ step, answers, visitId, photo }: CardProps & { visitId: string }) {
   const storage = useMemo(browserDraftStorage, []);
   const saved = typeof step.value === "string" ? step.value : "";
   const [text, setText] = useState(() => loadTextDraft(storage, visitId, step.itemId) ?? saved);
@@ -97,11 +107,12 @@ function TextCard({ step, answers, visitId }: CardProps & { visitId: string }) {
     <button className="primary-button" type="button" disabled={!canSend} onClick={() => void send()}>{busy ? "Enviando..." : step.answered ? "Atualizar resposta" : "Salvar resposta"}</button>
     <QueuedNote step={step} />
     {answers.errors[step.itemId] ? <p className="form-error" role="alert">{answers.errors[step.itemId]}</p> : null}
+    <PhotoSlot step={step} photo={photo} />
   </article>;
 }
 
 /** Item de múltipla escolha: lista de seleção única, na ordem do Admin; tocar numa opção envia a resposta. */
-function ChoiceCard({ step, answers }: CardProps) {
+function ChoiceCard({ step, answers, photo }: CardProps) {
   const busy = answers.busyItems.has(step.itemId);
   const disabled = step.locked || !step.supported || busy;
   const choose = (value: string) => { if (!disabled && step.value !== value) void answers.submit({ id: step.itemId, label: step.label }, value); };
@@ -121,11 +132,12 @@ function ChoiceCard({ step, answers }: CardProps) {
     </div>
     <QueuedNote step={step} />
     {answers.errors[step.itemId] ? <p className="form-error" role="alert">{answers.errors[step.itemId]}</p> : null}
+    <PhotoSlot step={step} photo={photo} />
   </article>;
 }
 
-export function AnswerCard({ step, answers, visitId }: CardProps & { visitId: string }) {
-  if (step.type === "text" && step.supported) return <TextCard step={step} answers={answers} visitId={visitId} />;
-  if (step.type === "multiple_choice" && step.supported) return <ChoiceCard step={step} answers={answers} />;
-  return <YesNoCard step={step} answers={answers} />;
+export function AnswerCard({ step, answers, visitId, photo }: CardProps & { visitId: string }) {
+  if (step.type === "text" && step.supported) return <TextCard step={step} answers={answers} visitId={visitId} photo={photo} />;
+  if (step.type === "multiple_choice" && step.supported) return <ChoiceCard step={step} answers={answers} photo={photo} />;
+  return <YesNoCard step={step} answers={answers} photo={photo} />;
 }

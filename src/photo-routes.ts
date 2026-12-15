@@ -111,11 +111,11 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
         : fail(c, 409, "client_conflict", "Este identificador já foi usado por outra foto. Tire a foto de novo.");
     }
 
-    let item: { active: boolean; maxPhotos: number } | null = null;
+    let item: { active: boolean; maxPhotos: number; acceptsPhotos: boolean } | null = null;
     if (fields.kind === "checklist" && visit.checklist_version_id) {
-      const row = await db.prepare("SELECT active,max_photos FROM checklist_items WHERE id=?1 AND company_id=?2 AND checklist_version_id=?3")
-        .bind(fields.checklistItemId, actor.company_id, visit.checklist_version_id).first<{ active: number; max_photos: number | null }>();
-      item = row ? { active: Boolean(row.active), maxPhotos: Number(row.max_photos ?? 1) } : null;
+      const row = await db.prepare("SELECT active,max_photos,answer_type,photo_required FROM checklist_items WHERE id=?1 AND company_id=?2 AND checklist_version_id=?3")
+        .bind(fields.checklistItemId, actor.company_id, visit.checklist_version_id).first<{ active: number; max_photos: number | null; answer_type: string; photo_required: number }>();
+      item = row ? { active: Boolean(row.active), maxPhotos: Number(row.max_photos ?? 1), acceptsPhotos: row.answer_type === "photo" || Boolean(row.photo_required) } : null;
     }
     const [facadeCount, itemPhotoCount, usage] = await Promise.all([
       storage.count(actor.company_id, visit.id, { kind: "facade" }),

@@ -5,25 +5,19 @@
  */
 import { useEffect, useMemo, useRef } from "react";
 import type { ChangeEvent } from "react";
-import { Camera, CheckCircle2, CloudOff, LockKeyhole, RefreshCw, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, CloudOff, LockKeyhole, RefreshCw } from "lucide-react";
 import { useSystemConfirm } from "./system-dialog";
 import { useChecklistAnswers } from "./use-checklist-answers";
 import { AnswerCard } from "./visit-answer-cards";
 import type { Outbox } from "./use-outbox";
-import { useVisitPhotos, type LocalPhoto, type VisitPhotosApi } from "./use-visit-photos";
+import { useVisitPhotos, type LocalPhoto } from "./use-visit-photos";
+import { CaptureButton, PhotoThumbs, type PhotoUi, type StepPhotos } from "./visit-photo-attachment";
 import { progressLabel, queuedAnswersFor, type ServerPhoto, type StepProgress } from "./visit-photos-model";
 import "./visit-checklist.css";
 
 export type PhotoGate = { ready: boolean; missing: string[] };
 
 type Props = { visitId: string; online: boolean; outbox: Outbox; onReadinessChange: (gate: PhotoGate) => void };
-
-const PENDING_LABEL: Record<LocalPhoto["state"], string> = {
-  queued: "Na fila para enviar",
-  uploading: "Enviando...",
-  failed: "Não enviada",
-  rejected: "Recusada",
-};
 
 function stepHint(step: StepProgress): string {
   if (step.locked) return "Libera depois da foto da fachada.";
@@ -37,21 +31,10 @@ function captureLabel(step: StepProgress): string {
   return step.confirmed + step.waiting > 0 ? "Tirar outra foto" : "Tirar foto";
 }
 
-type StepCardProps = {
-  step: StepProgress;
-  uploaded: ServerPhoto[];
-  waiting: LocalPhoto[];
-  visitId: string;
-  api: VisitPhotosApi;
-  online: boolean;
-  onPick: (step: StepProgress) => void;
-  onRemove: (photo: ServerPhoto, step: StepProgress) => void;
-  onDiscard: (photo: LocalPhoto) => void;
-};
+type StepCardProps = { step: StepProgress; photos: StepPhotos; ui: PhotoUi };
 
-function StepCard({ step, uploaded, waiting, visitId, api, online, onPick, onRemove, onDiscard }: StepCardProps) {
-  const capturing = api.busyKeys.has(step.key);
-  const uploading = waiting.some((photo) => photo.state === "uploading");
+function StepCard({ step, photos, ui }: StepCardProps) {
+  const { api } = ui;
   const blockedReason = step.locked ? "" : !step.canAdd ? (step.waiting > 0 ? "Aguarde o envio da foto." : "Máximo de fotos atingido. Remova uma para tirar outra.") : "";
   return <article className={`vs-step${step.complete ? " is-complete" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
     <header className="vs-step-head">
@@ -59,26 +42,9 @@ function StepCard({ step, uploaded, waiting, visitId, api, online, onPick, onRem
       <div><h4>{step.label}</h4><p>{stepHint(step)}</p></div>
       <span className="vs-progress" aria-label={`Progresso: ${progressLabel(step)}`}>{progressLabel(step)}</span>
     </header>
-    {uploaded.length || waiting.length ? <ul className="vs-thumbs">
-      {uploaded.map((photo, index) => <li key={photo.id} className="vs-thumb">
-        <img src={`/api/visits/${visitId}/photos/${photo.id}`} alt={`${step.label}, foto ${index + 1}`} loading="lazy" />
-        <span className="vs-thumb-state">Enviada</span>
-        <button className="ghost-button" type="button" disabled={api.busyKeys.has(photo.id) || !online} onClick={() => onRemove(photo, step)}><Trash2 size={15} aria-hidden="true" /> Remover</button>
-        {api.errors[photo.id] ? <p className="form-error" role="alert">{api.errors[photo.id]}</p> : null}
-      </li>)}
-      {waiting.map((photo) => <li key={photo.clientId} className={`vs-thumb is-${photo.state}`}>
-        <img src={photo.previewUrl} alt={`${step.label}, foto ainda não enviada`} />
-        <span className="vs-thumb-state">{PENDING_LABEL[photo.state]}</span>
-        {photo.message ? <p className="vs-thumb-message" role={photo.state === "rejected" ? "alert" : undefined}>{photo.message}</p> : null}
-        {photo.state === "failed" || photo.state === "queued" ? <button className="ghost-button" type="button" disabled={uploading || !online} onClick={() => void api.retryAll()}><RefreshCw size={15} aria-hidden="true" /> Tentar de novo</button> : null}
-        {photo.state !== "uploading" ? <button className="ghost-button" type="button" disabled={api.busyKeys.has(photo.clientId)} onClick={() => onDiscard(photo)}><Trash2 size={15} aria-hidden="true" /> Descartar</button> : null}
-        {api.errors[photo.clientId] ? <p className="form-error" role="alert">{api.errors[photo.clientId]}</p> : null}
-      </li>)}
-    </ul> : null}
+    <PhotoThumbs step={step} photos={photos} ui={ui} />
     {api.errors[step.key] ? <p className="form-error" role="alert">{api.errors[step.key]}</p> : null}
-    <button className="primary-button vs-capture" type="button" disabled={step.locked || !step.canAdd || capturing} onClick={() => onPick(step)}>
-      <Camera size={17} aria-hidden="true" />{capturing ? "Preparando a foto..." : captureLabel(step)}
-    </button>
+    <CaptureButton step={step} ui={ui} label={captureLabel(step)} />
     {blockedReason ? <p className="form-note">{blockedReason}</p> : null}
   </article>;
 }
@@ -138,9 +104,11 @@ export function VisitChecklist({ visitId, online, outbox, onReadinessChange }: P
     await api.discard(photo.clientId);
   }
 
-  const uploadedBy = (step: StepProgress) => (snapshot?.photos ?? []).filter((photo) => photo.kind === step.kind && photo.checklistItemId === step.checklistItemId);
-  const waitingBy = (step: StepProgress) => api.pending.filter((photo) => photo.kind === step.kind && photo.checklistItemId === step.checklistItemId);
-  const cardProps = { visitId, api, online, onPick: pick, onRemove: (photo: ServerPhoto, step: StepProgress) => void remove(photo, step), onDiscard: (photo: LocalPhoto) => void discard(photo) };
+  const photosOf = (step: StepProgress): StepPhotos => ({
+    uploaded: (snapshot?.photos ?? []).filter((photo) => photo.kind === step.kind && photo.checklistItemId === step.checklistItemId),
+    waiting: api.pending.filter((photo) => photo.kind === step.kind && photo.checklistItemId === step.checklistItemId),
+  });
+  const ui: PhotoUi = { visitId, api, online, onPick: pick, onRemove: (photo: ServerPhoto, step: StepProgress) => void remove(photo, step), onDiscard: (photo: LocalPhoto) => void discard(photo) };
 
   return <section className="visit-steps panel" aria-label="Etapas da Visita" aria-busy={!progress && !api.loadError}>
     <div className="vs-head"><p className="eyebrow">Etapas da Visita</p><h3>Fotos e checklist{snapshot?.checklist ? <small> · versão {snapshot.checklist.version}</small> : null}</h3></div>
@@ -152,10 +120,10 @@ export function VisitChecklist({ visitId, online, outbox, onReadinessChange }: P
     {!progress && !api.loadError ? <div className="screen-skeleton" aria-label="Carregando etapas"><span className="skeleton-block large" /></div> : null}
     {progress ? <>
       {!progress.hasChecklist ? <p className="form-note">Esta Visita não tem checklist publicado. A foto da fachada é opcional e nenhum item de foto é exigido para encerrar.</p> : null}
-      <StepCard {...cardProps} step={progress.facade} uploaded={uploadedBy(progress.facade)} waiting={waitingBy(progress.facade)} />
+      <StepCard ui={ui} step={progress.facade} photos={photosOf(progress.facade)} />
       {[...progress.items, ...progress.answerItems].sort((a, b) => a.position - b.position).map((step) => "itemId" in step
-        ? <AnswerCard key={step.key} step={step} answers={answers} visitId={visitId} />
-        : <StepCard key={step.key} {...cardProps} step={step} uploaded={uploadedBy(step)} waiting={waitingBy(step)} />)}
+        ? <AnswerCard key={step.key} step={step} answers={answers} visitId={visitId} photo={step.photo ? { photos: photosOf(step.photo), ui } : undefined} />
+        : <StepCard key={step.key} ui={ui} step={step} photos={photosOf(step)} />)}
       {progress.hasChecklist && !progress.items.length && !progress.answerItems.length ? <p className="form-note">O checklist desta Visita não tem itens além da foto da fachada.</p> : null}
       {progress.ready
         ? <p className="success-banner" role="status"><CheckCircle2 size={16} aria-hidden="true" /> Fotos e checklist completos. Falta só finalizar a Visita.</p>

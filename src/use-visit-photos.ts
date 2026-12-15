@@ -24,7 +24,7 @@ export type VisitPhotosApi = {
   busyKeys: ReadonlySet<string>;
   errors: Readonly<Record<string, string>>;
   reload: () => Promise<void>;
-  capture: (step: StepProgress, file: File) => Promise<void>;
+  capture: (step: Pick<StepProgress, "key" | "kind" | "checklistItemId">, file: File) => Promise<void>;
   retryAll: () => Promise<void>;
   discard: (clientId: string) => Promise<void>;
   removeUploaded: (photoId: string) => Promise<boolean>;
@@ -143,7 +143,7 @@ export function useVisitPhotos(visitId: string, online: boolean, queuedAnswers: 
     void reload().then(() => (online ? flush() : undefined));
   }, [visitId, online]);
 
-  const capture = useCallback(async (step: StepProgress, file: File) => {
+  const capture = useCallback(async (step: Pick<StepProgress, "key" | "kind" | "checklistItemId">, file: File) => {
     setBusy(step.key, true);
     setError(step.key, "");
     try {

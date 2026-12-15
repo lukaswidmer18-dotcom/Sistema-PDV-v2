@@ -32,7 +32,7 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
 
 export type PhotoErrorCode =
   | "unauthenticated" | "forbidden" | "invalid_request" | "visit_not_found" | "visit_closed" | "not_jpeg" | "too_small" | "too_large"
-  | "hash_mismatch" | "facade_required" | "no_checklist" | "item_not_found" | "item_inactive" | "max_photos" | "storage_full"
+  | "hash_mismatch" | "facade_required" | "no_checklist" | "item_not_found" | "item_inactive" | "item_no_photo" | "max_photos" | "storage_full"
   | "duplicate_photo" | "client_conflict" | "photo_not_found" | "photo_corrupt" | "photo_expired";
 
 export type PhotoRejection = { status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 500 | 507; code: PhotoErrorCode; message: string };
@@ -112,7 +112,7 @@ export type PhotoRuleContext = {
   kind: PhotoKind;
   hasChecklist: boolean;
   /** Item do checklist da Visita (null se o id não pertence à versão fixada na Visita). */
-  item: { active: boolean; maxPhotos: number } | null;
+  item: { active: boolean; maxPhotos: number; acceptsPhotos: boolean } | null;
   facadeCount: number;
   itemPhotoCount: number;
   usedBytes: number;
@@ -128,6 +128,8 @@ export function evaluatePhotoRules(context: PhotoRuleContext): PhotoRejection | 
     if (!context.hasChecklist) return { status: 409, code: "no_checklist", message: "Esta Visita não tem checklist de fotos." };
     if (!context.item) return { status: 422, code: "item_not_found", message: "Este item não faz parte do checklist desta Visita." };
     if (!context.item.active) return { status: 422, code: "item_inactive", message: "Este item foi desativado e não aceita fotos." };
+    // Só o item de Foto e o item cuja resposta exige foto recebem fotos (ticket 05).
+    if (!context.item.acceptsPhotos) return { status: 422, code: "item_no_photo", message: "Este item não pede foto." };
     if (context.facadeCount < 1) return { status: 409, code: "facade_required", message: "Tire primeiro a foto da fachada; ela libera o resto da Visita." };
     if (context.itemPhotoCount >= context.item.maxPhotos) {
       return { status: 409, code: "max_photos", message: `Este item aceita no máximo ${context.item.maxPhotos} ${plural(context.item.maxPhotos, "foto", "fotos")}.` };

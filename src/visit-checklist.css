@@ -44,3 +44,7 @@
 .vs-choice.is-selected .vs-choice-mark{border-color:var(--pdv-success-text);background:var(--pdv-success-text)}
 .vs-choice:disabled{background:var(--pdv-disabled-bg);color:var(--pdv-disabled-ink);cursor:not-allowed}
 .vs-choice:focus-visible{outline:3px solid var(--pdv-accent-text);outline-offset:2px}
+
+/* Foto que a resposta exige: fica dentro do cartão do item, abaixo da resposta. */
+.vs-answer-photo { display: grid; gap: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--line, #d6d3d1); }
+.vs-answer-photo-status { margin: 0; font-weight: 600; }

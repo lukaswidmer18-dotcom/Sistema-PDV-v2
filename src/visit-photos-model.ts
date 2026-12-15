@@ -6,10 +6,12 @@
  * itens ativos e obrigatórios bloqueiam o encerramento. Foto que ainda não subiu também bloqueia aqui, porque depois do
  * encerramento o servidor recusa novos envios (409) e a foto se perderia.
  *
- * Itens que se respondem sem foto (hoje Sim/Não) entram na mesma conta. A resposta guardada no aparelho esperando
+ * Itens que se respondem (Sim/Não, texto, escolha) entram na mesma conta; quando a resposta exige foto, a foto e a resposta
+ * andam juntas: responder pede a foto (também no item opcional) e foto sem resposta não fica solta. A resposta guardada no aparelho esperando
  * sinal já conta como respondida: o envio guardado sai antes do encerramento (a caixa de saída manda os registros primeiro).
  */
 import type { PhotoKind } from "./photo-domain";
+import { PHOTO_REQUIRED_MESSAGE, PHOTO_WITHOUT_ANSWER_MESSAGE } from "./visit-domain";
 
 export type ChecklistItemView = {
   id: string;
@@ -100,6 +102,8 @@ export type AnswerStepProgress = {
   value: unknown;
   /** A resposta está guardada no aparelho, esperando para ser enviada. */
   queued: boolean;
+  /** A foto que a resposta exige (uma só); null quando o item não a exige. */
+  photo: StepProgress | null;
 };
 
 export type VisitProgress = {
@@ -147,6 +151,25 @@ export function activeAnswerItems(items: readonly ChecklistItemView[]): Checklis
   return items.filter((item) => item.answer_type !== "photo" && flag(item.active)).slice().sort((a, b) => a.position - b.position);
 }
 
+/** A foto que a resposta exige: uma foto, no mesmo item, só vale (e é exigida) se há resposta. */
+function answerPhotoStep(item: ChecklistItemView, photos: readonly ServerPhoto[], pending: readonly PendingPhoto[], answered: boolean, locked: boolean): StepProgress {
+  const confirmed = countFor(photos, "checklist", item.id);
+  const waiting = countFor(pending, "checklist", item.id);
+  return {
+    key: item.id, position: item.position, kind: "checklist", checklistItemId: item.id, label: item.label, required: answered || flag(item.required), min: 1, max: 1,
+    confirmed, waiting, locked, complete: confirmed >= 1, canAdd: confirmed + waiting < 1,
+  };
+}
+
+/** O que falta no vínculo entre a resposta e a foto que ela exige, em texto; null quando está em ordem. */
+function photoPairingMissing(step: AnswerStepProgress): string | null {
+  const photo = step.photo;
+  if (!photo || !step.supported) return null;
+  if (step.answered && !photo.complete && photo.waiting === 0) return `${step.label}: ${PHOTO_REQUIRED_MESSAGE}`;
+  if (!step.answered && photo.confirmed >= 1) return `${step.label}: ${PHOTO_WITHOUT_ANSWER_MESSAGE}`;
+  return null;
+}
+
 /** O app responde o tipo; a múltipla escolha também precisa chegar com as opções (resposta antiga do servidor não as traz). */
 function isAnswerable(item: ChecklistItemView): boolean {
   if (!ANSWERABLE_TYPES.includes(item.answer_type)) return false;
@@ -177,9 +200,11 @@ export function buildProgress(snapshot: VisitPhotosSnapshot, pending: readonly P
   const answerItems = snapshot.checklist ? activeAnswerItems(snapshot.checklist.items).map((item): AnswerStepProgress => {
     const queued = Object.prototype.hasOwnProperty.call(queuedAnswers, item.id);
     const value = queued ? queuedAnswers[item.id] : serverAnswers.get(item.id);
+    const answered = value !== undefined && value !== null;
+    const photo = flag(item.photo_required) ? answerPhotoStep(item, snapshot.photos, pending, answered, !unlocked) : null;
     return {
       key: item.id, itemId: item.id, position: item.position, type: item.answer_type, label: item.label, choices: item.choices ?? [], required: flag(item.required),
-      supported: isAnswerable(item), locked: !unlocked, answered: value !== undefined && value !== null, value, queued,
+      supported: isAnswerable(item), locked: !unlocked, answered, value, queued, photo,
     };
   }) : [];
 
@@ -189,11 +214,13 @@ export function buildProgress(snapshot: VisitPhotosSnapshot, pending: readonly P
     const ordered = [...items.map((item) => ({ position: item.position, step: item })), ...answerItems.map((item) => ({ position: item.position, step: item }))]
       .sort((a, b) => a.position - b.position);
     for (const { step } of ordered) {
-      if (!step.required) continue;
       if ("answered" in step) {
-        if (!step.supported) missing.push(`${step.label}: este tipo de item ainda não pode ser respondido neste aparelho`);
-        else if (!step.answered) missing.push(`${step.label}: sem resposta`);
-      } else if (!step.complete) missing.push(`${step.label}: ${step.confirmed} de ${step.min} ${plural(step.min)}`);
+        if (step.required && !step.supported) missing.push(`${step.label}: este tipo de item ainda não pode ser respondido neste aparelho`);
+        else if (step.required && !step.answered) missing.push(`${step.label}: sem resposta`);
+        const pairing = photoPairingMissing(step);
+        // Obrigatório e sem resposta já diz "sem resposta"; o vínculo com a foto só se cobra de quem respondeu ou de quem deixou foto solta.
+        if (pairing && !(step.required && !step.answered)) missing.push(pairing);
+      } else if (step.required && !step.complete) missing.push(`${step.label}: ${step.confirmed} de ${step.min} ${plural(step.min)}`);
     }
   }
   if (pending.length > 0) {
