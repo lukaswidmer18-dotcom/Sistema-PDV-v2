@@ -109,17 +109,6 @@ describe("salvar rascunho", () => {
     expect(response.status).toBe(400);
   });
 
-  it("bloqueia (409) criar rascunho a partir de versão com itens que o editor não suporta", async () => {
-    world.sqlite.exec(`INSERT INTO checklist_versions(id,company_id,version_number,state,created_by) VALUES ('v-text','c1',1,'DRAFT','a1');
-      INSERT INTO checklist_items(id,company_id,checklist_version_id,position,label,answer_type,required,choices_json) VALUES ('i-text','c1','v-text',1,'Comentário','multiple_choice',1,'["Sim","Não"]');
-      UPDATE checklist_versions SET state='PUBLISHED',published_at=datetime('now'),is_current=1 WHERE id='v-text'`);
-    const config = await world.json<{ unsupportedItems: number; items: unknown[] }>(await world.request("a1", "GET", "/checklist/config"));
-    expect(config).toMatchObject({ unsupportedItems: 1, items: [{ answer_type: "multiple_choice", label: "Comentário" }] });
-    const response = await putDraft([item("A")]);
-    expect(response.status).toBe(409);
-    expect(versions()).toHaveLength(1);
-  });
-
   it("devolve 409, e não 500, quando dois rascunhos disputam o mesmo número de versão", async () => {
     await putDraft([item("A")]); await publish();
     // Leitura obsoleta do MAX(version_number): outro Admin acabou de criar a versão seguinte.

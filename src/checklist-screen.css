@@ -193,3 +193,14 @@
 .photo-checklist-publish { display: inline-flex; align-items: center; gap: 8px; min-height: var(--pdv-touch-min); padding: 0 18px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-sm); color: var(--pdv-accent-ink); background: var(--pdv-accent); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-shadow); font-weight: 800; cursor: pointer; }
 .photo-checklist-publish:disabled { opacity: .5; cursor: default; box-shadow: none; }
 .photo-checklist-note { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; color: var(--pdv-ink-soft); font-size: .85rem; line-height: 1.4; }
+.photo-checklist-choices { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.photo-checklist-choices legend { padding: 0; margin-bottom: 8px; color: var(--pdv-ink-soft); font-size: .82rem; font-weight: 800; }
+.photo-checklist-choices ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.photo-checklist-choices li { display: flex; align-items: center; gap: 6px; }
+.photo-checklist-choices li input { flex: 1; min-width: 0; min-height: 44px; padding: 6px 12px; border: 2px solid var(--pdv-line); border-radius: 9px; background: var(--pdv-card); color: var(--pdv-ink); font: inherit; }
+.photo-checklist-choices li button { display: inline-grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--pdv-line); border-radius: 9px; background: var(--pdv-card); color: var(--pdv-ink); cursor: pointer; }
+.photo-checklist-choices li button:disabled { opacity: .4; cursor: default; }
+.photo-checklist-choices-footer { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.photo-checklist-choices-footer small { color: var(--pdv-ink-soft); }
+.photo-checklist-choice-add { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--pdv-line); border-radius: 9px; background: var(--pdv-card); color: var(--pdv-ink); font: inherit; font-weight: 800; cursor: pointer; }
+.photo-checklist-choice-add:disabled { opacity: .4; cursor: default; }

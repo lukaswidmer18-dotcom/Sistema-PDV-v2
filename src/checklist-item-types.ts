@@ -8,8 +8,8 @@
 export const CHECKLIST_ITEM_TYPES = ["photo", "text", "yes_no", "multiple_choice"] as const;
 export type ChecklistItemType = (typeof CHECKLIST_ITEM_TYPES)[number];
 
-/** Tipos que o Admin já pode criar: Foto, Sim/Não e Texto curto. O ticket 04 acrescenta a Múltipla escolha. */
-export const RELEASED_ITEM_TYPES: readonly ChecklistItemType[] = ["photo", "yes_no", "text"];
+/** Tipos que o Admin já pode criar: os quatro (Foto, Sim/Não, Texto curto e Múltipla escolha). */
+export const RELEASED_ITEM_TYPES: readonly ChecklistItemType[] = ["photo", "yes_no", "text", "multiple_choice"];
 
 export const ITEM_TYPE_LABELS: Readonly<Record<ChecklistItemType, string>> = {
   photo: "Foto",
@@ -93,6 +93,7 @@ export function validateChoices(raw: unknown): { choices: string[]; error?: unde
 /** O que o tipo significa para o Promotor, para o Admin configurar sem testar no celular. Vazio para os tipos sem explicação própria. */
 export function itemTypeHint(type: ChecklistItemType): string {
   if (type === "yes_no") return "O Promotor responde Sim ou Não, com dois botões grandes. A pergunta aparece na Visita, na ordem desta lista.";
+  if (type === "multiple_choice") return `O Promotor escolhe exatamente uma opção da lista, na ordem em que você a escreve (de ${CHOICES_MIN} a ${CHOICES_MAX} opções, até ${CHOICE_MAX_LENGTH} caracteres cada). Depois de publicada, a lista não muda: para mudar uma opção, salve um rascunho novo e publique outra versão.`;
   if (type === "text") return `O Promotor digita uma resposta de até ${TEXT_ANSWER_MAX} caracteres, com contador. O texto nunca pontua na Nota. A pergunta aparece na Visita, na ordem desta lista.`;
   return "";
 }
