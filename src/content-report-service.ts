@@ -8,8 +8,8 @@
  */
 import { CONTENT_PAGE_SIZE, type ContentFilters, type ContentView } from "./content-report-domain";
 
-const VISIT_DAY = "COALESCE(v.local_date,substr(v.started_at,1,10))";
-const VISIT_REGION = "COALESCE(j.region_id,u.region_id)";
+export const VISIT_DAY = "COALESCE(v.local_date,substr(v.started_at,1,10))";
+export const VISIT_REGION = "COALESCE(j.region_id,u.region_id)";
 
 export type ContentScope = { companyId: string; /** Região do Supervisor; null para o Admin (Empresa inteira). */ regionId: string | null };
 
@@ -34,7 +34,7 @@ const ORDER_COLUMNS: Record<ContentView, Record<string, string>> = {
 
 const TIE_BREAK: Record<ContentView, string> = { promoters: "id", pdvs: "id", visits: "id" };
 
-function escapeLike(text: string): string {
+export function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
@@ -112,6 +112,8 @@ export async function loadBoxesReport(db: D1Database, scope: ContentScope, filte
 export type FilterOptions = {
   regions: Array<{ id: string; name: string }>;
   promoters: Array<{ id: string; name: string; regionId: string | null }>;
+  /** Catálogo da Empresa (não depende de Região), para o filtro de Produto. */
+  products: Array<{ id: string; name: string; sku: string }>;
 };
 
 /** Regiões e Promotores que o perfil pode escolher nos filtros: o Supervisor só recebe a Região dele e os Promotores dela. */
@@ -119,19 +121,21 @@ export async function loadFilterOptions(db: D1Database, scope: ContentScope): Pr
   const regionFilter = scope.regionId ? "AND id=?2" : "";
   const promoterFilter = scope.regionId ? "AND region_id=?2" : "";
   const bind = scope.regionId ? [scope.companyId, scope.regionId] : [scope.companyId];
-  const [regions, promoters] = await Promise.all([
+  const [regions, promoters, products] = await Promise.all([
     db.prepare(`SELECT id,name FROM regions WHERE company_id=?1 AND active=1 ${regionFilter} ORDER BY name COLLATE NOCASE`).bind(...bind).all<{ id: string; name: string }>(),
     db.prepare(`SELECT id,username AS name,region_id AS regionId FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ${promoterFilter} ORDER BY username COLLATE NOCASE`)
       .bind(...bind).all<{ id: string; name: string; regionId: string | null }>(),
+    db.prepare("SELECT id,name,sku FROM products WHERE company_id=?1 AND active=1 ORDER BY name COLLATE NOCASE").bind(scope.companyId).all<{ id: string; name: string; sku: string }>(),
   ]);
-  return { regions: regions.results, promoters: promoters.results };
+  return { regions: regions.results, promoters: promoters.results, products: products.results };
 }
 
 /** Confere se a Região, o Promotor e o PDV pedidos existem na Empresa da sessão (e, no Supervisor, se a Região é a dele). */
-export async function missingFilterTarget(db: D1Database, scope: ContentScope, filters: ContentFilters): Promise<string | null> {
+export async function missingFilterTarget(db: D1Database, scope: ContentScope, filters: Pick<ContentFilters<string>, "regionId" | "promoterId" | "pdvId" | "productId">): Promise<string | null> {
   const exists = async (sql: string, id: string) => Boolean(await db.prepare(sql).bind(id, scope.companyId).first());
   if (filters.regionId && ((scope.regionId && scope.regionId !== filters.regionId) || !(await exists("SELECT 1 FROM regions WHERE id=?1 AND company_id=?2", filters.regionId)))) return "Região não encontrada";
   if (filters.promoterId && !(await exists("SELECT 1 FROM users WHERE id=?1 AND company_id=?2 AND role IN ('promotor','promotor_terceiro')", filters.promoterId))) return "Promotor não encontrado";
   if (filters.pdvId && !(await exists("SELECT 1 FROM pdvs WHERE id=?1 AND company_id=?2", filters.pdvId))) return "PDV não encontrado";
+  if (filters.productId && !(await exists("SELECT 1 FROM products WHERE id=?1 AND company_id=?2", filters.productId))) return "Produto não encontrado";
   return null;
 }
