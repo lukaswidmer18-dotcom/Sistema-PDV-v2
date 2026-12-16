@@ -9,13 +9,14 @@ import {
   SCHEDULED_LIMITS, closeForgottenJourneys, closeForgottenVisits, expireVisitPhotos, purgeDegustationPdfs, purgeLocations,
   type ScheduledLimits,
 } from "./scheduled-jobs";
+import { runRepetitionStep } from "./route-repetition-generation";
 import { purgeLoginAttempts } from "./login-throttle";
 import { purgeSecurityLog } from "./security-log";
 import { toDbTimestamp } from "./scheduled-time";
 
 export type ScheduledEnv = { DB: D1Database } & Record<string, unknown>;
 export type ScheduledTrigger = "cron" | "manual";
-export type StepName = "visits" | "journeys" | "locations" | "degustation" | "photos";
+export type StepName = "visits" | "journeys" | "locations" | "degustation" | "photos" | "repetition";
 export type StepResult = { step: StepName; ok: boolean; counters?: Record<string, number | boolean>; error?: string };
 export type CompanyStatus = "ok" | "partial" | "failed";
 export type CompanyRun = { companyId: string; status: CompanyStatus; steps: StepResult[] };
@@ -43,7 +44,7 @@ function errorCode(step: StepName | "database", error: unknown): string {
   return `${step}:${name.replace(/[^A-Za-z0-9_]/g, "").slice(0, 40) || "Error"}`;
 }
 
-type Step = { name: StepName; run: (db: D1Database, companyId: string, now: Date, limits: ScheduledLimits) => Promise<Record<string, number | boolean>> };
+type Step = { name: StepName; run: (db: D1Database, companyId: string, now: Date, limits: ScheduledLimits, manual: boolean) => Promise<Record<string, number | boolean>> };
 
 const STEPS: readonly Step[] = [
   { name: "visits", run: async (db, companyId, now, limits) => ({ ...await closeForgottenVisits(db, companyId, now, limits) }) },
@@ -51,13 +52,14 @@ const STEPS: readonly Step[] = [
   { name: "locations", run: async (db, companyId) => ({ ...await purgeLocations(db, companyId) }) },
   { name: "degustation", run: async (db, companyId, now, limits) => ({ ...await purgeDegustationPdfs(db, companyId, now, limits) }) },
   { name: "photos", run: async (db, companyId, now, limits) => ({ ...await expireVisitPhotos(db, companyId, now, limits) }) },
+  { name: "repetition", run: async (db, companyId, now, _limits, manual) => ({ ...await runRepetitionStep(db, companyId, now, { hourSlice: manual ? null : now.getUTCHours() }) }) },
 ];
 
-async function runCompany(db: D1Database, companyId: string, now: Date, limits: ScheduledLimits): Promise<CompanyRun> {
+async function runCompany(db: D1Database, companyId: string, now: Date, limits: ScheduledLimits, manual: boolean): Promise<CompanyRun> {
   const steps: StepResult[] = [];
   for (const step of STEPS) {
     try {
-      steps.push({ step: step.name, ok: true, counters: await step.run(db, companyId, now, limits) });
+      steps.push({ step: step.name, ok: true, counters: await step.run(db, companyId, now, limits, manual) });
     } catch (error) {
       steps.push({ step: step.name, ok: false, error: errorCode(step.name, error) });
     }
@@ -99,7 +101,7 @@ export async function runScheduledJobs(env: ScheduledEnv, options: ScheduledOpti
       results.push({ companyId: company.id, status: "failed", steps: [{ step: "visits", ok: false, error: errorCode("database", new Error("binding")) }] });
       continue;
     }
-    try { results.push(await runCompany(db, company.id, now, limits)); }
+    try { results.push(await runCompany(db, company.id, now, limits, options.trigger === "manual")); }
     catch (error) { results.push({ companyId: company.id, status: "failed", steps: [{ step: "visits", ok: false, error: errorCode("database", error) }] }); }
   }
 

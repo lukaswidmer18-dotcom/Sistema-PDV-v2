@@ -60,6 +60,13 @@ describe("percurso das Empresas", () => {
     }
   });
 
+  it("a conferência das Rotas da Repetição roda no Cron (uma fatia por hora) e no disparo manual", async () => {
+    const cron = await runScheduledJobs(world.env, { trigger: "cron", now: NOW });
+    expect(stepOf(cron, A, "repetition")).toMatchObject({ ok: true, counters: { promoters: 0, created: 0, updated: 0, exceptions: 0, failed: 0, more: false } });
+    const manual = await runScheduledJobs(world.env, { trigger: "manual", now: NOW, companyId: A });
+    expect(stepOf(manual, A, "repetition")?.ok).toBe(true);
+  });
+
   it("só percorre Empresa e cliente ativos, com banco provisionado", async () => {
     const add = (world as unknown as { add: (id: string, customer: string, options?: object) => void }).add;
     add("suspensa", "cu-ok", { status: "suspended" });

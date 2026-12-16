@@ -20,6 +20,7 @@ Edição da Rota, histórico de revisões, entrega da revisão no pacote e Cober
 | `region_transfer` | troca de Região do Promotor ou do PDV, depois da confirmação, nas Rotas de hoje em diante |
 | `pdv_deactivated` / `pdv_reactivated` | PDV desativado ou reativado (tela, API ou planilha), nas Rotas de hoje em diante que o têm |
 | `route_deleted` | Rota apagada pelo Admin (ticket 10), com o motivo em `note` |
+| `repetition` | Rota criada ou refeita pela Repetição (ticket 02); sem autor quando é a rotina agendada. Ver `docs/runbooks/repeticao-de-rotas.md` |
 | `backfill` | revisão 1 das Rotas que já existiam quando a migration rodou (autoria = quem criou a Rota) |
 
 A revisão guarda a lista ordenada de PDVs (só ids) como o app a recebe: paradas não retiradas de PDV ativo. Nasce na mesma `batch()` da mudança, então não falta nem sobra. O texto "o que mudou" é calculado na leitura, comparando duas revisões seguidas. Revisão é só de acréscimo: um gatilho do banco recusa `UPDATE`.
@@ -69,7 +70,7 @@ Ticket `rotas-nota-e-importacao/10`. Migration `0043_route_deletion.sql` (`route
 - **Cobertura:** a Rota apagada sai do denominador (`deleted_at IS NULL` na consulta). As Visitas continuam nas somas de Visitas e caixas.
 - **App do Promotor:** o pacote traz `deletedRoutes` (só as datas, hoje em diante) e o app mostra um aviso neutro: "A Rota de hoje foi retirada pela coordenação…". O motivo nunca vai ao Promotor. A Rota some do app na próxima sincronização.
 - **Criar de novo:** `POST /api/routes` ou uma planilha de Rotas para o mesmo Promotor e data reaproveitam a mesma linha (limpam a marca), reativam as paradas e seguem a numeração das revisões. Editar PDVs de Rota apagada (`PUT /stops`) responde 409 `route_deleted`.
-- **Repetição (ticket 02) não existe ainda:** quando existir, a Rota apagada de um dia gerado por ela deve contar como exceção e não ser recriada sozinha; o critério fica para esse ticket.
+- **Repetição (ticket 02):** a Rota apagada de um dia gerado por ela conta como exceção e não é recriada sozinha; "voltar à repetição" a traz de volta (`docs/runbooks/repeticao-de-rotas.md`).
 
 ## Limites conhecidos
 

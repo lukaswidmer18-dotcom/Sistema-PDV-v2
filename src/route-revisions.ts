@@ -9,7 +9,7 @@
 import { selectIn } from "./import-plan";
 import { localDateInTimeZone } from "./visit-domain";
 
-export type RouteRevisionSource = "created" | "manual_edit" | "import" | "region_transfer" | "pdv_deactivated" | "pdv_reactivated" | "backfill" | "route_deleted";
+export type RouteRevisionSource = "created" | "manual_edit" | "import" | "region_transfer" | "pdv_deactivated" | "pdv_reactivated" | "backfill" | "route_deleted" | "repetition";
 
 export const REVISION_SOURCE_LABELS: Readonly<Record<RouteRevisionSource, string>> = {
   created: "Rota criada",
@@ -20,6 +20,7 @@ export const REVISION_SOURCE_LABELS: Readonly<Record<RouteRevisionSource, string
   pdv_reactivated: "PDV reativado",
   backfill: "Rota anterior ao histórico",
   route_deleted: "Rota apagada",
+  repetition: "Repetição",
 };
 
 /** Mesmo número que o app usa de teto de PDVs por Rota na edição: protege a tela e a `batch()` do D1. */
@@ -76,14 +77,17 @@ export type EditableStop = { id: string; pdv_id: string; order_index: number; re
  * Instruções que levam a Rota à lista pedida (ordem incluída) e registram a revisão, para uma única `batch()`.
  * Nada é apagado: a parada que sai fica retirada (origem `manual_edit`), a que volta é reativada (mesma linha, mesmas Visitas) e só PDV
  * que nunca esteve na Rota ganha linha nova. As posições passam por valores negativos para não colidir com a restrição de ordem única.
+ * `revisionAuthor` é quem aparece como autor da revisão (nulo quando é o sistema, como na geração diária da Repetição); `actorId` continua
+ * sendo quem consta como quem retirou a parada.
  */
-export function editStatements(db: D1Database, routeId: string, actorId: string, current: readonly EditableStop[], desired: readonly string[], source: RouteRevisionSource = "manual_edit"): D1PreparedStatement[] {
+export function editStatements(db: D1Database, routeId: string, actorId: string, current: readonly EditableStop[], desired: readonly string[], source: RouteRevisionSource = "manual_edit", revisionAuthor: string | null = actorId): D1PreparedStatement[] {
+  const removalReason = source === "repetition" ? "repetition" : "manual_edit";
   const wanted = new Set(desired);
   const statements: D1PreparedStatement[] = [];
   for (const stop of current) {
     if (stop.removed_at || wanted.has(stop.pdv_id)) continue;
-    statements.push(db.prepare(`UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason='manual_edit',removed_order_index=order_index,order_index=-(rowid+?3)
-      WHERE id=?1 AND removed_at IS NULL`).bind(stop.id, actorId, PARK_OFFSET));
+    statements.push(db.prepare(`UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?4,removed_order_index=order_index,order_index=-(rowid+?3)
+      WHERE id=?1 AND removed_at IS NULL`).bind(stop.id, actorId, PARK_OFFSET, removalReason));
   }
   statements.push(db.prepare("UPDATE route_stops SET order_index=-(rowid+?2) WHERE route_id=?1 AND removed_at IS NULL").bind(routeId, PARK_OFFSET));
   const byPdv = new Map(current.map((stop) => [stop.pdv_id, stop]));
@@ -97,7 +101,7 @@ export function editStatements(db: D1Database, routeId: string, actorId: string,
       statements.push(db.prepare("UPDATE route_stops SET order_index=?2 WHERE id=?1").bind(stop.id, index + 1));
     }
   });
-  statements.push(revisionStatement(db, routeId, source, actorId));
+  statements.push(revisionStatement(db, routeId, source, revisionAuthor));
   return statements;
 }
 
