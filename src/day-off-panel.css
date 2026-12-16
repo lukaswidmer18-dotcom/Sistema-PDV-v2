@@ -1,0 +1,18 @@
+.day-off-panel { gap: 16px; }
+.day-off-form { display: grid; gap: 12px; }
+.day-off-reason { flex: 1 1 260px; }
+.day-off-preview, .day-off-marks { display: grid; gap: 10px; padding: 14px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-shadow); }
+.day-off-preview h3, .day-off-marks h3 { margin: 0; font-size: 1rem; }
+.day-off-preview p, .day-off-marks p { margin: 0; font-size: .86rem; line-height: 1.5; }
+.day-off-note { color: var(--pdv-ink-soft); }
+.day-off-routes, .day-off-marks ul { display: grid; gap: 6px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.day-off-routes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 8px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); font-size: .82rem; }
+.day-off-routes small { flex-basis: 100%; color: var(--pdv-ink-soft); font-size: .72rem; }
+.day-off-marks li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); }
+.day-off-marks li > div { display: grid; gap: 2px; font-size: .84rem; }
+.day-off-marks small { color: var(--pdv-ink-soft); font-size: .72rem; }
+.day-off-marks em { color: var(--pdv-ink-soft); font-size: .78rem; font-style: normal; }
+.day-off-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .78rem; }
+.day-off-empty { color: var(--pdv-ink-soft); }
+/* Calendário de Rotas: marca do dia, distinta de um dia que só ficou sem PDV. */
+.day-off-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 4px 8px; border: 2px dashed var(--pdv-ink-soft); border-radius: var(--pdv-r-md); background: var(--pdv-accent-soft); color: var(--pdv-ink); font-size: .74rem; font-weight: 700; }

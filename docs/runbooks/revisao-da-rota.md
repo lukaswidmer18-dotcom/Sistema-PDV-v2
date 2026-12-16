@@ -20,6 +20,7 @@ Edição da Rota, histórico de revisões, entrega da revisão no pacote e Cober
 | `region_transfer` | troca de Região do Promotor ou do PDV, depois da confirmação, nas Rotas de hoje em diante |
 | `pdv_deactivated` / `pdv_reactivated` | PDV desativado ou reativado (tela, API ou planilha), nas Rotas de hoje em diante que o têm |
 | `route_deleted` | Rota apagada pelo Admin (ticket 10), com o motivo em `note` |
+| `day_off` | Rota esvaziada por Dia sem Rota (ticket 03), com o motivo em `note`. Ver `docs/runbooks/dia-sem-rota.md` |
 | `repetition` | Rota criada ou refeita pela Repetição (ticket 02); sem autor quando é a rotina agendada. Ver `docs/runbooks/repeticao-de-rotas.md` |
 | `backfill` | revisão 1 das Rotas que já existiam quando a migration rodou (autoria = quem criou a Rota) |
 

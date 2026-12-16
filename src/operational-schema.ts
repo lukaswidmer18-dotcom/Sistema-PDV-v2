@@ -16,6 +16,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   route_revision_deliveries: ["id", "company_id", "route_id", "revision_id", "promoter_id", "device_hash", "delivered_at"],
   route_repetitions: ["id", "company_id", "promoter_id", "cycle_weeks", "start_date", "created_by", "created_at", "updated_by", "updated_at"],
   route_repetition_entries: ["id", "repetition_id", "week_index", "weekday", "pdv_id", "order_index"],
+  route_day_offs: ["id", "company_id", "scope", "promoter_id", "region_id", "start_date", "end_date", "reason", "created_by", "created_at", "removed_at", "removed_by", "removed_from"],
   route_repetition_saves: ["id", "company_id", "promoter_id", "saved_by", "saved_at", "cycle_weeks", "start_date", "entry_count", "kind"],
   route_revisions: ["id", "company_id", "route_id", "revision_number", "source", "stops_json", "created_by", "created_at", "note"],
   journeys: ["id", "company_id", "promoter_id", "region_id", "local_date", "time_zone", "started_at", "started_latitude", "started_longitude", "started_accuracy", "ended_at", "ended_latitude", "ended_longitude", "ended_accuracy", "ended_by_system", "end_reason", "location_notice_accepted_at"],

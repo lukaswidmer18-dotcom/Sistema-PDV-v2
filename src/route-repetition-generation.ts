@@ -13,6 +13,7 @@ import { selectIn, insertStatements } from "./import-plan";
 import { localDateInTimeZone } from "./visit-domain";
 import { editStatements, revisionStatement, type EditableStop } from "./route-revisions";
 import { undeleteStatement } from "./route-deletion";
+import { dayOffDatesFor } from "./route-day-off";
 import { cyclePosition, flattenGrid, horizonDates, sameList, suspensionOf, type RepetitionInput } from "./route-repetition-domain";
 
 export type RepetitionRow = {
@@ -24,7 +25,8 @@ export type PromoterInfo = { id: string; username: string; role: string; active:
 export type StoredRepetition = { row: RepetitionRow; entries: EntryRow[] };
 
 export type DayState = "none" | "pending" | "generated" | "exception" | "deleted";
-export type DayPlan = { date: string; state: DayState; routeId: string | null; desired: string[]; current: string[]; stops: EditableStop[] };
+/** `dayOff`: a data é Dia sem Rota do Promotor (ou da Região dele). A grade não vale ali: o desejado é sempre vazio. */
+export type DayPlan = { date: string; state: DayState; routeId: string | null; desired: string[]; current: string[]; stops: EditableStop[]; dayOff: boolean };
 export type GenerationResult = { status: "done" | "no_repetition" | "promoter_unavailable"; created: number; updated: number; unchanged: number; exceptions: number; failed: number };
 
 /** Revisões que dizem o que o Admin (ou o sistema, pela Repetição) quis para a lista da Rota. As demais só ajustam a lista a mudanças de cadastro. */
@@ -74,14 +76,16 @@ export async function planWindow(db: D1Database, companyId: string, promoter: Pr
   const stops = await selectIn<StopRow>(db, (marks) => `SELECT rs.id,rs.route_id,rs.pdv_id,rs.order_index,rs.removed_at,p.active AS pdv_active
     FROM route_stops rs JOIN pdvs p ON p.id=rs.pdv_id WHERE rs.route_id IN (${marks})`, [], routes.results.map((route) => route.id));
   const routeByDate = new Map(routes.results.map((route) => [route.route_date, route]));
+  const daysOff = await dayOffDatesFor(db, companyId, promoter, dates[0], dates[dates.length - 1]);
   return dates.map((date) => {
-    const desired = desiredFor(stored, promoter, date);
+    const dayOff = daysOff.has(date);
+    const desired = dayOff ? [] : desiredFor(stored, promoter, date);
     const route = routeByDate.get(date);
-    if (!route) return { date, state: desired.length ? "pending" : "none", routeId: null, desired, current: [], stops: [] };
+    if (!route) return { date, state: desired.length ? "pending" : "none", routeId: null, desired, current: [], stops: [], dayOff };
     const own = stops.filter((stop) => stop.route_id === route.id);
     const current = own.filter((stop) => !stop.removed_at && stop.pdv_active).sort((left, right) => left.order_index - right.order_index).map((stop) => stop.pdv_id);
     const state: DayState = route.deleted_at ? "deleted" : route.intent === "repetition" ? "generated" : "exception";
-    return { date, state, routeId: route.id, desired, current, stops: own };
+    return { date, state, routeId: route.id, desired, current, stops: own, dayOff };
   });
 }
 
@@ -121,7 +125,7 @@ export async function generateForPromoter(db: D1Database, companyId: string, pro
         await db.batch(createStatements(db, promoter.id, plan, companyId, owner, options.actorId));
         result.created += 1;
       } else if (plan.state === "generated" && !sameList(plan.current, plan.desired)) {
-        await db.batch(editStatements(db, plan.routeId as string, owner, plan.stops, plan.desired, "repetition", options.actorId));
+        await db.batch(editStatements(db, plan.routeId as string, owner, plan.stops, plan.desired, plan.dayOff ? "day_off" : "repetition", options.actorId));
         result.updated += 1;
       } else if (plan.state === "exception" || plan.state === "deleted") result.exceptions += 1;
       else if (plan.state === "generated") result.unchanged += 1;
@@ -147,6 +151,9 @@ export async function restoreRouteToRepetition(db: D1Database, companyId: string
   if (!promoter.active || !promoter.region_id || !promoter.time_zone) return { ok: false, status: 409, code: "promoter_unavailable", error: "O Promotor está inativo ou sem Região" };
   if (route.route_date <= promoterToday(promoter, now)) {
     return { ok: false, status: 409, code: "route_day_closed", error: "A Repetição só refaz Rotas de amanhã em diante" };
+  }
+  if ((await dayOffDatesFor(db, companyId, promoter, route.route_date, route.route_date)).has(route.route_date)) {
+    return { ok: false, status: 409, code: "day_off", error: "Esta data é Dia sem Rota. Remova a marca antes de voltar à Repetição" };
   }
   const desired = desiredFor(stored, promoter, route.route_date);
   if (!desired.length) return { ok: false, status: 422, code: "repetition_empty_for_day", error: "A Repetição não tem PDV válido para esta data" };

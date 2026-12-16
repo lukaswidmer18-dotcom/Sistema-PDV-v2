@@ -9,7 +9,7 @@
 import { selectIn } from "./import-plan";
 import { localDateInTimeZone } from "./visit-domain";
 
-export type RouteRevisionSource = "created" | "manual_edit" | "import" | "region_transfer" | "pdv_deactivated" | "pdv_reactivated" | "backfill" | "route_deleted" | "repetition";
+export type RouteRevisionSource = "created" | "manual_edit" | "import" | "region_transfer" | "pdv_deactivated" | "pdv_reactivated" | "backfill" | "route_deleted" | "repetition" | "day_off";
 
 export const REVISION_SOURCE_LABELS: Readonly<Record<RouteRevisionSource, string>> = {
   created: "Rota criada",
@@ -21,6 +21,7 @@ export const REVISION_SOURCE_LABELS: Readonly<Record<RouteRevisionSource, string
   backfill: "Rota anterior ao histórico",
   route_deleted: "Rota apagada",
   repetition: "Repetição",
+  day_off: "Dia sem Rota",
 };
 
 /** Mesmo número que o app usa de teto de PDVs por Rota na edição: protege a tela e a `batch()` do D1. */
@@ -80,8 +81,8 @@ export type EditableStop = { id: string; pdv_id: string; order_index: number; re
  * `revisionAuthor` é quem aparece como autor da revisão (nulo quando é o sistema, como na geração diária da Repetição); `actorId` continua
  * sendo quem consta como quem retirou a parada.
  */
-export function editStatements(db: D1Database, routeId: string, actorId: string, current: readonly EditableStop[], desired: readonly string[], source: RouteRevisionSource = "manual_edit", revisionAuthor: string | null = actorId): D1PreparedStatement[] {
-  const removalReason = source === "repetition" ? "repetition" : "manual_edit";
+export function editStatements(db: D1Database, routeId: string, actorId: string, current: readonly EditableStop[], desired: readonly string[], source: RouteRevisionSource = "manual_edit", revisionAuthor: string | null = actorId, note: string | null = null): D1PreparedStatement[] {
+  const removalReason = source === "repetition" ? "repetition" : source === "day_off" ? "day_off" : "manual_edit";
   const wanted = new Set(desired);
   const statements: D1PreparedStatement[] = [];
   for (const stop of current) {
@@ -101,7 +102,7 @@ export function editStatements(db: D1Database, routeId: string, actorId: string,
       statements.push(db.prepare("UPDATE route_stops SET order_index=?2 WHERE id=?1").bind(stop.id, index + 1));
     }
   });
-  statements.push(revisionStatement(db, routeId, source, revisionAuthor));
+  statements.push(revisionStatement(db, routeId, source, revisionAuthor, note));
   return statements;
 }
 
