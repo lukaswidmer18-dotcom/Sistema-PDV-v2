@@ -4,6 +4,7 @@ import { warmPromoterChunks } from "./offline-shell";
 import { type Journey, type RouteRow, type Visit } from "./app-types";
 import type { LunchState } from "./lunch";
 import { type FieldPackage, readFieldPackage, saveFieldPackage } from "./field-package";
+import { deletedRouteNotice } from "./promoter-logic";
 import { coreFields } from "./form-fields-model";
 import { useOutbox } from "./use-outbox";
 import { useJourneyGps } from "./use-journey-gps";
@@ -105,7 +106,11 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     setFormRecords(data.formRecords ?? []);
     const inProgress = data.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null;
     setActive(inProgress);
-    if (fromNetwork) pruneDrafts(browserStorage(), user.id, inProgress ? [inProgress.id] : []);
+    if (fromNetwork) {
+      pruneDrafts(browserStorage(), user.id, inProgress ? [inProgress.id] : []);
+      const removed = deletedRouteNotice(data.deletedRoutes, data.promoter.localDate);
+      if (removed) setNotice(removed);
+    }
   }
 
   /** Consulta a Jornada aberta. Se falhar, mantém o último estado conhecido em vez de apagá-lo. */

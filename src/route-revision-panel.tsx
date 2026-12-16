@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { ArrowDown, ArrowUp, History, Pencil, X } from "lucide-react";
+import { ArrowDown, ArrowUp, History, Pencil, Trash2, X } from "lucide-react";
 import { requestJson } from "./api-client";
 import "./route-revision-panel.css";
 
@@ -13,7 +13,18 @@ type RevisionView = {
   createdAt: string;
   stops: Array<{ pdvId: string; pdvName: string }>;
   summary: string;
+  note?: string | null;
 };
+
+type DeletionImpact = {
+  route: { promoterName: string; routeDate: string };
+  pdvs: Array<{ pdvId: string; pdvName: string }>;
+  visits: { completed: number; inProgress: number; other: number };
+  coverage: string;
+};
+
+const REASON_MIN = 10;
+const REASON_MAX = 500;
 
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 function formatDate(isoDate: string) {
@@ -32,11 +43,12 @@ function useFocusOnOpen() {
   return setNode;
 }
 
-export function RouteGroupActions({ route, canEdit, onEdit, onHistory }: { route: RouteSummary; canEdit: boolean; onEdit: () => void; onHistory: () => void }) {
+export function RouteGroupActions({ route, canEdit, onEdit, onHistory, onDelete }: { route: RouteSummary; canEdit: boolean; onEdit: () => void; onHistory: () => void; onDelete: () => void }) {
   return <div className="route-group-bar">
     <span><strong>{route.promoterName}</strong><small>{route.pdvIds.length} PDV{route.pdvIds.length === 1 ? "" : "s"}</small></span>
     <span className="route-group-buttons">
       {canEdit ? <button className="icon-text-button" type="button" onClick={onEdit} aria-label={`Editar a Rota de ${route.promoterName}`}><Pencil size={13} />Editar</button> : null}
+      {canEdit ? <button className="icon-text-button" type="button" onClick={onDelete} aria-label={`Apagar a Rota de ${route.promoterName}`}><Trash2 size={13} />Apagar</button> : null}
       <button className="icon-text-button" type="button" onClick={onHistory} aria-label={`Ver histórico da Rota de ${route.promoterName}`}><History size={13} />Histórico</button>
     </span>
   </div>;
@@ -106,6 +118,58 @@ export function RouteEditDialog({ route, onClose, onSaved }: { route: RouteSumma
   </div>;
 }
 
+/** Apagar Rota: mostra o que muda, pede o motivo e só então confirma. Nada muda antes do botão "Apagar Rota". */
+export function RouteDeleteDialog({ route, onClose, onDeleted }: { route: RouteSummary; onClose: () => void; onDeleted: (message: string) => void }) {
+  const titleId = useId();
+  const focusRef = useFocusOnOpen();
+  const [impact, setImpact] = useState<DeletionImpact | null>(null);
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    requestJson<DeletionImpact>(`/api/routes/${route.id}/deletion-impact`)
+      .then((result) => { if (alive) setImpact(result); })
+      .catch((requestError) => { if (alive) setError(requestError instanceof Error ? requestError.message : "Não foi possível ver o que muda"); });
+    return () => { alive = false; };
+  }, [route.id]);
+  const trimmed = reason.trim();
+  const reasonOk = trimmed.length >= REASON_MIN && trimmed.length <= REASON_MAX;
+
+  async function confirm() {
+    setSaving(true); setError("");
+    try {
+      await requestJson(`/api/routes/${route.id}`, { method: "DELETE", body: JSON.stringify({ confirm: true, reason: trimmed }) });
+      onDeleted("Rota apagada. O motivo e a lista ficaram no histórico.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Não foi possível apagar a Rota");
+      setSaving(false);
+    }
+  }
+
+  return <div className="modal-backdrop">
+    <section className="modal-card route-edit-card" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={focusRef} tabIndex={-1}>
+      <button className="modal-close" type="button" aria-label="Fechar" onClick={onClose} disabled={saving}><X size={18} /></button>
+      <p className="eyebrow">Apagar Rota</p>
+      <h2 id={titleId}>{route.promoterName} · {formatDate(route.routeDate)}</h2>
+      {impact ? <>
+        <p>A Rota sai do dia e das listas e fica no histórico, com quem apagou, quando e o motivo. Nenhuma Visita nem Nota é apagada.</p>
+        <p><strong>PDVs da Rota ({impact.pdvs.length}):</strong> {impact.pdvs.map((pdv) => pdv.pdvName).join(", ") || "nenhum"}.</p>
+        <p><strong>Visitas já ligadas a esta Rota:</strong> {impact.visits.completed} concluída{impact.visits.completed === 1 ? "" : "s"}, {impact.visits.inProgress} em andamento, {impact.visits.other} encerrada{impact.visits.other === 1 ? "" : "s"} de outra forma. Elas continuam valendo.</p>
+        <p>{impact.coverage}</p>
+        <label>Motivo ({REASON_MIN} a {REASON_MAX} caracteres)
+          <textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={REASON_MAX} rows={3} disabled={saving} />
+        </label>
+      </> : error ? null : <p>Carregando o que muda...</p>}
+      {error ? <div className="form-error" role="alert">{error}</div> : null}
+      <div className="route-edit-actions">
+        <button className="ghost-button" type="button" onClick={onClose} disabled={saving}>Cancelar</button>
+        <button className="primary-button" type="button" onClick={confirm} disabled={saving || !impact || !reasonOk}>{saving ? "Apagando..." : "Apagar Rota"}</button>
+      </div>
+    </section>
+  </div>;
+}
+
 export function RouteHistoryDialog({ routeId, onClose }: { routeId: string; onClose: () => void }) {
   const titleId = useId();
   const focusRef = useFocusOnOpen();
@@ -129,6 +193,7 @@ export function RouteHistoryDialog({ routeId, onClose }: { routeId: string; onCl
         {[...data.revisions].reverse().map((revision) => <li key={revision.number}>
           <header><strong>Revisão {revision.number}</strong><span>{revision.sourceLabel}</span></header>
           <p>{revision.summary}</p>
+          {revision.note ? <p>Motivo: {revision.note}</p> : null}
           <small>{formatInstant(revision.createdAt)}{revision.authorName ? ` · ${revision.authorName}` : " · pelo sistema"}</small>
           <details><summary>Lista nesta revisão ({revision.stops.length})</summary><ol>{revision.stops.map((stop) => <li key={stop.pdvId}>{stop.pdvName}</li>)}</ol></details>
         </li>)}

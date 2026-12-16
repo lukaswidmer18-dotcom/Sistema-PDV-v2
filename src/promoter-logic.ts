@@ -43,6 +43,18 @@ export function stalePackageNotice(packageLocalDate: string | null, today: strin
   return `Rota de ${formatDayMonth(packageLocalDate)}, desatualizada: conecte para atualizar.`;
 }
 
+/**
+ * Aviso, em texto neutro e sem sinal de suspeita, de que o Admin apagou uma Rota de hoje em diante do Promotor.
+ * Só a data: o motivo fica com o Admin. Vazio quando não há Rota apagada.
+ */
+export function deletedRouteNotice(deleted: ReadonlyArray<{ routeDate: string }> | undefined, today: string): string {
+  const days = [...new Set((deleted ?? []).map((item) => item.routeDate))].sort();
+  if (!days.length) return "";
+  const label = (day: string) => (day === today ? "de hoje" : `de ${formatDayMonth(day)}`);
+  const names = days.map(label).join(" e ");
+  return `${days.length === 1 ? "A Rota" : "As Rotas"} ${names} ${days.length === 1 ? "foi retirada" : "foram retiradas"} pela coordenação e ${days.length === 1 ? "não tem" : "não têm"} mais paradas. Para uma nova Rota, fale com a sua coordenação.`;
+}
+
 export type StartBlockInput = { online: boolean; activeVisitPdvName: string | null; journeyKnown: boolean; hasJourney: boolean };
 
 /** Motivo, em texto, de o botão "Iniciar Visita" estar desabilitado; vazio quando pode iniciar. */

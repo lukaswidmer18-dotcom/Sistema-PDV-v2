@@ -49,7 +49,8 @@ import { createScoreRoutes } from "./score-routes";
 import { createContentRoutes } from "./content-routes";
 import { createRouteRevisionRoutes } from "./route-revision-routes";
 import { deliveryStatement, loadDeliveredStops } from "./route-revision-delivery";
-import { futureRouteIdsOfPdv, revisionStatement, revisionStatements } from "./route-revisions";
+import { editStatements, futureRouteIdsOfPdv, revisionStatement, revisionStatements, type EditableStop } from "./route-revisions";
+import { undeleteStatement } from "./route-deletion";
 import { createMonthRoutes } from "./month-routes";
 import { createImportRoutes } from "./import-routes";
 import { readCoordinatePayload } from "./pdv-coordinates";
@@ -724,7 +725,7 @@ app.get("/field/package", async (c) => {
   // Registra a revisão entregue de cada Rota de hoje em diante ANTES de ler as Rotas: se o Admin editar no meio, a revisão registrada nunca é mais nova que a lista enviada.
   await operationDatabase(c).batch([deliveryStatement(operationDatabase(c), actor.company_id, actor.id, localDate, throughDate, actor.device_hash ?? null)]);
 
-  const [routeRows, pdvRows, productRows, checklistVersion, visits, formFields] = await Promise.all([
+  const [routeRows, pdvRows, productRows, checklistVersion, visits, formFields, deletedRoutes] = await Promise.all([
     operationDatabase(c).prepare(`SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index
       FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id
       JOIN pdvs p ON p.id=rs.pdv_id
@@ -750,6 +751,9 @@ app.get("/field/package", async (c) => {
       ORDER BY v.started_at DESC LIMIT 500`)
       .bind(actor.company_id, actor.id, actor.username).all(),
     companyFormFields(operationDatabase(c),actor.company_id),
+    // Rotas de hoje em diante que o Admin apagou: o app avisa em texto neutro (só a data; o motivo fica com o Admin).
+    operationDatabase(c).prepare("SELECT route_date FROM routes WHERE company_id=?1 AND promoter_id=?2 AND route_date BETWEEN ?3 AND ?4 AND deleted_at IS NOT NULL ORDER BY route_date")
+      .bind(actor.company_id, actor.id, localDate, throughDate).all<{ route_date: string }>(),
   ]);
   const checklistItems = checklistVersion
     ? await operationDatabase(c).prepare(`SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required
@@ -770,6 +774,7 @@ app.get("/field/package", async (c) => {
     promoter: { id: actor.id, regionId: region.id, regionName: region.name, timeZone: region.time_zone, localDate },
     routeWindow: { from: fromDate, through: throughDate },
     routes: routeRows.results,
+    deletedRoutes: deletedRoutes.results.map((row) => ({ routeDate: row.route_date })),
     pdvs: pdvRows.results,
     products: productRows.results,
     formFields,
@@ -1436,8 +1441,8 @@ app.post("/routes", async (c) => {
     return bad(c, "Todos os PDVs da Rota devem pertencer à Região do Promotor");
   }
 
-  const existingRoute = await operationDatabase(c).prepare("SELECT id FROM routes WHERE company_id=?1 AND promoter_id=?2 AND route_date=?3")
-    .bind(actor.company_id, promoterId, routeDate).first<{ id: string }>();
+  const existingRoute = await operationDatabase(c).prepare("SELECT id,deleted_at FROM routes WHERE company_id=?1 AND promoter_id=?2 AND route_date=?3")
+    .bind(actor.company_id, promoterId, routeDate).first<{ id: string; deleted_at: string | null }>();
   if (existingRoute) {
     const activeStop = await operationDatabase(c).prepare("SELECT id FROM route_stops WHERE route_id=?1 AND removed_at IS NULL LIMIT 1")
       .bind(existingRoute.id).first();
@@ -1445,13 +1450,23 @@ app.post("/routes", async (c) => {
   }
   const id = existingRoute?.id ?? crypto.randomUUID();
   try {
-    await operationDatabase(c).batch([
-      ...(existingRoute ? [] : [operationDatabase(c).prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)")
-        .bind(id, actor.company_id, promoterId, routeDate, actor.id)]),
-      ...pdvIds.map((pdvId, index) => operationDatabase(c).prepare("INSERT INTO route_stops (id,route_id,pdv_id,order_index) VALUES (?1,?2,?3,?4)")
-        .bind(crypto.randomUUID(), id, pdvId, index + 1)),
-      revisionStatement(operationDatabase(c), id, "created", actor.id),
-    ]);
+    if (existingRoute) {
+      // Rota que já existiu e ficou sem paradas ativas (apagada, ou com todos os PDVs retirados): volta pela mesma linha. PDV que já esteve nela
+      // é reativado (mesma parada, mesmas Visitas), e a trilha de revisões continua.
+      const stopRows = await operationDatabase(c).prepare("SELECT id,pdv_id,order_index,removed_at FROM route_stops WHERE route_id=?1").bind(id).all<EditableStop>();
+      await operationDatabase(c).batch([
+        ...(existingRoute.deleted_at ? [undeleteStatement(operationDatabase(c), id)] : []),
+        ...editStatements(operationDatabase(c), id, actor.id, stopRows.results, pdvIds, "created"),
+      ]);
+    } else {
+      await operationDatabase(c).batch([
+        operationDatabase(c).prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)")
+          .bind(id, actor.company_id, promoterId, routeDate, actor.id),
+        ...pdvIds.map((pdvId, index) => operationDatabase(c).prepare("INSERT INTO route_stops (id,route_id,pdv_id,order_index) VALUES (?1,?2,?3,?4)")
+          .bind(crypto.randomUUID(), id, pdvId, index + 1)),
+        revisionStatement(operationDatabase(c), id, "created", actor.id),
+      ]);
+    }
   } catch {
     return bad(c, "Já existe uma rota para esse promotor e data", 409);
   }

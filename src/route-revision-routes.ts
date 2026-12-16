@@ -3,6 +3,8 @@
  *
  *  PUT /routes/:id/stops       Admin troca a lista de PDVs de uma Rota de hoje ou futura (incluir, retirar, reordenar); gera uma revisão
  *  GET /routes/:id/revisions   Admin (Empresa toda) e Supervisor (Rotas da Região dele) leem o histórico de revisões
+ *  GET /routes/:id/deletion-impact   Admin vê o que muda ao apagar a Rota (ticket 10)
+ *  DELETE /routes/:id          Admin apaga a Rota de hoje ou futura, com motivo e confirmação; esconde com trilha, nunca remove linha
  *
  * Promotor e Diretoria recebem 403 e não veem histórico. Rota de outra Empresa (ou, para o Supervisor, de outra Região) é "não encontrada".
  * Dia fechado é travado para todos. A Empresa vem sempre da sessão.
@@ -12,6 +14,7 @@ import type { Context } from "hono";
 import { activePdvOrder, editStatements, isRouteDayEditable, loadRevisionHistory, MAX_ROUTE_STOPS, type EditableStop } from "./route-revisions";
 import { supervisorRegion } from "./review-queue";
 import { selectIn } from "./import-plan";
+import { deletionReasonOk, deletionStatements, DELETION_REASON_MAX, DELETION_REASON_MIN, loadDeletionImpact } from "./route-deletion";
 
 export type RouteRevisionEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type RouteRevisionActor = { id: string; company_id: string; role: string };
@@ -22,12 +25,12 @@ export interface RouteRevisionDeps<E extends RouteRevisionEnv> {
   roleIsAdmin: (role: never) => boolean;
 }
 
-type RouteRow = { id: string; promoter_id: string; promoter_name: string; route_date: string; region_id: string | null; time_zone: string | null };
+type RouteRow = { id: string; promoter_id: string; promoter_name: string; route_date: string; region_id: string | null; time_zone: string | null; deleted_at: string | null };
 
 const PRIVATE = { "cache-control": "private, no-store" } as const;
 
 async function loadRoute(db: D1Database, companyId: string, routeId: string): Promise<RouteRow | null> {
-  return db.prepare(`SELECT r.id,r.promoter_id,u.username AS promoter_name,r.route_date,u.region_id,region.time_zone
+  return db.prepare(`SELECT r.id,r.promoter_id,u.username AS promoter_name,r.route_date,r.deleted_at,u.region_id,region.time_zone
     FROM routes r JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
     LEFT JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
     WHERE r.id=?1 AND r.company_id=?2`).bind(routeId, companyId).first<RouteRow>();
@@ -44,6 +47,7 @@ export function createRouteRevisionRoutes<E extends RouteRevisionEnv>(deps: Rout
     const db = deps.operationDatabase(c);
     const route = await loadRoute(db, actor.company_id, c.req.param("id"));
     if (!route) return c.json({ error: "Rota não encontrada" }, 404);
+    if (route.deleted_at) return c.json({ error: "Esta Rota foi apagada. Crie a Rota de novo para esse Promotor e essa data", code: "route_deleted" }, 409);
     let body: { pdvIds?: unknown };
     try { body = await c.req.json(); } catch { return c.json({ error: "Corpo da requisição inválido" }, 400); }
     const desired = Array.isArray(body.pdvIds) ? body.pdvIds.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80) : null;
@@ -84,6 +88,48 @@ export function createRouteRevisionRoutes<E extends RouteRevisionEnv>(deps: Rout
       return c.json({ error: "Não foi possível salvar a Rota. Tente de novo" }, 409);
     }
     return c.json({ ok: true, changed: true, warnings }, 200, PRIVATE);
+  });
+
+  /** Admin e Rota de hoje em diante: a mesma porta das duas chamadas de apagar. Devolve a Rota ou a resposta de recusa. */
+  async function loadDeletableRoute(c: Context<E>, actor: RouteRevisionActor) {
+    const db = deps.operationDatabase(c);
+    const route = await loadRoute(db, actor.company_id, c.req.param("id") ?? "");
+    if (!route || route.deleted_at) return { refusal: c.json({ error: "Rota não encontrada" }, 404) };
+    if (!route.time_zone) return { refusal: c.json({ error: "O Promotor da Rota não tem Região ativa" }, 409) };
+    if (!isRouteDayEditable(route.route_date, route.time_zone, new Date())) {
+      return { refusal: c.json({ error: "Dia fechado: a Rota só pode ser apagada de hoje em diante, no dia local da Região do Promotor", code: "route_day_closed" }, 409) };
+    }
+    return { route, db };
+  }
+
+  routes.get("/routes/:id/deletion-impact", async (c) => {
+    const actor = await deps.requireUser(c);
+    if (!actor) return c.json({ error: "Não autenticado" }, 401);
+    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const loaded = await loadDeletableRoute(c, actor);
+    if (!loaded.route) return loaded.refusal;
+    const impact = await loadDeletionImpact(loaded.db, actor.company_id, loaded.route.id);
+    return c.json({ route: { id: loaded.route.id, promoterName: loaded.route.promoter_name, routeDate: loaded.route.route_date }, ...impact }, 200, PRIVATE);
+  });
+
+  routes.delete("/routes/:id", async (c) => {
+    const actor = await deps.requireUser(c);
+    if (!actor) return c.json({ error: "Não autenticado" }, 401);
+    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const loaded = await loadDeletableRoute(c, actor);
+    if (!loaded.route) return loaded.refusal;
+    let body: { reason?: unknown; confirm?: unknown };
+    try { body = await c.req.json(); } catch { return c.json({ error: "Corpo da requisição inválido" }, 400); }
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    // Sem confirmação e sem motivo nada muda: o Admin precisa ter visto o que muda (GET /routes/:id/deletion-impact).
+    if (body.confirm !== true) return c.json({ error: "Confirme a exclusão depois de ver o que muda", code: "confirmation_required" }, 422);
+    if (!deletionReasonOk(reason)) return c.json({ error: `Informe o motivo, de ${DELETION_REASON_MIN} a ${DELETION_REASON_MAX} caracteres`, code: "reason_required" }, 422);
+    try {
+      await loaded.db.batch(deletionStatements(loaded.db, loaded.route.id, actor.id, reason));
+    } catch {
+      return c.json({ error: "Não foi possível apagar a Rota. Tente de novo" }, 409);
+    }
+    return c.json({ ok: true }, 200, PRIVATE);
   });
 
   routes.get("/routes/:id/revisions", async (c) => {

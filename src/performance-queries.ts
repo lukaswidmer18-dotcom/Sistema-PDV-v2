@@ -5,6 +5,7 @@
  * de cada Região (veja `routeDayParams`): um dia de Rota só conta quando `route_date < corte`. Hoje e o futuro ficam de fora.
  * As paradas de cada Rota vêm da revisão entregue (ticket rotas-nota-e-importacao/01): a última entregue ao Promotor; sem entrega,
  * a vigente às 00:00 locais do dia (o JSON traz em `@offsets` o deslocamento do fuso de cada Região); se a Rota nasceu depois, a revisão 1.
+ * Rota apagada (ticket rotas-nota-e-importacao/10) não entra: sem paradas, sem denominador.
  * A Região da parada é a Região da Jornada daquele dia e, sem Jornada, a Região atual do Promotor: nunca a do PDV,
  * para mover um PDV de Região não reescrever o passado.
  */
@@ -12,7 +13,7 @@ const STOPS=`WITH day_routes AS (
   SELECT r.id AS route_id,r.company_id,r.promoter_id,r.route_date,
     COALESCE((SELECT dj.region_id FROM journeys dj WHERE dj.company_id=r.company_id AND dj.promoter_id=r.promoter_id AND dj.local_date=r.route_date ORDER BY dj.started_at LIMIT 1),u.region_id) AS region_id
   FROM routes r JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
-  WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3
+  WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3 AND r.deleted_at IS NULL
 ), chosen AS (
   SELECT d.*,COALESCE(
     (SELECT dv.revision_id FROM route_revision_deliveries dv JOIN route_revisions rv ON rv.id=dv.revision_id

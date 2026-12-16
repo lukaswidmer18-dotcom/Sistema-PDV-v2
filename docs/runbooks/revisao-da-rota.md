@@ -19,6 +19,7 @@ Edição da Rota, histórico de revisões, entrega da revisão no pacote e Cober
 | `import` | importação de Rotas por planilha (que agora também devolve o PDV que já saiu da Rota) |
 | `region_transfer` | troca de Região do Promotor ou do PDV, depois da confirmação, nas Rotas de hoje em diante |
 | `pdv_deactivated` / `pdv_reactivated` | PDV desativado ou reativado (tela, API ou planilha), nas Rotas de hoje em diante que o têm |
+| `route_deleted` | Rota apagada pelo Admin (ticket 10), com o motivo em `note` |
 | `backfill` | revisão 1 das Rotas que já existiam quando a migration rodou (autoria = quem criou a Rota) |
 
 A revisão guarda a lista ordenada de PDVs (só ids) como o app a recebe: paradas não retiradas de PDV ativo. Nasce na mesma `batch()` da mudança, então não falta nem sobra. O texto "o que mudou" é calculado na leitura, comparando duas revisões seguidas. Revisão é só de acréscimo: um gatilho do banco recusa `UPDATE`.
@@ -56,6 +57,19 @@ Desempenho, Ranking e "Seu mês" (`src/performance-queries.ts`) contam as parada
 Rota de hoje e futura continua fora do denominador. A parada vem da revisão (lista de PDVs) e a linha de `route_stops` é achada pela Rota e pelo PDV, retirada ou não; assim uma Visita completa num PDV retirado depois da entrega continua cobrindo. Os contratos de Ranking, Desempenho e "Seu mês" não mudaram.
 
 Para achar "00:00 locais", o JSON de cortes (`routeDayParams`) leva em `@offsets` o deslocamento do fuso de cada Região, calculado no instante da consulta. Vale para fusos sem horário de verão (o caso do Brasil hoje); com horário de verão, uma revisão feita na hora da virada pode cair do lado errado.
+
+## Apagar Rota
+
+Ticket `rotas-nota-e-importacao/10`. Migration `0043_route_deletion.sql` (`routes.deleted_at/deleted_by/deletion_reason` e `route_revisions.note`).
+
+- Na tela **Rotas**, o botão **Apagar** abre a janela com o que muda (PDVs da Rota, Visitas já ligadas a ela, efeito na Cobertura) e pede o **motivo** (10 a 500 caracteres). Só o botão "Apagar Rota" da janela confirma.
+- API: `GET /api/routes/:id/deletion-impact` (o que muda) e `DELETE /api/routes/:id` com `{ confirm: true, reason }`. Sem `confirm` ou sem motivo válido: 422 e nada muda. Só o Admin: Supervisor e Promotor recebem 403 e Admin de outra Empresa "não encontrada". Só Rota de hoje em diante, no dia local da Região; dia fechado responde 409 `route_day_closed`. Rota já apagada: 404.
+- **Esconde com trilha, nunca remove linha.** As paradas ficam retiradas (`removal_reason='route_deleted'`), a Rota ganha `deleted_*` e uma revisão final `route_deleted` com o motivo em `note`. A lista que ela tinha está na revisão anterior; o histórico mostra o que saiu. Visitas e Notas ficam.
+- **Visita que já começou** continua ligada à mesma parada ("na rota"). **Visita iniciada depois** da exclusão num PDV dela é "fora da rota": pede justificativa e nasce "a revisar" (mesmo que o app ainda tenha o pacote antigo; a entrega de Rota apagada não conta).
+- **Cobertura:** a Rota apagada sai do denominador (`deleted_at IS NULL` na consulta). As Visitas continuam nas somas de Visitas e caixas.
+- **App do Promotor:** o pacote traz `deletedRoutes` (só as datas, hoje em diante) e o app mostra um aviso neutro: "A Rota de hoje foi retirada pela coordenação…". O motivo nunca vai ao Promotor. A Rota some do app na próxima sincronização.
+- **Criar de novo:** `POST /api/routes` ou uma planilha de Rotas para o mesmo Promotor e data reaproveitam a mesma linha (limpam a marca), reativam as paradas e seguem a numeração das revisões. Editar PDVs de Rota apagada (`PUT /stops`) responde 409 `route_deleted`.
+- **Repetição (ticket 02) não existe ainda:** quando existir, a Rota apagada de um dia gerado por ela deve contar como exceção e não ser recriada sozinha; o critério fica para esse ticket.
 
 ## Limites conhecidos
 

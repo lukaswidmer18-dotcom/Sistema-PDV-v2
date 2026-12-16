@@ -9,7 +9,7 @@
 import { selectIn } from "./import-plan";
 import { localDateInTimeZone } from "./visit-domain";
 
-export type RouteRevisionSource = "created" | "manual_edit" | "import" | "region_transfer" | "pdv_deactivated" | "pdv_reactivated" | "backfill";
+export type RouteRevisionSource = "created" | "manual_edit" | "import" | "region_transfer" | "pdv_deactivated" | "pdv_reactivated" | "backfill" | "route_deleted";
 
 export const REVISION_SOURCE_LABELS: Readonly<Record<RouteRevisionSource, string>> = {
   created: "Rota criada",
@@ -19,6 +19,7 @@ export const REVISION_SOURCE_LABELS: Readonly<Record<RouteRevisionSource, string
   pdv_deactivated: "PDV desativado",
   pdv_reactivated: "PDV reativado",
   backfill: "Rota anterior ao histórico",
+  route_deleted: "Rota apagada",
 };
 
 /** Mesmo número que o app usa de teto de PDVs por Rota na edição: protege a tela e a `batch()` do D1. */
@@ -63,10 +64,10 @@ const SNAPSHOT_SQL = `(SELECT COALESCE(json_group_array(pdv_id),'[]') FROM (
   WHERE rs.route_id=r.id AND rs.removed_at IS NULL AND p.active=1 ORDER BY rs.order_index))`;
 
 /** Grava a próxima revisão da Rota com a lista como ela está quando o statement roda. Vá sempre depois da mudança, na mesma `batch()`. */
-export function revisionStatement(db: D1Database, routeId: string, source: RouteRevisionSource, actorId: string | null): D1PreparedStatement {
-  return db.prepare(`INSERT INTO route_revisions (id,company_id,route_id,revision_number,source,stops_json,created_by)
-    SELECT ?1,r.company_id,r.id,COALESCE((SELECT MAX(x.revision_number) FROM route_revisions x WHERE x.route_id=r.id),0)+1,?3,${SNAPSHOT_SQL},?4
-    FROM routes r WHERE r.id=?2`).bind(crypto.randomUUID(), routeId, source, actorId);
+export function revisionStatement(db: D1Database, routeId: string, source: RouteRevisionSource, actorId: string | null, note: string | null = null): D1PreparedStatement {
+  return db.prepare(`INSERT INTO route_revisions (id,company_id,route_id,revision_number,source,stops_json,created_by,note)
+    SELECT ?1,r.company_id,r.id,COALESCE((SELECT MAX(x.revision_number) FROM route_revisions x WHERE x.route_id=r.id),0)+1,?3,${SNAPSHOT_SQL},?4,?5
+    FROM routes r WHERE r.id=?2`).bind(crypto.randomUUID(), routeId, source, actorId, note);
 }
 
 export type EditableStop = { id: string; pdv_id: string; order_index: number; removed_at: string | null };
@@ -76,7 +77,7 @@ export type EditableStop = { id: string; pdv_id: string; order_index: number; re
  * Nada é apagado: a parada que sai fica retirada (origem `manual_edit`), a que volta é reativada (mesma linha, mesmas Visitas) e só PDV
  * que nunca esteve na Rota ganha linha nova. As posições passam por valores negativos para não colidir com a restrição de ordem única.
  */
-export function editStatements(db: D1Database, routeId: string, actorId: string, current: readonly EditableStop[], desired: readonly string[]): D1PreparedStatement[] {
+export function editStatements(db: D1Database, routeId: string, actorId: string, current: readonly EditableStop[], desired: readonly string[], source: RouteRevisionSource = "manual_edit"): D1PreparedStatement[] {
   const wanted = new Set(desired);
   const statements: D1PreparedStatement[] = [];
   for (const stop of current) {
@@ -96,7 +97,7 @@ export function editStatements(db: D1Database, routeId: string, actorId: string,
       statements.push(db.prepare("UPDATE route_stops SET order_index=?2 WHERE id=?1").bind(stop.id, index + 1));
     }
   });
-  statements.push(revisionStatement(db, routeId, "manual_edit", actorId));
+  statements.push(revisionStatement(db, routeId, source, actorId));
   return statements;
 }
 
@@ -116,9 +117,11 @@ export type RouteRevisionView = {
   removed: string[];
   reordered: boolean;
   summary: string;
+  /** Texto livre da revisão: hoje, o motivo de a Rota ter sido apagada. */
+  note: string | null;
 };
 
-type RevisionRow = { revision_number: number; source: RouteRevisionSource; stops_json: string; created_at: string; author_name: string | null };
+type RevisionRow = { revision_number: number; source: RouteRevisionSource; stops_json: string; created_at: string; author_name: string | null; note: string | null };
 
 function parseStops(json: string): string[] {
   try {
@@ -129,7 +132,7 @@ function parseStops(json: string): string[] {
 
 /** Histórico da Rota em ordem crescente de revisão, cada uma com o que mudou em relação à anterior. */
 export async function loadRevisionHistory(db: D1Database, companyId: string, routeId: string): Promise<RouteRevisionView[]> {
-  const rows = await db.prepare(`SELECT v.revision_number,v.source,v.stops_json,v.created_at,u.username AS author_name
+  const rows = await db.prepare(`SELECT v.revision_number,v.source,v.stops_json,v.created_at,v.note,u.username AS author_name
     FROM route_revisions v LEFT JOIN users u ON u.id=v.created_by AND u.company_id=v.company_id
     WHERE v.company_id=?1 AND v.route_id=?2 ORDER BY v.revision_number`).bind(companyId, routeId).all<RevisionRow>();
   const lists = rows.results.map((row) => parseStops(row.stops_json));
@@ -149,6 +152,7 @@ export async function loadRevisionHistory(db: D1Database, companyId: string, rou
       removed: diff.removed.map(label),
       reordered: diff.reordered,
       summary: describeChange(diff, index === 0, names),
+      note: row.note,
     };
   });
 }

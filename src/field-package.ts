@@ -47,6 +47,8 @@ export type FieldPackage = {
   promoter: { id: string; regionId: string; regionName: string; timeZone: string; localDate: string };
   routeWindow: { from: string; through: string };
   routes: FieldRoute[];
+  /** Rotas de hoje em diante que o Admin apagou. O app avisa em texto neutro; pode faltar em pacote salvo por versão antiga. */
+  deletedRoutes?: Array<{ routeDate: string }>;
   pdvs: Array<{ id: string; name: string; clifor: string; address: string; city: string; state: string }>;
   products: Array<{ pdv_id: string; id: string; name: string; brand: string; sku: string }>;
   formFields: Record<FormKind,FormField[]>;
