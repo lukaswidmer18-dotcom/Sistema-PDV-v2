@@ -9,10 +9,16 @@ type Region = { id: string; name: string; active: number };
 type Scope = "promoter" | "region";
 type AffectedRoute = { routeId: string; promoterName: string; routeDate: string; pdvCount: number; visits: { completed: number; inProgress: number } };
 type Preview = { target: { scope: Scope; id: string; name: string }; startDate: string; endDate: string; routes: AffectedRoute[]; coverage: string };
+type PreviewShown = Preview & { sent: ReturnType<typeof buildBody> };
 type DayOff = { id: string; scope: Scope; targetName: string | null; startDate: string; endDate: string; reason: string | null; createdByName: string; createdAt: string; partiallyRemoved: boolean };
 type RemovalResult = { regeneration: { promoters: number; created: number; updated: number; failed: number; deferred: number } };
 
 const LIST_DAYS = 90;
+type BodyFields = { scope: Scope; startDate: string; endDate: string; reason: string; promoterId: string; regionId: string };
+function buildBody(fields: BodyFields, confirm: boolean) {
+  return { scope: fields.scope, startDate: fields.startDate, endDate: fields.endDate || fields.startDate, reason: fields.reason.trim() || undefined, confirm,
+    ...(fields.scope === "promoter" ? { promoterId: fields.promoterId } : { regionId: fields.regionId }) };
+}
 const toKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const shiftDays = (date: Date, amount: number) => { const next = new Date(date); next.setDate(next.getDate() + amount); return next; };
 const formatDate = (key: string) => `${key.slice(8, 10)}/${key.slice(5, 7)}/${key.slice(0, 4)}`;
@@ -30,7 +36,7 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
   const [startDate, setStartDate] = useState(() => toKey(new Date()));
   const [endDate, setEndDate] = useState(() => toKey(new Date()));
   const [reason, setReason] = useState("");
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, setPreview] = useState<PreviewShown | null>(null);
   const [busy, setBusy] = useState(false);
   const [marks, setMarks] = useState<DayOff[]>([]);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -41,6 +47,11 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
     const from = toKey(new Date());
     const data = await requestJson<{ dayOffs: DayOff[] }>(`/api/day-offs?from=${from}&to=${toKey(shiftDays(new Date(), LIST_DAYS))}`);
     setMarks(data.dayOffs);
+  }
+  /** A marca ou a remoção já deu certo: falha só na lista não pode parecer falha da operação (o Admin tentaria de novo e marcaria duas vezes). */
+  async function refreshMarks() {
+    try { await loadMarks(); }
+    catch { setError("Gravado, mas não foi possível atualizar a lista. Recarregue a tela antes de marcar de novo"); }
   }
   useEffect(() => {
     let live = true;
@@ -54,10 +65,7 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
     return () => { live = false; };
   }, []);
 
-  const body = (confirm: boolean) => ({
-    scope, startDate, endDate: endDate || startDate, reason: reason.trim() || undefined, confirm,
-    ...(scope === "promoter" ? { promoterId } : { regionId }),
-  });
+  const body = (confirm: boolean) => buildBody({ scope, startDate, endDate, reason, promoterId, regionId }, confirm);
   const hasTarget = scope === "promoter" ? Boolean(promoterId) : Boolean(regionId);
 
   function changeScope(next: Scope) { setScope(next); setPreview(null); setError(""); }
@@ -66,7 +74,9 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
   async function showPreview(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true); setError(""); setMessage("");
-    try { setPreview(await requestJson<Preview>("/api/day-offs/preview", { method: "POST", body: JSON.stringify(body(false)) })); }
+    // O que foi conferido é o que se confirma: o corpo enviado fica com a lista, e o formulário não muda enquanto a resposta não chega.
+    const sent = body(false);
+    try { setPreview({ ...(await requestJson<Preview>("/api/day-offs/preview", { method: "POST", body: JSON.stringify(sent) })), sent }); }
     catch (cause) { setPreview(null); setError(cause instanceof Error ? cause.message : "Não foi possível conferir o Dia sem Rota"); }
     finally { setBusy(false); }
   }
@@ -74,12 +84,12 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
   async function confirmMark() {
     setBusy(true); setError("");
     try {
-      const result = await requestJson<{ emptied: number; failed: number }>("/api/day-offs", { method: "POST", body: JSON.stringify(body(true)) });
+      const result = await requestJson<{ emptied: number; failed: number }>("/api/day-offs", { method: "POST", body: JSON.stringify({ ...(preview as PreviewShown).sent, confirm: true }) });
       const text = `Dia sem Rota marcado. Rotas que ficaram sem entradas: ${result.emptied}.${result.failed ? ` ${result.failed} Rota(s) não foram esvaziadas; confira na edição da Rota.` : ""}`;
       setMessage(text); onChanged(text); setPreview(null); setReason("");
-      await loadMarks();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível marcar o Dia sem Rota"); }
-    finally { setBusy(false); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível marcar o Dia sem Rota"); setBusy(false); return; }
+    await refreshMarks();
+    setBusy(false);
   }
 
   async function removeMark(id: string) {
@@ -87,11 +97,11 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
     try {
       const result = await requestJson<RemovalResult>(`/api/day-offs/${id}`, { method: "DELETE" });
       const { created, updated, failed, deferred } = result.regeneration;
-      const text = `Dia sem Rota removido de hoje em diante. A Repetição criou ${created} e refez ${updated} Rota(s).${deferred ? ` ${deferred} Promotor(es) ficam para a rotina diária.` : ""}${failed ? ` Houve ${failed} falha(s); a rotina diária confere de novo.` : ""}`;
+      const text = `Dia sem Rota removido de hoje em diante. A Repetição criou ${created} e refez ${updated} Rota(s).${deferred ? ` ${deferred} Promotor(es) ficam para a rotina diária, que pode chegar neles só depois da virada do dia: confira a Rota de amanhã deles ou refaça a Repetição de cada um.` : ""}${failed ? ` Houve ${failed} falha(s); a rotina diária confere de novo.` : ""}`;
       setMessage(text); onChanged(text); setRemoving(null);
-      await loadMarks();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível remover o Dia sem Rota"); }
-    finally { setBusy(false); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível remover o Dia sem Rota"); setBusy(false); return; }
+    await refreshMarks();
+    setBusy(false);
   }
 
   return <section className="repetition-editor day-off-panel" aria-label="Dia sem Rota">
@@ -108,8 +118,8 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
       </div>
       <div className="repetition-controls">
         {scope === "promoter"
-          ? <label>Promotor<select value={promoterId} onChange={(event) => edit(() => setPromoterId(event.target.value))}>{promoters.map((item) => <option key={item.id} value={item.id}>{item.username}</option>)}</select></label>
-          : <label>Região<select value={regionId} onChange={(event) => edit(() => setRegionId(event.target.value))}>{regions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+          ? <label>Promotor<select value={promoterId} disabled={busy} onChange={(event) => edit(() => setPromoterId(event.target.value))}>{promoters.map((item) => <option key={item.id} value={item.id}>{item.username}</option>)}</select></label>
+          : <label>Região<select value={regionId} disabled={busy} onChange={(event) => edit(() => setRegionId(event.target.value))}>{regions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         <label>De<input type="date" value={startDate} min={toKey(new Date())} onChange={(event) => edit(() => { setStartDate(event.target.value); if (endDate < event.target.value) setEndDate(event.target.value); })} required /></label>
         <label>Até<input type="date" value={endDate} min={startDate} onChange={(event) => edit(() => setEndDate(event.target.value))} required /></label>
         <label className="day-off-reason">Motivo (opcional)<input type="text" maxLength={200} value={reason} placeholder="Férias, feriado municipal, treinamento" onChange={(event) => edit(() => setReason(event.target.value))} /></label>

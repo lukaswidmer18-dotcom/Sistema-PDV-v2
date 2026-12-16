@@ -5,7 +5,6 @@
  * A Rota esvaziada continua existindo, sem entradas, e a Cobertura não conta denominador para ela. A Repetição lê as marcas e não cria
  * Rota nessas datas. O Admin ainda pode montar uma Rota à mão num Dia sem Rota: ela vira exceção e nunca é esvaziada de novo sozinha.
  */
-import { selectIn } from "./import-plan";
 import { localDateInTimeZone } from "./visit-domain";
 import { editStatements, type EditableStop } from "./route-revisions";
 import { datesBetween, effectiveEnd, marksCover, type DayOffInput, type DayOffMarkRange } from "./route-day-off-domain";
@@ -64,19 +63,28 @@ export async function loadAffectedRoutes(db: D1Database, companyId: string, targ
 }
 
 /**
- * Grava a marca e esvazia as Rotas afetadas. A marca vai primeiro (uma `batch()`): se uma Rota falhar, a marca vale e a Repetição não a
- * refaz (desejado vazio no dia). Cada Rota é uma `batch()` própria, com a lista que o Admin viu na confirmação.
+ * Grava a marca e esvazia as Rotas afetadas. A marca vai primeiro: se uma Rota falhar, a marca vale e a Repetição não a refaz como
+ * "Repetição" (desejado vazio no dia). As Rotas são lidas de novo depois da marca, para pegar a que a rotina diária criou entre a
+ * confirmação e a gravação; `confirmedCount` (o que o Admin viu) só serve para contar falha quando nem a leitura funciona.
+ * Cada Rota é uma `batch()` própria e lê as paradas na hora, para a revisão `day_off` registrar a lista que de fato saiu.
  */
-export async function createDayOff(db: D1Database, companyId: string, actorId: string, target: DayOffTarget, input: DayOffInput, affected: readonly AffectedRoute[]): Promise<{ id: string; emptied: number; failed: number }> {
+export async function createDayOff(db: D1Database, companyId: string, actorId: string, target: DayOffTarget, input: DayOffInput, confirmedCount: number): Promise<{ id: string; emptied: number; failed: number }> {
   const id = crypto.randomUUID();
   await db.prepare(`INSERT INTO route_day_offs (id,company_id,scope,promoter_id,region_id,start_date,end_date,reason,created_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`)
     .bind(id, companyId, target.scope, target.scope === "promoter" ? target.id : null, target.scope === "region" ? target.id : null, input.startDate, input.endDate, input.reason, actorId).run();
-  const stops = await selectIn<EditableStop & { route_id: string }>(db, (marks) => `SELECT id,route_id,pdv_id,order_index,removed_at FROM route_stops WHERE route_id IN (${marks})`, [], affected.map((route) => route.routeId));
+  let affected: AffectedRoute[];
+  try { affected = (await loadAffectedRoutes(db, companyId, target, input)).routes; }
+  catch (error) {
+    // A marca já vale: nada de segunda marca ao tentar de novo. O Admin vê a falha e esvazia a Rota à mão (ou a próxima edição confere).
+    console.error("Falha ao listar Rotas de Dia sem Rota", error instanceof Error ? error.message : "erro desconhecido");
+    return { id, emptied: 0, failed: Math.max(1, confirmedCount) };
+  }
   let emptied = 0;
   let failed = 0;
   for (const route of affected) {
     try {
-      await db.batch(editStatements(db, route.routeId, actorId, stops.filter((stop) => stop.route_id === route.routeId), [], "day_off", actorId, input.reason));
+      const stops = await db.prepare("SELECT id,pdv_id,order_index,removed_at FROM route_stops WHERE route_id=?1").bind(route.routeId).all<EditableStop>();
+      await db.batch(editStatements(db, route.routeId, actorId, stops.results, [], "day_off", actorId, input.reason));
       emptied += 1;
     } catch (error) {
       console.error("Falha ao esvaziar Rota em Dia sem Rota", error instanceof Error ? error.message : "erro desconhecido");

@@ -33,7 +33,7 @@ const PRIVATE = { "cache-control": "private, no-store" } as const;
 const LIST_MAX_DAYS = 120;
 /** Promotores com Repetição refeitos na hora ao remover uma marca de Região; o resto fica para a rotina agendada diária. */
 const REMOVAL_REGENERATION_LIMIT = 20;
-const COVERAGE_NOTE = "Dia sem Rota não entra na Cobertura: não há denominador, nem a favor nem contra o Promotor. Visita feita nesse dia é fora da Rota e fica a revisar.";
+const COVERAGE_NOTE = "Dia sem Rota não entra na Cobertura: não há denominador, nem a favor nem contra o Promotor. Visita feita nesse dia é fora da Rota e fica a revisar. Rota de hoje esvaziada deixa de contar na Cobertura inclusive as Visitas já concluídas.";
 
 type Prepared = { input: DayOffInput; target: DayOffTarget; today: string; routes: AffectedRoute[] };
 
@@ -112,7 +112,7 @@ export function createDayOffRoutes<E extends DayOffEnv>(deps: DayOffRouteDeps<E>
     const { prepared } = result;
     // Sem confirmação nada grava: o Admin precisa ter visto a lista de Rotas que ficam sem entradas (POST /day-offs/preview).
     if (!prepared.input.confirm) return c.json({ error: "Confirme o Dia sem Rota depois de ver as Rotas que ficam sem entradas", code: "confirmation_required", ...summary(prepared) }, 422);
-    const created = await createDayOff(deps.operationDatabase(c), actor.company_id, actor.id, prepared.target, prepared.input, prepared.routes);
+    const created = await createDayOff(deps.operationDatabase(c), actor.company_id, actor.id, prepared.target, prepared.input, prepared.routes.length);
     return c.json({ ok: true, id: created.id, emptied: created.emptied, failed: created.failed, ...summary(prepared) }, 201, PRIVATE);
   });
 
@@ -129,10 +129,13 @@ export function createDayOffRoutes<E extends DayOffEnv>(deps: DayOffRouteDeps<E>
     const holders = removed.scope === "promoter"
       ? [{ promoter_id: removed.promoterId as string }]
       : (await db.prepare(`SELECT rep.promoter_id FROM route_repetitions rep JOIN users u ON u.id=rep.promoter_id AND u.company_id=rep.company_id
-          WHERE rep.company_id=?1 AND u.region_id=?2 AND u.active=1 ORDER BY rep.promoter_id LIMIT ?3`).bind(actor.company_id, removed.regionId, REMOVAL_REGENERATION_LIMIT + 1).all<{ promoter_id: string }>()).results;
+          WHERE rep.company_id=?1 AND u.region_id=?2 AND u.active=1 ORDER BY rep.promoter_id LIMIT ?3`).bind(actor.company_id, removed.regionId, REMOVAL_REGENERATION_LIMIT).all<{ promoter_id: string }>()).results;
+    // Quantos ficam para a rotina diária: contagem exata, não o "uma a mais" do LIMIT (o aviso ao Admin traz o número real).
+    const holderCount = removed.scope === "promoter" ? 1 : Number((await db.prepare(`SELECT COUNT(*) AS total FROM route_repetitions rep JOIN users u ON u.id=rep.promoter_id AND u.company_id=rep.company_id
+          WHERE rep.company_id=?1 AND u.region_id=?2 AND u.active=1`).bind(actor.company_id, removed.regionId).first<{ total: number }>())?.total ?? 0);
     const now = nowOf();
-    const regeneration = { promoters: 0, created: 0, updated: 0, failed: 0, deferred: Math.max(0, holders.length - REMOVAL_REGENERATION_LIMIT) };
-    for (const holder of holders.slice(0, REMOVAL_REGENERATION_LIMIT)) {
+    const regeneration = { promoters: 0, created: 0, updated: 0, failed: 0, deferred: Math.max(0, holderCount - REMOVAL_REGENERATION_LIMIT) };
+    for (const holder of holders) {
       try {
         const outcome = await generateForPromoter(db, actor.company_id, holder.promoter_id, { actorId: actor.id, now });
         if (outcome.status !== "done") continue;

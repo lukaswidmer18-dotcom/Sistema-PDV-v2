@@ -125,7 +125,7 @@ export async function generateForPromoter(db: D1Database, companyId: string, pro
         await db.batch(createStatements(db, promoter.id, plan, companyId, owner, options.actorId));
         result.created += 1;
       } else if (plan.state === "generated" && !sameList(plan.current, plan.desired)) {
-        await db.batch(editStatements(db, plan.routeId as string, owner, plan.stops, plan.desired, "repetition", options.actorId));
+        await db.batch(editStatements(db, plan.routeId as string, owner, plan.stops, plan.desired, plan.dayOff ? "day_off" : "repetition", options.actorId));
         result.updated += 1;
       } else if (plan.state === "exception" || plan.state === "deleted") result.exceptions += 1;
       else if (plan.state === "generated") result.unchanged += 1;

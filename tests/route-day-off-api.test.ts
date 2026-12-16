@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createAppHarness, type AppHarness, type TestUser } from "./app-harness";
 import { addSecondCompany } from "./import-harness";
 import { deliverRevision, snapshotRevision } from "./route-seed";
-import { runRepetitionStep } from "../src/route-repetition-generation";
+import { generateForPromoter, runRepetitionStep } from "../src/route-repetition-generation";
 
 /**
  * Dia sem Rota (rotas-nota-e-importacao/03), pelo Worker real: o Admin marca um Promotor ou uma Região por período, vê antes as Rotas que ficam
@@ -319,6 +319,30 @@ describe("a Repetição e o Dia sem Rota", () => {
     await saveRepetition(second.id, ["p1"]);
     expect(routeOn(second.id, localDay(2))).toBeUndefined();
     expect(routeOn(second.id, localDay(3))).toBeDefined();
+  });
+
+  it("Promotor que entra numa Região já marcada tem a Rota cheia esvaziada pela Repetição com a origem Dia sem Rota, não Repetição", async () => {
+    await mark({ scope: "region", regionId: "r1", startDate: localDay(2), endDate: localDay(2) });
+    await saveRepetition(elsewhere.id, ["q1"]);
+    const id = routeOn(elsewhere.id, localDay(2)).id as string;
+    expect(stopsOf(id)).toEqual(["q1"]);
+    h.company.sqlite.prepare("UPDATE users SET region_id='r1' WHERE id=?").run(elsewhere.id);
+    const outcome = await generateForPromoter(h.company.d1, "c1", elsewhere.id, { actorId: admin.id, now: new Date() });
+    expect(outcome.failed).toBe(0);
+    expect(stopsOf(id)).toEqual([]);
+    expect(rows("SELECT source FROM route_revisions WHERE route_id=? ORDER BY revision_number", id).map((row) => row.source)).toEqual(["repetition", "day_off"]);
+  });
+});
+
+describe("remover marca de Região grande", () => {
+  it("refaz 20 Promotores na hora e avisa o número exato dos que ficam para a rotina diária", async () => {
+    const crowd = Array.from({ length: 21 }, (_, index) => h.addUser({ role: "promotor", regionId: "r1", username: `Promotor Fila ${index}` }));
+    for (const user of [promoter, ...crowd]) expect([200, 201]).toContain((await saveRepetition(user.id, ["p1"])).status);
+    const created = await mark({ scope: "region", regionId: "r1", startDate: localDay(2), endDate: localDay(2) });
+    expect(created.json.emptied).toBe(22);
+    const removed = await unmark(created.json.id);
+    expect(removed.status).toBe(200);
+    expect(removed.json.regeneration).toMatchObject({ promoters: 20, deferred: 2, failed: 0 });
   });
 });
 
