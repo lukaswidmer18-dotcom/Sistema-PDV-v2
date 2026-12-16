@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CalendarOff } from "lucide-react";
 import { requestJson } from "./api-client";
 import "./repetition-editor.css";
@@ -42,6 +42,7 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const previewHeading = useRef<HTMLHeadingElement>(null);
 
   async function loadMarks() {
     const from = toKey(new Date());
@@ -64,6 +65,9 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
       .catch((cause) => { if (live) setError(cause instanceof Error ? cause.message : "Não foi possível carregar os Dias sem Rota"); });
     return () => { live = false; };
   }, []);
+
+  // Quando a lista de confirmação aparece, o foco vai para ela: quem usa teclado ou leitor de tela cai direto no que precisa conferir.
+  useEffect(() => { if (preview) previewHeading.current?.focus(); }, [preview]);
 
   const body = (confirm: boolean) => buildBody({ scope, startDate, endDate, reason, promoterId, regionId }, confirm);
   const hasTarget = scope === "promoter" ? Boolean(promoterId) : Boolean(regionId);
@@ -124,11 +128,12 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
         <label>Até<input type="date" value={endDate} min={startDate} onChange={(event) => edit(() => setEndDate(event.target.value))} required /></label>
         <label className="day-off-reason">Motivo (opcional)<input type="text" maxLength={200} value={reason} placeholder="Férias, feriado municipal, treinamento" onChange={(event) => edit(() => setReason(event.target.value))} /></label>
       </div>
+      <p className="day-off-help">Só de hoje em diante, até 92 dias por marca. Nada é gravado antes de você conferir a lista e confirmar.</p>
       <div className="repetition-actions"><button className="primary-button" type="submit" disabled={busy || !hasTarget || !startDate}><CalendarOff size={15} />Ver o que muda</button></div>
     </form>
 
     {preview ? <section className="day-off-preview" aria-label="O que muda">
-      <h3>O que muda</h3>
+      <h3 ref={previewHeading} tabIndex={-1}>O que muda</h3>
       <p><strong>{preview.target.name}</strong> fica sem Rota em {formatPeriod(preview.startDate, preview.endDate)}.</p>
       {preview.routes.length
         ? <><p>{preview.routes.length} Rota(s) já criada(s) ficam sem entradas. A lista de PDVs de cada uma continua no histórico da Rota.</p>
@@ -140,7 +145,7 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
       <p className="day-off-note">{preview.coverage}</p>
       <div className="repetition-actions">
         <button className="ghost-button" type="button" onClick={() => setPreview(null)} disabled={busy}>Voltar</button>
-        <button className="primary-button" type="button" onClick={confirmMark} disabled={busy}>{busy ? "Marcando..." : "Confirmar Dia sem Rota"}</button>
+        <button className="primary-button" type="button" onClick={confirmMark} disabled={busy}>{busy ? "Marcando..." : preview.routes.length ? `Confirmar e esvaziar ${preview.routes.length} Rota${preview.routes.length === 1 ? "" : "s"}` : "Confirmar Dia sem Rota"}</button>
       </div>
     </section> : null}
 
@@ -150,7 +155,7 @@ export function DayOffPanel({ promoters, onClose, onChanged }: { promoters: DayO
     <section className="day-off-marks" aria-label="Dias sem Rota em vigor">
       <h3>Em vigor nos próximos {LIST_DAYS} dias</h3>
       {marks.length ? <ul>{marks.map((item) => <li key={item.id}>
-        <div><strong>{item.targetName ?? "Alvo removido"}</strong> <small>{item.scope === "region" ? "Região" : "Promotor"}</small>
+        <div><strong>{item.targetName ?? "Alvo removido"}</strong> <span className="day-off-kind">{item.scope === "region" ? "Região" : "Promotor"}</span>
           <span>{formatPeriod(item.startDate, item.endDate)}</span>
           {item.reason ? <em>{item.reason}</em> : null}
           <small>Marcado por {item.createdByName} em {item.createdAt.slice(0, 16).replace("T", " ")}{item.partiallyRemoved ? ". Já removido de hoje em diante" : ""}</small></div>

@@ -1,18 +1,27 @@
+/* Dia sem Rota. Tamanhos da escala --pdv-fs-*, alvo de toque de 44 px, laranja = atenção (design/DESIGN.md, regras 3, 7, 8 e 11). */
 .day-off-panel { gap: 16px; }
 .day-off-form { display: grid; gap: 12px; }
 .day-off-reason { flex: 1 1 260px; }
+.day-off-help { margin: 0; color: var(--pdv-ink-soft); font-size: var(--pdv-fs-sm); line-height: 1.5; }
 .day-off-preview, .day-off-marks { display: grid; gap: 10px; padding: 14px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-shadow); }
-.day-off-preview h3, .day-off-marks h3 { margin: 0; font-size: 1rem; }
-.day-off-preview p, .day-off-marks p { margin: 0; font-size: .86rem; line-height: 1.5; }
-.day-off-note { color: var(--pdv-ink-soft); }
+/* A lista de confirmação é o ponto de atenção da tela: fundo laranja suave e sombra de cartão de destaque. */
+.day-off-preview { background: var(--pdv-accent-soft); box-shadow: var(--pdv-sh-lg) var(--pdv-sh-lg) 0 var(--pdv-shadow); }
+.day-off-preview h3, .day-off-marks h3 { margin: 0; font-size: var(--pdv-fs-lg); letter-spacing: -.02em; }
+.day-off-preview h3:focus { outline: none; }
+.day-off-preview p, .day-off-marks p { margin: 0; font-size: var(--pdv-fs-row); line-height: 1.5; }
+.day-off-note { color: var(--pdv-ink); font-size: var(--pdv-fs-sm); }
 .day-off-routes, .day-off-marks ul { display: grid; gap: 6px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.day-off-routes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 8px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); font-size: .82rem; }
-.day-off-routes small { flex-basis: 100%; color: var(--pdv-ink-soft); font-size: .72rem; }
+.day-off-routes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 8px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); background: var(--pdv-card); font-size: var(--pdv-fs-sm); font-variant-numeric: tabular-nums; }
+.day-off-routes small { flex-basis: 100%; color: var(--pdv-ink-soft); font-size: var(--pdv-fs-xs); }
 .day-off-marks li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); }
-.day-off-marks li > div { display: grid; gap: 2px; font-size: .84rem; }
-.day-off-marks small { color: var(--pdv-ink-soft); font-size: .72rem; }
-.day-off-marks em { color: var(--pdv-ink-soft); font-size: .78rem; font-style: normal; }
-.day-off-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .78rem; }
+.day-off-marks li > div { display: grid; gap: 2px; font-size: var(--pdv-fs-row); font-variant-numeric: tabular-nums; }
+.day-off-marks small { color: var(--pdv-ink-soft); font-size: var(--pdv-fs-xs); }
+.day-off-marks em { color: var(--pdv-ink-soft); font-size: var(--pdv-fs-sm); font-style: normal; }
+/* Quem é o alvo da marca: bolinha mais palavra, como o chip do design (estado nunca só por cor). */
+.day-off-kind { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding: 1px 8px; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-full); color: var(--pdv-ink); background: var(--pdv-card); font-size: var(--pdv-fs-xs); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
+.day-off-kind::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--pdv-accent); }
+.day-off-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--pdv-fs-sm); }
+.day-off-marks .icon-text-button, .day-off-confirm .icon-text-button { min-height: var(--pdv-touch-min); padding: 0 12px; }
 .day-off-empty { color: var(--pdv-ink-soft); }
-/* Calendário de Rotas: marca do dia, distinta de um dia que só ficou sem PDV. */
-.day-off-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 4px 8px; border: 2px dashed var(--pdv-ink-soft); border-radius: var(--pdv-r-md); background: var(--pdv-accent-soft); color: var(--pdv-ink); font-size: .74rem; font-weight: 700; }
+/* Calendário de Rotas: marca do dia. Contorno cheio e laranja suave: o tracejado do design é "desabilitado" e esqueleto de carga. */
+.day-off-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 4px 8px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-accent-soft); color: var(--pdv-ink); font-size: var(--pdv-fs-xs); font-weight: 600; }
