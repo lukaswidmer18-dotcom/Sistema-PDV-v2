@@ -19,7 +19,7 @@ export function deliveryStatement(db: D1Database, companyId: string, promoterId:
     SELECT lower(hex(randomblob(16))),r.company_id,r.id,rv.id,r.promoter_id,?5
     FROM routes r JOIN route_revisions rv ON rv.route_id=r.id
       AND rv.revision_number=(SELECT MAX(x.revision_number) FROM route_revisions x WHERE x.route_id=r.id)
-    WHERE r.company_id=?1 AND r.promoter_id=?2 AND r.route_date BETWEEN ?3 AND ?4`)
+    WHERE r.company_id=?1 AND r.promoter_id=?2 AND r.route_date BETWEEN ?3 AND ?4 AND r.deleted_at IS NULL`)
     .bind(companyId, promoterId, fromDate, throughDate, deviceHash);
 }
 
@@ -28,7 +28,7 @@ type DeliveredRow = { route_id: string; revision_id: string; route_stop_id: stri
 /**
  * Paradas da Rota do dia como o app do Promotor as recebeu: a lista da última revisão entregue, na ordem dela.
  * Inclui PDV que o Admin retirou depois da entrega (a parada continua existindo, com o mesmo id, para a Visita ficar "na rota").
- * Devolve `null` quando nenhuma revisão dessa Rota foi entregue ao Promotor.
+ * Devolve `null` quando nenhuma revisão dessa Rota foi entregue ao Promotor, ou quando a Rota foi apagada: a Visita iniciada depois da exclusão é "fora da rota".
  */
 export async function loadDeliveredStops(db: D1Database, companyId: string, promoterId: string, routeDate: string): Promise<DeliveredStops | null> {
   const rows = await db.prepare(`SELECT rv.route_id,rv.id AS revision_id,rs.id AS route_stop_id,rs.pdv_id,p.name AS pdv_name,
@@ -37,7 +37,7 @@ export async function loadDeliveredStops(db: D1Database, companyId: string, prom
     JOIN route_stops rs ON rs.route_id=rv.route_id AND rs.pdv_id=je.value
     JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=?1
     WHERE rv.id=(SELECT d.revision_id FROM route_revision_deliveries d JOIN routes r ON r.id=d.route_id JOIN route_revisions x ON x.id=d.revision_id
-      WHERE r.company_id=?1 AND r.promoter_id=?2 AND r.route_date=?3 AND d.promoter_id=?2 ORDER BY x.revision_number DESC LIMIT 1)
+      WHERE r.company_id=?1 AND r.promoter_id=?2 AND r.route_date=?3 AND r.deleted_at IS NULL AND d.promoter_id=?2 ORDER BY x.revision_number DESC LIMIT 1)
     ORDER BY je.key`).bind(companyId, promoterId, routeDate).all<DeliveredRow>();
   const first = rows.results[0];
   if (!first) return deliveredEmpty(db, companyId, promoterId, routeDate);
@@ -52,7 +52,7 @@ export async function loadDeliveredStops(db: D1Database, companyId: string, prom
 async function deliveredEmpty(db: D1Database, companyId: string, promoterId: string, routeDate: string): Promise<DeliveredStops | null> {
   const row = await db.prepare(`SELECT d.route_id,d.revision_id FROM route_revision_deliveries d JOIN routes r ON r.id=d.route_id
     JOIN route_revisions x ON x.id=d.revision_id
-    WHERE r.company_id=?1 AND r.promoter_id=?2 AND r.route_date=?3 AND d.promoter_id=?2 ORDER BY x.revision_number DESC LIMIT 1`)
+    WHERE r.company_id=?1 AND r.promoter_id=?2 AND r.route_date=?3 AND r.deleted_at IS NULL AND d.promoter_id=?2 ORDER BY x.revision_number DESC LIMIT 1`)
     .bind(companyId, promoterId, routeDate).first<{ route_id: string; revision_id: string }>();
   return row ? { routeId: row.route_id, revisionId: row.revision_id, stops: [] } : null;
 }

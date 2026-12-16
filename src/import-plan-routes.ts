@@ -8,13 +8,14 @@ import { emptyPlan, insertStatements, selectIn, type Plan, type PlanLog, type Pl
 import { personNameKey, normalizePersonName } from "./import-plan-promoters";
 import { localDateInTimeZone } from "./visit-domain";
 import { revisionStatement } from "./route-revisions";
+import { undeleteStatement } from "./route-deletion";
 
 const PARK_OFFSET = 1_000_000;
 const MAX_ORDER = 9999;
 
 type PromoterRef = { id: string; username_key: string; active: number; region_id: string | null; time_zone: string | null; region_active: number | null };
 type PdvRef = { id: string; clifor: string; name: string; active: number; region_id: string | null };
-type RouteRef = { id: string; promoter_id: string; route_date: string };
+type RouteRef = { id: string; promoter_id: string; route_date: string; deleted_at: string | null };
 type StopRef = { id: string; route_id: string; pdv_id: string; order_index: number; removed_at: string | null };
 type Candidate = { line: number; promoter: PromoterRef; date: string; pdv: PdvRef; order: number | null };
 type Group = { promoter: PromoterRef; date: string; items: Candidate[] };
@@ -98,7 +99,7 @@ function validateGroups(groups: Map<string, Group>, failed: Set<string>, log: Pl
 async function applyGroups(db: D1Database, companyId: string, actorId: string, valid: Group[], plan: Plan, log: PlanLog, failed: Set<string>, pdvById: ReadonlyMap<string, PdvRef>): Promise<void> {
   const promoterIds = valid.map((group) => group.promoter.id);
   const dates = new Set(valid.map((group) => group.date));
-  const routes = (await selectIn<RouteRef>(db, (marks) => `SELECT id,promoter_id,route_date FROM routes WHERE company_id=? AND promoter_id IN (${marks})`, [companyId], promoterIds)).filter((route) => dates.has(route.route_date));
+  const routes = (await selectIn<RouteRef>(db, (marks) => `SELECT id,promoter_id,route_date,deleted_at FROM routes WHERE company_id=? AND promoter_id IN (${marks})`, [companyId], promoterIds)).filter((route) => dates.has(route.route_date));
   const routeByKey = new Map(routes.map((route) => [`${route.promoter_id}\u0000${route.route_date}`, route]));
   const stops = await selectIn<StopRef>(db, (marks) => `SELECT id,route_id,pdv_id,order_index,removed_at FROM route_stops WHERE route_id IN (${marks})`, [], routes.map((route) => route.id));
   const stopsByRoute = new Map<string, StopRef[]>();
@@ -153,6 +154,8 @@ async function applyGroups(db: D1Database, companyId: string, actorId: string, v
       unchanged += 1;
       continue;
     }
+    // A Rota apagada volta a existir quando a planilha a traz de novo: a mesma linha, com a trilha de revisões que já tinha.
+    if (route.deleted_at) plan.statements.push(undeleteStatement(db, route.id));
     plan.statements.push(db.prepare("UPDATE route_stops SET order_index=order_index+?2 WHERE route_id=?1 AND removed_at IS NULL").bind(route.id, PARK_OFFSET));
     for (const stop of active.filter((candidate) => !wanted.has(candidate.pdv_id))) {
       plan.statements.push(db.prepare(`UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason='import_replace',removed_order_index=order_index-?3,order_index=-(rowid+?3)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FieldRoute, FieldVisit } from "../src/field-package";
 import {
-  completedPdvIds, formatDayMonth, pdvIdsWithStatusToday, pendingChipLabel, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason, visitLocalDate,
+  completedPdvIds, deletedRouteNotice, formatDayMonth, pdvIdsWithStatusToday, pendingChipLabel, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason, visitLocalDate,
 } from "../src/promoter-logic";
 
 const TZ = "America/Sao_Paulo";
@@ -105,5 +105,25 @@ describe("pdvIdsWithStatusToday", () => {
   it("calcula o dia pelo início quando a Visita antiga não traz local_date", () => {
     const old = visit({ pdv_id: "antiga", status: "INCOMPLETE", started_at: "2026-12-12 02:00:00" });
     expect([...pdvIdsWithStatusToday([old], "INCOMPLETE", "2026-12-11", TZ)]).toEqual(["antiga"]);
+  });
+});
+
+describe("aviso de Rota apagada", () => {
+  it("sem Rota apagada não avisa nada", () => {
+    expect(deletedRouteNotice(undefined, "2026-12-16")).toBe("");
+    expect(deletedRouteNotice([], "2026-12-16")).toBe("");
+  });
+
+  it("a Rota de hoje, em texto neutro e sem motivo", () => {
+    const text = deletedRouteNotice([{ routeDate: "2026-12-16" }], "2026-12-16");
+    expect(text).toBe("A Rota de hoje foi retirada pela coordenação e não tem mais paradas. Para uma nova Rota, fale com a sua coordenação.");
+    expect(text).not.toMatch(/suspeit|fraude|erro|culpa/i);
+  });
+
+  it("uma Rota futura e mais de uma, sem repetir a data", () => {
+    expect(deletedRouteNotice([{ routeDate: "2026-12-17" }], "2026-12-16")).toContain("A Rota de 17/12 foi retirada");
+    const both = deletedRouteNotice([{ routeDate: "2026-12-17" }, { routeDate: "2026-12-16" }, { routeDate: "2026-12-17" }], "2026-12-16");
+    expect(both).toContain("As Rotas de hoje e de 17/12 foram retiradas");
+    expect(both).toContain("não têm mais paradas");
   });
 });
