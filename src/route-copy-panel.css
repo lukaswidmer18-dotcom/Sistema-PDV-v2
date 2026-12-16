@@ -1,0 +1,19 @@
+/* Copiar Rota. Tamanhos da escala --pdv-fs-*, alvo de toque de 44 px, laranja = atenção (design/DESIGN.md). */
+.route-copy-panel { gap: 16px; }
+.route-copy-form { display: grid; gap: 12px; }
+.route-copy-weeks, .route-copy-dates label { display: grid; gap: 6px; max-width: 260px; font-size: var(--pdv-fs-xs); font-weight: 500; }
+.route-copy-weeks select, .route-copy-dates input { min-height: var(--pdv-touch-min); padding: 0 10px; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-card); }
+.route-copy-weeks small { color: var(--pdv-ink-soft); font-size: var(--pdv-fs-sm); font-weight: 400; }
+.route-copy-dates { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.route-copy-dates ul { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.route-copy-dates li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); font-size: var(--pdv-fs-sm); font-variant-numeric: tabular-nums; }
+.route-copy-dates small { flex-basis: 100%; color: var(--pdv-ink-soft); font-size: var(--pdv-fs-sm); }
+.route-copy-dates .icon-text-button { min-width: var(--pdv-touch-min); min-height: var(--pdv-touch-min); }
+.route-copy-summary { display: grid; gap: 10px; padding: 14px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-shadow); }
+.route-copy-summary h3, .route-copy-summary h4 { margin: 0; font-size: var(--pdv-fs-lg); letter-spacing: -.02em; }
+.route-copy-summary h4 { font-size: var(--pdv-fs-md); }
+.route-copy-summary p { margin: 0; font-size: var(--pdv-fs-row); line-height: 1.5; }
+.route-copy-created, .route-copy-issues { display: grid; gap: 6px; max-height: 280px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.route-copy-created li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 8px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); font-size: var(--pdv-fs-sm); font-variant-numeric: tabular-nums; }
+.route-copy-created small { color: var(--pdv-ink-soft); font-size: var(--pdv-fs-xs); }
+.route-copy-issues li { padding: 6px 8px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); background: var(--pdv-accent-soft); font-size: var(--pdv-fs-sm); }

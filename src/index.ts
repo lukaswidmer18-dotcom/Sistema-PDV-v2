@@ -50,6 +50,7 @@ import { createContentRoutes } from "./content-routes";
 import { createRouteRevisionRoutes } from "./route-revision-routes";
 import { createRepetitionRoutes } from "./route-repetition-routes";
 import { createDayOffRoutes } from "./route-day-off-routes";
+import { createCopyRoutes } from "./route-copy-routes";
 import { generateForPromoter, promotersWithPdv } from "./route-repetition-generation";
 import { deliveryStatement, loadDeliveredStops } from "./route-revision-delivery";
 import { editStatements, futureRouteIdsOfPdv, revisionStatement, revisionStatements, type EditableStop } from "./route-revisions";
@@ -2151,6 +2152,7 @@ app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?
 app.route("/", createRouteRevisionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRepetitionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createDayOffRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createCopyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword }));
 
