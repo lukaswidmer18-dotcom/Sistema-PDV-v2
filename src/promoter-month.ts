@@ -7,7 +7,7 @@
  * não visitado. Quando a Justificativa existir, ela entra em `uncovered` (estado) e na Cobertura sem mudar este contrato.
  */
 import { uncoveredStopsQuery } from "./performance-queries";
-import { routeDayCutoffs } from "./performance-domain";
+import { routeDayParams } from "./performance-domain";
 import { companyLocalDate, loadPerformance } from "./performance-service";
 import { localDateInTimeZone } from "./visit-domain";
 
@@ -41,7 +41,7 @@ export async function loadPromoterMonth(db: D1Database, actor: { id: string; com
   const performance = await loadPerformance(db, { companyId: actor.company_id, from, to, kind: "company" }, now);
   const own = performance.promoters.find((row) => row.id === actor.id);
   const regions = await db.prepare("SELECT id,time_zone FROM regions WHERE company_id=?1").bind(actor.company_id).all<{ id: string; time_zone: string }>();
-  const cutoffs = JSON.stringify(routeDayCutoffs(regions.results, now));
+  const cutoffs = JSON.stringify(routeDayParams(regions.results, now));
   const uncovered = await db.prepare(uncoveredStopsQuery).bind(actor.company_id, from, to, cutoffs, actor.id)
     .all<{ route_date: string; pdv_name: string; clifor: string }>();
   return {

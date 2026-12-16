@@ -48,6 +48,7 @@ import { loadScoreConfig, scoreCompletedVisitSafely } from "./execution-score-st
 import { createScoreRoutes } from "./score-routes";
 import { createContentRoutes } from "./content-routes";
 import { createRouteRevisionRoutes } from "./route-revision-routes";
+import { deliveryStatement, loadDeliveredStops } from "./route-revision-delivery";
 import { futureRouteIdsOfPdv, revisionStatement, revisionStatements } from "./route-revisions";
 import { createMonthRoutes } from "./month-routes";
 import { createImportRoutes } from "./import-routes";
@@ -719,6 +720,9 @@ app.get("/field/package", async (c) => {
   const fromDate = shiftCalendarDate(localDate, -2);
   const throughDate = shiftCalendarDate(localDate, 1);
   const visitFromDate = shiftCalendarDate(localDate, -6);
+
+  // Registra a revisão entregue de cada Rota de hoje em diante ANTES de ler as Rotas: se o Admin editar no meio, a revisão registrada nunca é mais nova que a lista enviada.
+  await operationDatabase(c).batch([deliveryStatement(operationDatabase(c), actor.company_id, actor.id, localDate, throughDate, actor.device_hash ?? null)]);
 
   const [routeRows, pdvRows, productRows, checklistVersion, visits, formFields] = await Promise.all([
     operationDatabase(c).prepare(`SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index
@@ -1598,12 +1602,16 @@ app.post("/visits", async (c) => {
   if (done) return bad(c, "Esse PDV já foi concluído hoje", 409);
 
   // Ordem da Rota (rotas-nota-e-importacao/11): sair da ordem, ou da Rota, exige justificativa, nunca bloqueia, e a Visita nasce "a revisar".
-  const stopRows = await operationDatabase(c).prepare(`SELECT rs.id AS route_stop_id,rs.pdv_id,p.name AS pdv_name,
+  // A Rota é a que o app do Promotor recebeu (revisão entregue): PDV que o Admin retirou depois da entrega continua "na rota".
+  // Sem entrega registrada (nenhum pacote baixado com essa Rota), vale a lista atual.
+  const delivered = await loadDeliveredStops(operationDatabase(c), actor.company_id, actor.id, today);
+  const routeStops = delivered?.stops ?? (await operationDatabase(c).prepare(`SELECT rs.id AS route_stop_id,rs.pdv_id,p.name AS pdv_name,
       EXISTS (SELECT 1 FROM visits v WHERE v.route_stop_id=rs.id AND v.status='COMPLETED') AS completed
     FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=r.company_id
     WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND rs.removed_at IS NULL ORDER BY rs.order_index`)
-    .bind(actor.id, today, actor.company_id).all<{ route_stop_id: string; pdv_id: string; pdv_name: string; completed: number }>();
-  const placement = classifyStart(pdvId, stopRows.results.map((stop) => ({ routeStopId: stop.route_stop_id, pdvId: stop.pdv_id, pdvName: stop.pdv_name, completed: stop.completed === 1 })));
+    .bind(actor.id, today, actor.company_id).all<{ route_stop_id: string; pdv_id: string; pdv_name: string; completed: number }>())
+    .results.map((stop) => ({ routeStopId: stop.route_stop_id, pdvId: stop.pdv_id, pdvName: stop.pdv_name, completed: stop.completed === 1 }));
+  const placement = classifyStart(pdvId, routeStops);
   const justification = cleanText(body.justification, START_JUSTIFICATION_MAX);
   if (placement.kind !== "in_order" && !justificationLengthOk(justification)) {
     return c.json({ error: justificationRequiredMessage(placement), code: placement.kind }, 422);
@@ -1616,11 +1624,11 @@ app.post("/visits", async (c) => {
     .bind(actor.company_id).first<{ id: string }>();
   // O Almoço aberto entra na própria condição do INSERT: uma saída para o almoço feita no meio do pedido derruba a Visita em vez de coexistir com ela.
   const statements=[db.prepare(`INSERT INTO visits
-    (id,company_id,promoter_id,pdv_id,route_stop_id,journey_id,local_date,time_zone,status,sequence_justification,checklist_version_id)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,'IN_PROGRESS',?9,?10
+    (id,company_id,promoter_id,pdv_id,route_stop_id,journey_id,local_date,time_zone,status,sequence_justification,checklist_version_id,route_revision_id)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,'IN_PROGRESS',?9,?10,?11
     WHERE NOT EXISTS (SELECT 1 FROM journey_lunches l WHERE l.journey_id=?6 AND l.company_id=?2 AND l.returned_at IS NULL
       AND EXISTS (SELECT 1 FROM lunch_settings s WHERE s.company_id=?2 AND s.enabled=1))`)
-    .bind(id, actor.company_id, actor.id, pdvId, placement.routeStopId, journey.id, today, journey.time_zone, justification || null, publishedChecklist?.id ?? null)];
+    .bind(id, actor.company_id, actor.id, pdvId, placement.routeStopId, journey.id, today, journey.time_zone, justification || null, publishedChecklist?.id ?? null, delivered?.revisionId ?? null)];
   if(placement.kind!=="in_order")statements.push(db.prepare("INSERT INTO visit_review_flags (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,?4,'BOTH' WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2)")
     .bind(crypto.randomUUID(),actor.company_id,id,START_REVIEW_REASONS[placement.kind]));
   const started = await db.batch(statements);

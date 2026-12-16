@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppHarness, type AppHarness } from "./app-harness";
+import { snapshotRevision } from "./route-seed";
 
 let h: AppHarness;
 const period = { from: "2026-01-05", to: "2026-01-07" };
@@ -15,6 +16,7 @@ beforeEach(() => {
   for (const [promoter, pdv] of [[ana.id, "p1"], [bia.id, "p2"]]) {
     h.company.sqlite.prepare("INSERT INTO routes(id,company_id,promoter_id,route_date,created_by) VALUES (?,?,?,?,?)").run(`route-${promoter}`, "c1", promoter, "2026-01-05", admin.id);
     h.company.sqlite.prepare("INSERT INTO route_stops(id,route_id,pdv_id,order_index) VALUES (?,?,?,1)").run(`stop-${promoter}`, `route-${promoter}`, pdv);
+    snapshotRevision(h.company.sqlite, `route-${promoter}`);
     h.company.sqlite.prepare(`INSERT INTO visits(id,company_id,promoter_id,pdv_id,route_stop_id,status,started_at,completed_at,boxes_generated,local_date,time_zone)
       VALUES (?,?,?,?,?,'COMPLETED','2026-01-05 12:00:00','2026-01-05 13:00:00',3,'2026-01-05','America/Sao_Paulo')`).run(`visit-${promoter}`, "c1", promoter, pdv, `stop-${promoter}`);
   }
