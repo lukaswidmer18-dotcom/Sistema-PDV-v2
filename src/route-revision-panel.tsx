@@ -1,10 +1,11 @@
 import { useEffect, useId, useState } from "react";
-import { ArrowDown, ArrowUp, History, Pencil, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, History, Pencil, RotateCcw, Trash2, X } from "lucide-react";
 import { requestJson } from "./api-client";
 import "./route-revision-panel.css";
 
 export type EditablePdv = { id: string; name: string; clifor: string };
-export type RouteSummary = { id: string; promoterName: string; routeDate: string; pdvIds: string[]; regionPdvs: EditablePdv[] };
+/** `repetition`: a Rota vem da Repetição do Promotor (`generated`) ou foi editada à mão e virou exceção (`exception`); ausente quando o Promotor não tem Repetição. */
+export type RouteSummary = { id: string; promoterName: string; routeDate: string; pdvIds: string[]; regionPdvs: EditablePdv[]; repetition?: "generated" | "exception" };
 
 type RevisionView = {
   number: number;
@@ -43,10 +44,12 @@ function useFocusOnOpen() {
   return setNode;
 }
 
-export function RouteGroupActions({ route, canEdit, onEdit, onHistory, onDelete }: { route: RouteSummary; canEdit: boolean; onEdit: () => void; onHistory: () => void; onDelete: () => void }) {
+export function RouteGroupActions({ route, canEdit, onEdit, onHistory, onDelete, onBackToRepetition }: { route: RouteSummary; canEdit: boolean; onEdit: () => void; onHistory: () => void; onDelete: () => void; onBackToRepetition?: () => void }) {
   return <div className="route-group-bar">
-    <span><strong>{route.promoterName}</strong><small>{route.pdvIds.length} PDV{route.pdvIds.length === 1 ? "" : "s"}</small></span>
+    <span><strong>{route.promoterName}</strong><small>{route.pdvIds.length} PDV{route.pdvIds.length === 1 ? "" : "s"}</small>
+      {canEdit && route.repetition ? <small className={route.repetition === "exception" ? "route-repetition-badge is-exception" : "route-repetition-badge"}>{route.repetition === "exception" ? "Exceção da Repetição" : "Da Repetição"}</small> : null}</span>
     <span className="route-group-buttons">
+      {canEdit && route.repetition === "exception" && onBackToRepetition ? <button className="icon-text-button" type="button" onClick={onBackToRepetition} aria-label={`Voltar a Rota de ${route.promoterName} à Repetição`}><RotateCcw size={13} />Voltar à repetição</button> : null}
       {canEdit ? <button className="icon-text-button" type="button" onClick={onEdit} aria-label={`Editar a Rota de ${route.promoterName}`}><Pencil size={13} />Editar</button> : null}
       {canEdit ? <button className="icon-text-button" type="button" onClick={onDelete} aria-label={`Apagar a Rota de ${route.promoterName}`}><Trash2 size={13} />Apagar</button> : null}
       <button className="icon-text-button" type="button" onClick={onHistory} aria-label={`Ver histórico da Rota de ${route.promoterName}`}><History size={13} />Histórico</button>

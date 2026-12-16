@@ -1,6 +1,6 @@
 # Rotinas agendadas do Worker (Cron Trigger)
 
-O Worker tem um handler `scheduled` que, uma vez por hora, percorre as Empresas ativas e roda cinco rotinas em cada uma. Código: `src/scheduled-handler.ts` (orquestração), `src/scheduled-jobs.ts` (rotinas), `src/scheduled-time.ts` (fuso e corte das 03:00), `src/scheduled-routes.ts` (disparo manual do Master). Migration: `db/migrations/0030_scheduled_runs.sql`.
+O Worker tem um handler `scheduled` que, uma vez por hora, percorre as Empresas ativas e roda seis rotinas em cada uma. Código: `src/scheduled-handler.ts` (orquestração), `src/scheduled-jobs.ts` (rotinas), `src/scheduled-time.ts` (fuso e corte das 03:00), `src/scheduled-routes.ts` (disparo manual do Master). Migration: `db/migrations/0030_scheduled_runs.sql`.
 
 ## Onde está ligado
 
@@ -18,6 +18,7 @@ Entram só Empresa e cliente com `status='active'` e `d1_provisioned=1`, em orde
 | `locations` | Zera coordenadas e precisão de Jornadas e Visitas com mais de 12 meses e apaga linhas do registro de acesso com mais de 12 meses (`purgeExpiredLocationData`). A Jornada, a Visita, a nota e a distância ficam. | ticket 11 (item 6), ADR 0007 |
 | `degustation` | Descarta as partes do PDF das Degustações **já decididas** (aprovadas ou reprovadas) cuja data do evento passou de 12 meses (`purgeDegustationPdf`). **Pendente nunca é tocada.** Pedido e decisão ficam (`pdf_purged_at`). | ticket 14 (item 5) |
 | `photos` | Fotos da Visita `RECEIVED` com mais de 12 meses (`captured_at`, horário do servidor) viram `EXPIRED` e os bytes saem de `visit_photo_blobs`. O registro (tipo, hash, tamanho, instante) fica. Libera o teto de espaço da Empresa. | ticket 07 (item 10), ADR 0009 |
+| `repetition` | Confere a Repetição de Rotas dos Promotores ativos: cria as Rotas que faltam de amanhã até 14 dias à frente e refaz as da Repetição que mudaram. **No Cron, cada execução cuida de uma fatia** (`rowid % 24 = hora UTC`): cada Promotor é conferido uma vez por dia. O disparo manual confere todos (até 100 por Empresa; `more` avisa). Contadores: `promoters`, `created`, `updated`, `exceptions`, `failed`, `more`. Rota de hoje nunca é tocada; exceção não é sobrescrita. | ticket 02 (`rotas-nota-e-importacao`), `docs/runbooks/repeticao-de-rotas.md` |
 
 ### Fuso e horário de verão
 

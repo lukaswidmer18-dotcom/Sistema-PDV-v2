@@ -48,6 +48,8 @@ import { loadScoreConfig, scoreCompletedVisitSafely } from "./execution-score-st
 import { createScoreRoutes } from "./score-routes";
 import { createContentRoutes } from "./content-routes";
 import { createRouteRevisionRoutes } from "./route-revision-routes";
+import { createRepetitionRoutes } from "./route-repetition-routes";
+import { generateForPromoter, promotersWithPdv } from "./route-repetition-generation";
 import { deliveryStatement, loadDeliveredStops } from "./route-revision-delivery";
 import { editStatements, futureRouteIdsOfPdv, revisionStatement, revisionStatements, type EditableStop } from "./route-revisions";
 import { undeleteStatement } from "./route-deletion";
@@ -94,6 +96,17 @@ function validRole(value: unknown): value is Role { return ["admin", "admin_terc
 function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password), ...(user.mfa_setup_pending ? { mfaSetupRequired: true } : {}), support: Boolean(user.support_master_id), ...(user.sync_only_until ? { syncOnlyUntil: user.sync_only_until } : {}) }; }
 function cleanText(value: unknown, max = 160) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
 function validAccuracy(value: unknown) { return value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100_000); }
+/**
+ * Depois de mudança de cadastro (Região ou situação do Promotor, PDV reativado ou trocado de Região), confere a Repetição dos Promotores afetados:
+ * as Rotas de amanhã em diante que são da Repetição voltam a incluir o PDV ou passam a pular a entrada. A mudança já foi gravada; uma falha aqui não a desfaz,
+ * e a rotina diária confere de novo.
+ */
+async function refreshRepetitions(db: D1Database, companyId: string, promoterIds: readonly string[], actorId: string): Promise<void> {
+  for (const promoterId of promoterIds) {
+    try { await generateForPromoter(db, companyId, promoterId, { actorId, now: new Date() }); }
+    catch { console.error("Falha ao conferir a Repetição de Rotas depois da mudança de cadastro"); }
+  }
+}
 type RouteImpactRow = { route_stop_id: string; route_id: string; route_date: string; promoter_name: string; pdv_name: string; time_zone: string };
 async function findFutureRouteStops(db: D1Database, sql: string, ...values: unknown[]) {
   const rows = await db.prepare(sql).bind(...values).all<RouteImpactRow>();
@@ -969,6 +982,7 @@ app.patch("/users/:id", async (c) => {
     ...revisionStatements(operationDatabase(c), routeStops.map((stop) => stop.route_id), "region_transfer", actor.id),
   ]);
   await syncAuthUser(c,operationDatabase(c),target.id);
+  if (roleChanged || hasRegionUpdate || body.active !== undefined) await refreshRepetitions(operationDatabase(c), actor.company_id, [target.id], actor.id);
   if (deactivating) await recordSecurityEvent(c.env.DB, { companyId: actor.company_id, userId: target.id, userName: target.username, type: "user_deactivated", actor: securityActor(actor) });
   return c.json({ ok: true });
 });
@@ -1093,6 +1107,7 @@ app.patch("/pdvs/:id", async (c) => {
     ...revisionStatements(operationDatabase(c), transferredRouteIds, "region_transfer", actor.id),
     ...revisionStatements(operationDatabase(c), toggledRouteIds.filter((id) => !transferredRouteIds.includes(id)), toggledSource, actor.id),
   ]);
+  if (toggles || hasRegionUpdate) await refreshRepetitions(operationDatabase(c), actor.company_id, await promotersWithPdv(operationDatabase(c), actor.company_id, pdv.id), actor.id);
   return c.json({ ok: true });
 });
 app.delete("/pdvs/:id", async (c) => {
@@ -2133,6 +2148,7 @@ app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: 
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRouteRevisionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createRepetitionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword }));
 
