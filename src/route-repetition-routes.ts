@@ -91,7 +91,7 @@ export function createRepetitionRoutes<E extends RepetitionEnv>(deps: Repetition
         id: stored.row.id, cycleWeeks: stored.row.cycle_weeks, startDate: stored.row.start_date, grid: viewGrid(stored, promoter.region_id), suspendedCount,
         createdAt: stored.row.created_at, updatedAt: stored.row.updated_at, updatedByName: stored.row.updated_by_name,
       },
-      upcoming: plans.map((plan) => ({ date: plan.date, state: plan.state, routeId: plan.routeId, pdvCount: plan.desired.length, currentCount: plan.current.length })),
+      upcoming: plans.map((plan) => ({ date: plan.date, state: plan.state, routeId: plan.routeId, pdvCount: plan.desired.length, currentCount: plan.current.length, dayOff: plan.dayOff })),
     }, 200, PRIVATE);
   });
 

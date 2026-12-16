@@ -12,6 +12,8 @@ Código: `src/route-repetition-domain.ts` (ciclo, janela, validação), `src/rou
 - **Geração (uma só função, `generateForPromoter`).** Roda ao salvar, ao copiar, depois de mudança de Região ou situação do Promotor, depois de PDV reativado ou trocado de Região, e na rotina agendada. Compara o que a grade pede com o que cada Rota tem e escreve só a diferença: rodar duas vezes seguidas não duplica Rota nem cria revisão à toa. Dia sem PDV na grade não cria Rota vazia.
 - **Rota criada** é uma Rota comum, com revisão 1 de origem `repetition` ("Repetição"). Na rotina agendada a revisão fica sem autor ("pelo sistema") e a Rota consta como criada pelo último Admin que salvou a grade.
 
+**Dia sem Rota:** nas datas marcadas a Repetição não cria Rota e mantém vazia a que já existe (ver `docs/runbooks/dia-sem-rota.md`). `day_off` não é revisão de intenção: a Rota esvaziada continua da Repetição, ou exceção, como era.
+
 ## Quem manda em cada Rota (exceção)
 
 Sem coluna nova: vale a **última revisão de intenção** da Rota (`repetition`, `created`, `manual_edit`, `import`, `backfill`).

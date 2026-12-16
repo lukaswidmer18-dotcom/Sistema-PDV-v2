@@ -6,6 +6,8 @@
  * As paradas de cada Rota vêm da revisão entregue (ticket rotas-nota-e-importacao/01): a última entregue ao Promotor; sem entrega,
  * a vigente às 00:00 locais do dia (o JSON traz em `@offsets` o deslocamento do fuso de cada Região); se a Rota nasceu depois, a revisão 1.
  * Rota apagada (ticket rotas-nota-e-importacao/10) não entra: sem paradas, sem denominador.
+ * Rota cuja última revisão é `day_off` (ticket rotas-nota-e-importacao/03) também não entra: Dia sem Rota não tem denominador, mesmo que o Promotor já
+ * tivesse recebido a lista antes da marca. Se o Admin montar a Rota à mão depois, a última revisão deixa de ser `day_off` e ela conta como qualquer outra.
  * A Região da parada é a Região da Jornada daquele dia e, sem Jornada, a Região atual do Promotor: nunca a do PDV,
  * para mover um PDV de Região não reescrever o passado.
  */
@@ -14,6 +16,8 @@ const STOPS=`WITH day_routes AS (
     COALESCE((SELECT dj.region_id FROM journeys dj WHERE dj.company_id=r.company_id AND dj.promoter_id=r.promoter_id AND dj.local_date=r.route_date ORDER BY dj.started_at LIMIT 1),u.region_id) AS region_id
   FROM routes r JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
   WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3 AND r.deleted_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM route_revisions lv WHERE lv.route_id=r.id AND lv.source='day_off'
+      AND lv.revision_number=(SELECT MAX(m.revision_number) FROM route_revisions m WHERE m.route_id=r.id))
 ), chosen AS (
   SELECT d.*,COALESCE(
     (SELECT dv.revision_id FROM route_revision_deliveries dv JOIN route_revisions rv ON rv.id=dv.revision_id

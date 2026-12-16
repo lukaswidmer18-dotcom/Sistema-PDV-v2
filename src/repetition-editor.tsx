@@ -9,7 +9,7 @@ export type RepetitionPromoter = { id: string; username: string; region_id: stri
 export type RepetitionPdv = { id: string; name: string; clifor: string; active: number; region_id: string | null };
 
 type Entry = { pdvId: string; name: string; clifor: string; suspended: { reason: string; label: string } | null };
-type UpcomingDay = { date: string; state: "none" | "pending" | "generated" | "exception" | "deleted"; routeId: string | null; pdvCount: number; currentCount: number };
+type UpcomingDay = { date: string; state: "none" | "pending" | "generated" | "exception" | "deleted"; routeId: string | null; pdvCount: number; currentCount: number; dayOff: boolean };
 type View = {
   promoter: { id: string; name: string; regionId: string | null; active: boolean };
   canEdit: boolean;
@@ -209,9 +209,9 @@ export function RepetitionEditor({ promoters, pdvs, onClose, onChanged }: { prom
       {view.upcoming.length ? <section className="repetition-upcoming" aria-label="Próximos dias">
         <h3>Próximos {view.horizonDays} dias</h3>
         <ul>{view.upcoming.map((day) => <li key={day.date}>
-          <span>{formatDate(day.date)}</span><span className={`repetition-state state-${day.state}`}>{STATE_LABELS[day.state]}</span>
-          <small>{day.state === "none" ? "" : `${day.pdvCount} PDV${day.pdvCount === 1 ? "" : "s"} pela grade`}</small>
-          {canEdit && (day.state === "exception" || day.state === "deleted") ? <button type="button" className="icon-text-button" onClick={() => restore(day)} aria-label={`Voltar a Rota de ${formatDate(day.date)} à Repetição`}><RotateCcw size={13} />Voltar à repetição</button> : null}
+          <span>{formatDate(day.date)}</span><span className={`repetition-state state-${day.dayOff ? "none" : day.state}`}>{day.dayOff ? "Dia sem Rota" : STATE_LABELS[day.state]}</span>
+          <small>{day.state === "none" || day.dayOff ? "" : `${day.pdvCount} PDV${day.pdvCount === 1 ? "" : "s"} pela grade`}</small>
+          {canEdit && !day.dayOff && (day.state === "exception" || day.state === "deleted") ? <button type="button" className="icon-text-button" onClick={() => restore(day)} aria-label={`Voltar a Rota de ${formatDate(day.date)} à Repetição`}><RotateCcw size={13} />Voltar à repetição</button> : null}
         </li>)}</ul>
       </section> : null}
     </> : null}
