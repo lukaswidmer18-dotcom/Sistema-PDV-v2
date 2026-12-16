@@ -91,13 +91,34 @@ export function RepetitionEditor({ promoters, pdvs, onClose, onChanged }: { prom
     setView(next); setCycleWeeks(draft.cycleWeeks); setStartDate(draft.startDate); setGrid(draft.grid); setWeek(0); setSuggestDay(null);
   }
 
-  async function load(id: string) {
+  /** `isCurrent` descarta a resposta de um Promotor que já não está selecionado (GET atrasado não pode sobrescrever a tela). */
+  async function load(id: string, isCurrent: () => boolean = () => true) {
     setLoading(true); setError("");
-    try { apply(await requestJson<View>(`/api/repetitions/${id}`)); }
-    catch (cause) { setView(null); setError(cause instanceof Error ? cause.message : "Não foi possível carregar a Repetição"); }
-    finally { setLoading(false); }
+    try {
+      const next = await requestJson<View>(`/api/repetitions/${id}`);
+      if (isCurrent()) apply(next);
+    } catch (cause) {
+      if (isCurrent()) { setView(null); setError(cause instanceof Error ? cause.message : "Não foi possível carregar a Repetição"); }
+    } finally { if (isCurrent()) setLoading(false); }
   }
-  useEffect(() => { if (promoterId) void load(promoterId); }, [promoterId]);
+  useEffect(() => {
+    if (!promoterId) return undefined;
+    let live = true;
+    void load(promoterId, () => live);
+    return () => { live = false; };
+  }, [promoterId]);
+
+  /** Troca de Promotor esconde a grade na hora: o Salvar não pode gravar a grade de um Promotor em outro. */
+  function selectPromoter(id: string) {
+    setView(null); setMessage(""); setError("");
+    setPromoterId(id);
+  }
+
+  /** Recarrega só a lista de próximos dias, sem descartar o rascunho da grade. */
+  async function refreshUpcoming(id: string) {
+    const next = await requestJson<View>(`/api/repetitions/${id}`);
+    setView((current) => current && next.promoter.id === current.promoter.id ? { ...current, upcoming: next.upcoming } : current);
+  }
 
   const setDay = (day: number, update: (list: string[]) => string[]) => setGrid((current) => current.map((weekRows, weekIndex) => weekIndex === week ? weekRows.map((list, index) => index === day ? update(list) : list) : weekRows));
   const move = (day: number, index: number, delta: number) => setDay(day, (list) => {
@@ -132,7 +153,7 @@ export function RepetitionEditor({ promoters, pdvs, onClose, onChanged }: { prom
       await requestJson(`/api/routes/${day.routeId}/back-to-repetition`, { method: "POST", body: JSON.stringify({}) });
       const text = `A Rota de ${formatDate(day.date)} voltou à Repetição.`;
       setMessage(text); onChanged(text);
-      await load(promoterId);
+      await refreshUpcoming(promoterId);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível voltar à Repetição"); }
   }
 
@@ -144,7 +165,7 @@ export function RepetitionEditor({ promoters, pdvs, onClose, onChanged }: { prom
     </header>
     {view ? <p className="repetition-note" role="note">{view.note}</p> : null}
     <div className="repetition-controls">
-      <label>Promotor<select value={promoterId} onChange={(event) => setPromoterId(event.target.value)} disabled={saving}>{promoters.map((item) => <option key={item.id} value={item.id}>{item.username}</option>)}</select></label>
+      <label>Promotor<select value={promoterId} onChange={(event) => selectPromoter(event.target.value)} disabled={saving}>{promoters.map((item) => <option key={item.id} value={item.id}>{item.username}</option>)}</select></label>
       <label>Ciclo<select value={cycleWeeks} onChange={(event) => changeCycle(Number(event.target.value))} disabled={saving || !canEdit}>{[1, 2, 3, 4].map((weeks) => <option key={weeks} value={weeks}>{weeks} {weeks === 1 ? "semana" : "semanas"}</option>)}</select></label>
       <label>Início do ciclo<input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} disabled={saving || !canEdit} /></label>
     </div>

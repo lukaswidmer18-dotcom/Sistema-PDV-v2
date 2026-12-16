@@ -125,8 +125,10 @@ export async function generateForPromoter(db: D1Database, companyId: string, pro
         result.updated += 1;
       } else if (plan.state === "exception" || plan.state === "deleted") result.exceptions += 1;
       else if (plan.state === "generated") result.unchanged += 1;
-    } catch {
+    } catch (error) {
       // Duas gerações ao mesmo tempo disputam a mesma data (UNIQUE do Promotor e dia): a outra venceu, e a próxima passada confere.
+      // Qualquer outro erro também vira falha contada, mas fica no log (só a mensagem, sem dados do cadastro) para não passar por disputa.
+      console.error("Falha ao gerar Rota da Repetição", error instanceof Error ? error.message : "erro desconhecido");
       result.failed += 1;
     }
   }
@@ -205,7 +207,8 @@ export async function runRepetitionStep(db: D1Database, companyId: string, now: 
     try {
       const result = await generateForPromoter(db, companyId, row.promoter_id, { actorId: null, now });
       counters.created += result.created; counters.updated += result.updated; counters.exceptions += result.exceptions; counters.failed += result.failed;
-    } catch {
+    } catch (error) {
+      console.error("Falha ao conferir a Repetição de um Promotor", error instanceof Error ? error.message : "erro desconhecido");
       counters.failed += 1;
     }
   }

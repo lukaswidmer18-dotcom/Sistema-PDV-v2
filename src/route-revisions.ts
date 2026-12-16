@@ -96,7 +96,7 @@ export function editStatements(db: D1Database, routeId: string, actorId: string,
     if (!stop) {
       statements.push(db.prepare("INSERT INTO route_stops (id,route_id,pdv_id,order_index) VALUES (?1,?2,?3,?4)").bind(crypto.randomUUID(), routeId, pdvId, index + 1));
     } else if (stop.removed_at) {
-      statements.push(db.prepare("UPDATE route_stops SET removed_at=NULL,removed_by=NULL,removal_reason=NULL,removed_order_index=NULL,order_index=?2 WHERE id=?1 AND removed_at IS NOT NULL").bind(stop.id, index + 1));
+      statements.push(db.prepare("UPDATE route_stops SET removed_at=NULL,removed_by=NULL,removal_reason=NULL,removed_order_index=NULL,order_index=?2 WHERE id=?1").bind(stop.id, index + 1));
     } else {
       statements.push(db.prepare("UPDATE route_stops SET order_index=?2 WHERE id=?1").bind(stop.id, index + 1));
     }
