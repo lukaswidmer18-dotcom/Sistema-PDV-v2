@@ -14,6 +14,8 @@ Código: `src/route-repetition-domain.ts` (ciclo, janela, validação), `src/rou
 
 **Dia sem Rota:** nas datas marcadas a Repetição não cria Rota e mantém vazia a que já existe (ver `docs/runbooks/dia-sem-rota.md`). `day_off` não é revisão de intenção: a Rota esvaziada continua da Repetição, ou exceção, como era.
 
+**Copiar Rota:** a revisão `copy` é intenção do Admin, então a Rota criada por cópia é exceção (a Repetição não a sobrescreve; "Voltar à repetição" a devolve à grade). Ver `docs/runbooks/copiar-rota.md`.
+
 ## Quem manda em cada Rota (exceção)
 
 Sem coluna nova: vale a **última revisão de intenção** da Rota (`repetition`, `created`, `manual_edit`, `import`, `backfill`).

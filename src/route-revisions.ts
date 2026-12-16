@@ -9,7 +9,7 @@
 import { selectIn } from "./import-plan";
 import { localDateInTimeZone } from "./visit-domain";
 
-export type RouteRevisionSource = "created" | "manual_edit" | "import" | "region_transfer" | "pdv_deactivated" | "pdv_reactivated" | "backfill" | "route_deleted" | "repetition" | "day_off";
+export type RouteRevisionSource = "created" | "manual_edit" | "import" | "region_transfer" | "pdv_deactivated" | "pdv_reactivated" | "backfill" | "route_deleted" | "repetition" | "day_off" | "copy";
 
 export const REVISION_SOURCE_LABELS: Readonly<Record<RouteRevisionSource, string>> = {
   created: "Rota criada",
@@ -22,6 +22,7 @@ export const REVISION_SOURCE_LABELS: Readonly<Record<RouteRevisionSource, string
   route_deleted: "Rota apagada",
   repetition: "Repetição",
   day_off: "Dia sem Rota",
+  copy: "Cópia de Rota",
 };
 
 /** Mesmo número que o app usa de teto de PDVs por Rota na edição: protege a tela e a `batch()` do D1. */
