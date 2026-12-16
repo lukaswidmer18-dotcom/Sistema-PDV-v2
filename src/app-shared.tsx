@@ -1,5 +1,4 @@
 import { lazy, useState } from "react";
-import brandMark from "../design/marca/primor-tecla.svg";
 import { Eye, EyeOff, LayoutDashboard, LockKeyhole, type LucideIcon, Sparkles } from "lucide-react";
 
 export const VisitScorePanel = lazy(() => import("./visit-score-panel").then((module) => ({ default: module.VisitScorePanel })));
@@ -19,11 +18,24 @@ export function ScreenSkeleton() {
   );
 }
 
+/** Símbolo do Primor desenhado inline: a tecla (contorno, laranja e P) bate sobre a própria sombra enquanto carrega; a sombra fica parada. Mesmas formas de design/marca/primor-tecla.svg. */
+function KeyLoader() {
+  return (
+    <svg className="key-loader" viewBox="0 0 96 96" aria-hidden="true">
+      <rect x="11" y="11" width="78" height="78" rx="14" fill="#0B1230" />
+      <g className="key-loader-cap">
+        <rect x="5" y="5" width="78" height="78" rx="14" fill="#F97316" stroke="#0B1230" strokeWidth="5" />
+        <path d="M30.5 65.5V22.5h13a14 14 0 0 1 0 28h-13" fill="none" stroke="#0B1230" strokeWidth="10.5" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+    </svg>
+  );
+}
+
 export function LoadingScreen() {
   return (
     <main className="auth-shell">
-      <div className="loading-card">
-        <img className="brand-mark" src={brandMark} alt="" />
+      <div className="loading-card" role="status" aria-live="polite">
+        <KeyLoader />
         <p>Carregando Primor...</p>
         <ScreenSkeleton />
       </div>

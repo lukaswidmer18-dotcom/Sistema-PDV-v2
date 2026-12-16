@@ -22,7 +22,7 @@
   box-shadow: var(--pdv-s) var(--pdv-s) 0 var(--pdv-shadow);
   font: var(--pdv-fw-black) var(--pdv-fs-md)/1.1 var(--pdv-font);
   text-decoration: none; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
-  transition: transform .08s ease, box-shadow .08s ease;
+  transition: transform var(--pdv-motion-press) var(--pdv-motion-ease), box-shadow var(--pdv-motion-press) var(--pdv-motion-ease);
 }
 .pdv-btn:active:not(:disabled):not([aria-disabled="true"]) { transform: translate(var(--pdv-s), var(--pdv-s)); box-shadow: 0 0 0 var(--pdv-shadow); }
 
@@ -58,7 +58,7 @@
 .pdv-card--focus { border-color: var(--pdv-line-strong); box-shadow: var(--pdv-s) var(--pdv-s) 0 var(--pdv-primary); }   /* item atual do checklist */
 .pdv-card--alert { background: var(--pdv-accent-soft); box-shadow: var(--pdv-s) var(--pdv-s) 0 var(--pdv-accent); }      /* "Precisa de você" */
 /* cartão tocável "cai" como o botão */
-a.pdv-card, button.pdv-card { display: block; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .08s ease, box-shadow .08s ease; }
+a.pdv-card, button.pdv-card { display: block; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform var(--pdv-motion-press) var(--pdv-motion-ease), box-shadow var(--pdv-motion-press) var(--pdv-motion-ease); }
 a.pdv-card:active, button.pdv-card:active { transform: translate(var(--pdv-s), var(--pdv-s)); box-shadow: 0 0 0 var(--pdv-shadow); }
 
 /* ---------- Ícone em "pastilha" ---------- */

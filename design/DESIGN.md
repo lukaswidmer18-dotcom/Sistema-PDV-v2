@@ -48,6 +48,25 @@ Tudo tem **contorno**; tudo que se toca tem também uma **sombra dura, sem desfo
 
 Seis traços do teste são parte da identidade, não enfeite: a **pastilha escura com bolinha laranja** para o "Agora" (`.pdv-pill`); o **número grande em bloco laranja** (`.pdv-bignum`); o **cabeçalho de tabela escuro** (`.pdv-table th`); a **aba ativa e o item de menu ativo em bloco laranja**; o **chip com bolinha mais palavra** (`.pdv-chip`); os **rótulos pequenos em maiúsculas com espaçamento** ("SEU MÊS", `.pdv-eyebrow`).
 
+## Movimento
+
+> Aprovado em 16/12/2026: movimento **seco e tátil**, como o "cai sobre a sombra". Implementação em `src/motion.css`; tokens `--pdv-motion-*` em `tokens.css`.
+
+A peça é rígida e tem sombra dura: ela só se desloca no eixo da sombra (baixo e à direita) e para. Sem fade longo, sem ressalto (bounce), sem desfoque, sem escalonar itens de lista. Só `transform` e `box-shadow` se movem; nunca largura, altura, rolagem ou listas longas (a Rota chega a 300 PDVs).
+
+| Situação | Movimento | Tempo |
+|---|---|---|
+| Toque (botão, cartão tocável, aba, item de menu) | Cai sobre a sombra, que vai a zero | 80 ms (`--pdv-motion-press`) |
+| Soltar | Volta ao repouso, sem ressalto | 120 ms (`--pdv-motion-settle`) |
+| Entrada (diálogo, painel de Histórico, aviso de sucesso ou erro) | Sobe da posição apertada (deslocada 6 px, sem sombra) até o repouso. Sem fade | 120 ms |
+| Saída | Instantânea | 0 |
+| Aba e item ativo | Assenta no lugar com o deslocamento da sombra pequena (3 px) | 80 ms |
+| Carregando (blocos de esqueleto) | Bloco tracejado, o mesmo traço do desabilitado, que pisca em dois degraus. Sem varredura de brilho | 1 s por ciclo |
+| Tela de carregamento | Só aparece depois de 150 ms (carga rápida não pisca). A tecla do P bate sobre a própria sombra em loop | 1,2 s por ciclo |
+| "Reduzir movimento" ligado | Nada anima; o estado final continua (o botão ainda "cai", só que de uma vez) | 0 |
+
+Fora desta rodada: sacudida curta em campo com erro. Falta confirmar em aparelho real a sensação do toque e a leitura do esqueleto ao sol.
+
 ## Tema claro e escuro
 
 Os dois pares nasceram juntos. Todos os pares de texto foram medidos em 09/12/2026 por script (WCAG) e passam de 4,5:1; os de componente (contorno, foco, azul sobre cartão) passam de 3:1.

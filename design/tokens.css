@@ -90,6 +90,13 @@
   --pdv-touch-min: 44px;
   --pdv-touch-main: 58px;
   --pdv-touch-gap: 12px;
+
+  /* Movimento: seco e tátil (ver DESIGN.md, seção "Movimento"). Toque cai em 80 ms; soltar e entrada levam 120 ms; carregamento só aparece após 150 ms. */
+  --pdv-motion-press: 80ms;
+  --pdv-motion-settle: 120ms;
+  --pdv-motion-ease: ease-out;
+  --pdv-motion-shift: 6px;   /* deslocamento de entrada, no eixo da sombra */
+  --pdv-motion-delay-loading: 150ms;
 }
 
 /* Tema escuro: não é o claro invertido. Fundo azul-marinho profundo, cartão um degrau acima.

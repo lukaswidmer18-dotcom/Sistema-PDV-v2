@@ -1,0 +1,81 @@
+/*
+ * Movimento do Primor: seco e tátil. Peça rígida com sombra dura: ela só se desloca no eixo da sombra (baixo e à direita) e para.
+ * Sem fade longo, sem ressalto, sem desfoque, sem escalonar itens. Só `transform` e `box-shadow` mexem; nada anima largura ou altura.
+ * Durações e easing vêm dos tokens `--pdv-motion-*` (design/tokens.css). Regras em design/DESIGN.md, seção "Movimento".
+ * Este arquivo entra depois de styles.css e vale sobre ele.
+ */
+
+/* 1 e 2. Toque e soltar: o controle cai sobre a sombra em 80 ms e volta em 120 ms, sem ressalto. */
+.primary-button, .ghost-button, .square-button, .day-toggle, .auth-tab, .modal-close, .nav-item, .metric-card-button, .route-card {
+  transition: transform var(--pdv-motion-settle) var(--pdv-motion-ease), box-shadow var(--pdv-motion-settle) var(--pdv-motion-ease), background-color var(--pdv-motion-settle) var(--pdv-motion-ease);
+}
+.primary-button:active:not(:disabled), .ghost-button:active:not(:disabled), .square-button:active:not(:disabled), .day-toggle:active:not(:disabled),
+.auth-tab:active:not(:disabled), .modal-close:active:not(:disabled), .nav-item:active, .metric-card-button:active:not(:disabled), .route-card:active {
+  transition-duration: var(--pdv-motion-press);
+}
+
+/* 3 e 5. Entrada: a peça sobe da posição apertada (deslocada no eixo da sombra, sem sombra) até o lugar de repouso. Sem fade; a saída é instantânea.
+   O estado final é o próprio estilo do elemento, por isso o keyframe só declara o início. */
+@keyframes motion-land {
+  from {
+    transform: translate(var(--motion-shift, var(--pdv-motion-shift)), var(--motion-shift, var(--pdv-motion-shift)));
+    box-shadow: 0 0 0 transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Diálogos (inclusive o Histórico da Rota) e avisos de sucesso ou erro. */
+  .modal-card, .success-banner, .form-error {
+    animation: motion-land var(--pdv-motion-settle) var(--pdv-motion-ease);
+  }
+  /* Aba e item ativo assentam no lugar com o deslocamento menor da sombra pequena, em 80 ms. */
+  .auth-tab.active, .day-toggle.active, .content-tab.is-active, .nav-item.active, .bottom-nav button.active {
+    --motion-shift: var(--pdv-sh-sm);
+    animation: motion-land var(--pdv-motion-press) var(--pdv-motion-ease);
+  }
+}
+
+/* 7. Carregando: bloco tracejado (o mesmo traço do desabilitado) que pisca em dois degraus, sem varredura de brilho.
+   `html` na frente sobe a especificidade para valer também sobre o CSS das telas carregadas depois. */
+@keyframes motion-blink {
+  0% { background-color: var(--pdv-line-soft); }
+  50% { background-color: var(--pdv-card); }
+}
+html :is(.skeleton-line, .skeleton-block, .metric-skeleton, .device-skeleton > span, .overdue-skeleton > span, .performance-skeleton > span, .form-fields-loading > span) {
+  border: 2px dashed var(--pdv-ink-soft);
+  background: var(--pdv-line-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html :is(.skeleton-line, .skeleton-block, .metric-skeleton, .device-skeleton > span, .overdue-skeleton > span, .performance-skeleton > span, .form-fields-loading > span) {
+    animation: motion-blink 1s step-end infinite;
+  }
+}
+
+/* Tela de carregamento: só aparece depois de 150 ms, para uma carga rápida não piscar o esqueleto. */
+@keyframes motion-reveal {
+  from { visibility: hidden; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .screen-skeleton, .loading-card {
+    animation: motion-reveal 1ms step-end var(--pdv-motion-delay-loading) backwards;
+  }
+}
+
+/* Marca na tela de carregamento: a tecla do P bate sobre a própria sombra, em loop. A sombra fica parada. */
+.key-loader { display: block; width: 64px; height: 64px; }
+@keyframes motion-key {
+  0% { transform: none; }
+  55% { transform: translate(6px, 6px); }
+  80% { transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .key-loader-cap { animation: motion-key 1.2s step-end infinite; }
+}
+
+/* 8. Reduzir movimento: nada anima e o estado final continua (o botão ainda "cai", só que de uma vez). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
