@@ -2,13 +2,14 @@
 import { BRAZIL_STATES, codeKey, insideBrazil, parseDecimal, parseSituation, textKey } from "./import-domain";
 import { emptyPlan, insertStatements, loadRegionsByKey, rejectRepeatedKeys, selectIn, type Plan, type PlanInput } from "./import-plan";
 import { roundCoordinate } from "./pdv-coordinates";
+import { revisionStatements } from "./route-revisions";
 import { localDateInTimeZone, validateCoordinates } from "./visit-domain";
 
 const MAX_CLIFOR = 60;
 const MAX_TEXT = 160;
 
 type PdvRow = { id: string; clifor: string; name: string; region_id: string | null; address: string; neighborhood: string; city: string; state: string; latitude: number | null; longitude: number | null; active: number };
-type FutureStop = { stop_id: string; pdv_id: string; route_date: string; time_zone: string };
+type FutureStop = { stop_id: string; route_id: string; pdv_id: string; route_date: string; time_zone: string };
 
 type ParsedCoordinates = { latitude: number; longitude: number } | null | "invalid";
 
@@ -25,7 +26,7 @@ function parseCoordinates(latitudeText: string, longitudeText: string, push: (co
 
 /** Paradas de Rota de hoje em diante (no dia local da Região do Promotor) dos PDVs dados. */
 async function futureStops(db: D1Database, companyId: string, pdvIds: readonly string[], now: Date): Promise<FutureStop[]> {
-  const rows = await selectIn<FutureStop>(db, (marks) => `SELECT rs.id AS stop_id,rs.pdv_id AS pdv_id,r.route_date AS route_date,region.time_zone AS time_zone
+  const rows = await selectIn<FutureStop>(db, (marks) => `SELECT rs.id AS stop_id,r.id AS route_id,rs.pdv_id AS pdv_id,r.route_date AS route_date,region.time_zone AS time_zone
     FROM route_stops rs JOIN routes r ON r.id=rs.route_id JOIN users u ON u.id=r.promoter_id
     JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
     WHERE r.company_id=? AND rs.removed_at IS NULL AND rs.pdv_id IN (${marks})`, [companyId], pdvIds);
@@ -41,6 +42,7 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
   const repeated = rejectRepeatedKeys(rows, (row) => codeKey(row.cells.clifor), "Clifor", "Clifor", log);
   const creates: unknown[][] = [];
   const sensitive: Array<{ line: number; pdv: PdvRow; moves: boolean }> = [];
+  const reactivated: string[] = [];
   let withoutRegion = 0;
   let withoutCoordinates = 0;
   let classIgnored = false;
@@ -93,11 +95,18 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
     const moves = Boolean(current.region_id && region && region.id !== current.region_id);
     const deactivates = status.value === 0 && current.active === 1;
     if (moves || deactivates) sensitive.push({ line: row.line, pdv: current, moves });
+    if (status.value === 1 && current.active === 0) reactivated.push(current.id);
     plan.statements.push(db.prepare(`UPDATE pdvs SET ${changes.map(([column], index) => `${column}=?${index + 1}`).join(",")} WHERE id=?${changes.length + 1} AND company_id=?${changes.length + 2}`)
       .bind(...changes.map(([, value]) => value), current.id, companyId));
     log.mark(row.line, "update");
   }
 
+  // Rotas de hoje em diante cuja lista muda (troca de Região, PDV desativado ou reativado) ganham revisão, depois do UPDATE do PDV.
+  const revisions: Array<{ routeIds: string[]; source: "region_transfer" | "pdv_deactivated" | "pdv_reactivated" }> = [];
+  if (reactivated.length) {
+    const back = await futureStops(db, companyId, reactivated, now);
+    revisions.push({ routeIds: back.map((stop) => stop.route_id), source: "pdv_reactivated" });
+  }
   if (sensitive.length) {
     const stops = await futureStops(db, companyId, sensitive.map((item) => item.pdv.id), now);
     const removals: D1PreparedStatement[] = [];
@@ -105,6 +114,7 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
       const own = stops.filter((stop) => stop.pdv_id === item.pdv.id);
       if (!own.length) continue;
       plan.impact.push({ line: item.line, pdvName: item.pdv.name, routeStopCount: own.length });
+      revisions.push({ routeIds: own.map((stop) => stop.route_id), source: item.moves ? "region_transfer" : "pdv_deactivated" });
       const reason = item.moves ? "mudança de Região" : "PDV desativado";
       log.warn(item.line, item.moves ? "Região" : "Situação", `${own.length} parada(s) de Rota de hoje em diante: ${item.moves ? "serão removidas das Rotas" : "ficam nas Rotas, mas o PDV inativo sai do app"} (${reason}). Exige confirmação`);
       if (item.moves) removals.push(...own.map((stop) => db.prepare(`UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason='region_transfer',removed_order_index=order_index,order_index=-(rowid+1000000)
@@ -114,6 +124,13 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
     plan.statements.unshift(...removals);
   }
   plan.statements.push(...insertStatements(db, "pdvs", ["id", "company_id", "name", "clifor", "region_id", "address", "neighborhood", "city", "state", "latitude", "longitude", "active"], creates));
+  // Uma revisão por Rota: a primeira origem registrada vale (troca de Região antes de desativação antes de reativação).
+  const revised = new Set<string>();
+  for (const source of ["region_transfer", "pdv_deactivated", "pdv_reactivated"] as const) {
+    const routeIds = revisions.filter((item) => item.source === source).flatMap((item) => item.routeIds).filter((id) => !revised.has(id));
+    routeIds.forEach((id) => revised.add(id));
+    plan.statements.push(...revisionStatements(db, routeIds, source, actor.id));
+  }
   if (withoutRegion) plan.fileWarnings.push(`${withoutRegion} PDV(s) novo(s) ficam sem Região: só o Admin os vê até receberem uma.`);
   if (withoutCoordinates) plan.fileWarnings.push(`${withoutCoordinates} PDV(s) novo(s) ficam sem coordenada, e sem coordenada não há sinal de distância na Visita. A geocodificação por endereço ainda não existe: digite latitude e longitude na tela de PDVs.`);
   if (classIgnored) plan.fileWarnings.push("A coluna Classe foi lida e conferida, mas ainda não é gravada: o cadastro de PDV não tem o campo Classe.");

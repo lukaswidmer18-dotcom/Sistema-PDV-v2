@@ -148,12 +148,16 @@ describe("Rotas", () => {
     expect(stops(day.iso)).toEqual([{ clifor: "3", order_index: 1 }]);
   });
 
-  it("PDV removido antes de uma Rota não volta por planilha", async () => {
+  it("PDV que saiu da Rota volta pela planilha na mesma linha, e cada importação gera uma revisão", async () => {
     await client.commit("routes", table(routeHead, ["Maria Exemplo", day.br, "1", ""], ["Maria Exemplo", day.br, "2", ""]));
+    const first = h.company.sqlite.prepare("SELECT rs.id FROM route_stops rs JOIN pdvs p ON p.id=rs.pdv_id WHERE p.clifor='1'").get() as { id: string };
     await client.commit("routes", table(routeHead, ["Maria Exemplo", day.br, "2", ""]));
     const response = await client.commit("routes", table(routeHead, ["Maria Exemplo", day.br, "1", ""], ["Maria Exemplo", day.br, "2", ""]));
-    expect(response.json.counts).toMatchObject({ update: 0, errorRows: 2 });
-    expect(stops(day.iso)).toEqual([{ clifor: "2", order_index: 1 }]);
+    expect(response.json.counts).toMatchObject({ update: 2, errorRows: 0 });
+    expect(stops(day.iso)).toEqual([{ clifor: "1", order_index: 1 }, { clifor: "2", order_index: 2 }]);
+    expect(h.company.sqlite.prepare("SELECT removed_at,removal_reason FROM route_stops WHERE id=?").get(first.id)).toEqual({ removed_at: null, removal_reason: null });
+    const revisions = h.company.sqlite.prepare("SELECT revision_number,source FROM route_revisions rv JOIN routes r ON r.id=rv.route_id WHERE r.route_date=? ORDER BY revision_number").all(day.iso);
+    expect(revisions).toEqual([{ revision_number: 1, source: "import" }, { revision_number: 2, source: "import" }, { revision_number: 3, source: "import" }]);
   });
 
   it("não tira da Rota um PDV que já tem Visita", async () => {
