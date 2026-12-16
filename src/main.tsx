@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./motion.css";
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { roleIsPromoter, type User } from "./app-types";
 import { forgetPromoter, offlinePromoterSession, rememberPromoter } from "./offline-session";

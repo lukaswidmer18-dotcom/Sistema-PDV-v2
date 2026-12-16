@@ -269,9 +269,8 @@ td small { display: block; margin-top: 4px; color: var(--pdv-ink-soft); }
 .danger-button { min-height: 48px; padding: 0 18px; border: 2px solid var(--pdv-danger-text); color: #fff; background: var(--pdv-danger-text); box-shadow: 4px 4px 0 var(--pdv-line); font-weight: 800; }
 .danger-button:focus-visible { outline: 3px solid var(--pdv-accent); outline-offset: 3px; }
 @media (max-width: 680px) { .inline-form, .record-form, .route-builder { display: grid; } .inline-form .primary-button, .record-form .primary-button, .route-builder .primary-button { width: 100%; } .data-panel { padding: 16px; } .promoter-header { width: min(100% - 24px, 620px); } .promoter-main { width: min(100% - 24px, 620px); padding-top: 34px; } .user-menu { font-size: 0; } .user-menu .logout-button { margin-left: 8px; font-size: .8rem; } }
-@media (prefers-reduced-motion: no-preference) { .metric-card-button, .route-card { transition: transform .16s ease; } }
 
-.skeleton-line, .skeleton-block { display: block; overflow: hidden; border-radius: 10px; background: linear-gradient(100deg, #e8ecf4 25%, #f5f6f9 42%, #e8ecf4 62%); background-size: 220% 100%; animation: skeleton-shimmer 1.25s ease-in-out infinite; }
+.skeleton-line, .skeleton-block { display: block; overflow: hidden; border-radius: 10px; }
 .skeleton-line { width: 58%; height: 14px; }
 .skeleton-line.title { width: min(48%, 340px); height: 32px; margin-bottom: 8px; }
 .skeleton-line.short { width: 44%; height: 18px; }
@@ -291,8 +290,6 @@ td small { display: block; margin-top: 4px; color: var(--pdv-ink-soft); }
 .loading-card .screen-skeleton { width: min(100%, 780px); }
 .route-day-skeleton { display: grid; align-content: start; gap: 14px; min-width: 150px; min-height: 450px; padding: 18px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); }
 .route-day-skeleton .skeleton-block { min-height: 82px; }
-@keyframes skeleton-shimmer { to { background-position-x: -220%; } }
-@media (prefers-reduced-motion: reduce) { .skeleton-line, .skeleton-block { animation: none; } }
 @media (max-width: 680px) { .screen-skeleton-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } .route-day-skeleton { min-width: 0; min-height: 240px; } }
 
 /* Layout pass: corporate shell, responsive navigation and stronger form hierarchy. */
@@ -479,7 +476,6 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
 .route-day-header { border-color: var(--soft-line); background: #fff; }
 .route-stop-card { border-radius: 12px; background: #fff; box-shadow: 0 5px 18px rgb(11 18 48 / 6%); }
 .route-card { border-radius: 16px; padding: 20px; }
-.metric-card-button, .route-card { transition: transform .16s ease, box-shadow .16s ease; }
 .metric-card-button:hover, .route-card:hover { transform: translateY(-2px); box-shadow: var(--soft-shadow-raised); }
 .empty-icon, .page-heading-icon, .page-icon, .metric-icon, .order-badge, .stop-order {
   border: 1px solid var(--soft-line);
@@ -529,10 +525,7 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
 .expected-products li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; color: var(--pdv-ink); }
 .expected-products li span { color: var(--pdv-ink-soft); font-size: .84rem; }
 
-/* Keep actions tactile while the surrounding surfaces stay soft. */
-.primary-button, .ghost-button, .square-button, .day-toggle, .auth-tab.active, .modal-close {
-  transition: transform .08s ease, box-shadow .08s ease, background-color .16s ease;
-}
+/* Keep actions tactile while the surrounding surfaces stay soft. A transição do toque está em motion.css. */
 .primary-button {
   border: 2px solid var(--pdv-line);
   border-radius: 10px;
