@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAppHarness, type AppHarness, type TestUser } from "./app-harness";
+import { snapshotRevision } from "./route-seed";
 import { recalculateVisitScore, scoreCompletedVisit } from "../src/execution-score-storage";
 
 let h: AppHarness;
@@ -298,6 +299,7 @@ describe("nota média no Desempenho", () => {
       if (id === "extra3") h.addUser({ id, role: "promotor", regionId: "r1", username: "Extra 3" });
       h.company.sqlite.prepare("INSERT INTO routes(id,company_id,promoter_id,route_date,created_by) VALUES (?,?,?,?,?)").run(`route-${id}`, "c1", id, "2026-12-07", "adm");
       h.company.sqlite.prepare("INSERT INTO route_stops(id,route_id,pdv_id,order_index) VALUES (?,?,?,1)").run(`stop-${id}`, `route-${id}`, "p1");
+      snapshotRevision(h.company.sqlite, `route-${id}`);
     }
     scored("extra3", "p1", 50);
     const result = await h.request("/api/performance", { token: diretoria.token, query: period });

@@ -2,7 +2,7 @@ import { aggregatePerformanceQueries, performanceQueries } from "./performance-q
 import { figuresFromSums, loadRegionScoreSums, loadScoreSummary } from "./execution-score-queries";
 import { localDateInTimeZone } from "./visit-domain";
 import { buildRanking } from "./ranking";
-import { routeDayCutoffs, summarizeAggregatePerformance, summarizePerformance, type DailyRow, type PlannedRow, type RegionPlannedRow, type RegionVisitRow, type VisitRow } from "./performance-domain";
+import { routeDayParams, summarizeAggregatePerformance, summarizePerformance, type DailyRow, type PlannedRow, type RegionPlannedRow, type RegionVisitRow, type VisitRow } from "./performance-domain";
 
 /**
  * `company` e `region` leem por Promotor (Admin e Supervisor). `aggregate` é o caminho da Diretoria: as consultas dele
@@ -13,7 +13,7 @@ export type PerformanceScope = { companyId: string; from: string; to: string } &
 async function routeDayCutoffsFor(db: D1Database, companyId: string, now: Date, regionId?: string) {
   const regions = await db.prepare("SELECT id,time_zone FROM regions WHERE company_id=?1").bind(companyId).all<{ id: string; time_zone: string }>();
   const wanted = regionId ? regions.results.filter((region) => region.id === regionId) : regions.results;
-  return JSON.stringify(routeDayCutoffs(wanted, now));
+  return JSON.stringify(routeDayParams(wanted, now));
 }
 
 export async function loadPerformance(db: D1Database, scope: PerformanceScope, now: Date = new Date()) {

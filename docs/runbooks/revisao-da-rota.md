@@ -1,6 +1,6 @@
 # Revisão da Rota
 
-Edição da Rota e histórico de revisões. Ticket `rotas-nota-e-importacao/01` (1ª parte). Migration `0041_route_revisions.sql`.
+Edição da Rota, histórico de revisões, entrega da revisão no pacote e Cobertura pela revisão entregue. Ticket `rotas-nota-e-importacao/01`. Migrations `0041_route_revisions.sql` (1ª parte) e `0042_route_revision_delivery.sql` (2ª parte).
 
 ## O que o Admin faz
 
@@ -33,6 +33,32 @@ A revisão guarda a lista ordenada de PDVs (só ids) como o app a recebe: parada
 - `route_revisions(route_id, revision_number, source, stops_json, created_by, created_at)`, único por Rota e número.
 - O gatilho `route_stop_removal_metadata_update` foi recriado: continua recusando qualquer mudança nos campos de retirada, **exceto** a reativação completa (os quatro campos voltam a nulo de uma vez).
 
-## Ainda não entregue neste ticket
+## Entrega da revisão no pacote do dia
 
-Entrega da revisão no pacote do dia, a Visita guardar a revisão do início e a Cobertura pela revisão entregue (2ª parte do ticket 01).
+- `GET /api/field/package` registra, para cada Rota do Promotor de hoje em diante (hoje e o dia seguinte, a janela do pacote), a **revisão mais nova** em `route_revision_deliveries` (Rota, revisão, Promotor, hash do Aparelho, hora). Entregar de novo a mesma revisão ao mesmo Aparelho não duplica (índice único).
+- Rota de dia passado **não** ganha entrega: depois do dia não nasce revisão nova e uma entrega tardia não pode mexer na Cobertura de um dia fechado.
+- O registro acontece **antes** de ler as Rotas do pacote. Se o Admin editar no meio, a revisão registrada fica igual ou mais antiga que a lista enviada, nunca mais nova.
+- O pacote não mudou de formato.
+
+## A Visita começa pela Rota que o app recebeu
+
+- Ao iniciar a Visita, o servidor lê a **última revisão entregue** da Rota de hoje e usa a lista dela (na ordem dela) para decidir "na ordem", "fora de ordem" ou "fora da rota". PDV que o Admin retirou depois da entrega continua "na rota", ligado à mesma parada. PDV incluído depois da entrega só entra na Rota do app no próximo pacote.
+- A Visita guarda essa revisão em `visits.route_revision_id`. Sem nenhuma entrega registrada (o app nunca baixou o pacote com essa Rota), vale a lista atual e a coluna fica nula.
+
+## Cobertura pela revisão entregue
+
+Desempenho, Ranking e "Seu mês" (`src/performance-queries.ts`) contam as paradas de uma Rota **fechada** pela revisão escolhida assim, nesta ordem:
+
+1. a última revisão **entregue** ao Promotor;
+2. sem entrega: a revisão vigente às 00:00 locais do dia (a mais nova criada até a meia-noite, no fuso da Região);
+3. a Rota nasceu depois da meia-noite e nada foi entregue: a revisão 1.
+
+Rota de hoje e futura continua fora do denominador. A parada vem da revisão (lista de PDVs) e a linha de `route_stops` é achada pela Rota e pelo PDV, retirada ou não; assim uma Visita completa num PDV retirado depois da entrega continua cobrindo. Os contratos de Ranking, Desempenho e "Seu mês" não mudaram.
+
+Para achar "00:00 locais", o JSON de cortes (`routeDayParams`) leva em `@offsets` o deslocamento do fuso de cada Região, calculado no instante da consulta. Vale para fusos sem horário de verão (o caso do Brasil hoje); com horário de verão, uma revisão feita na hora da virada pode cair do lado errado.
+
+## Limites conhecidos
+
+- A entrega é por Promotor e hash de Aparelho, não por instalação do app: o vínculo de Aparelho permite um ativo por usuário, então na prática é um registro por Rota e revisão.
+- Rota sem nenhuma revisão não entra na Cobertura. Não acontece em produção (a migration 0041 criou a revisão 1 de toda Rota e toda criação grava uma); só fixtures de teste que inserem Rota direto no SQL precisam gravar a revisão (`tests/route-seed.ts`).
+- `GET /api/summary` (progresso de hoje do Admin) continua lendo a lista atual: é andamento do dia, não Cobertura fechada.

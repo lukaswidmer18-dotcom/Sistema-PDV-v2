@@ -23,6 +23,29 @@ export function routeDayCutoffs(regions:Array<{id:string;time_zone:string}>,now:
   return cutoffs;
 }
 
+/** Deslocamento do fuso em relação ao UTC, em minutos, no instante dado (negativo a oeste). Fuso inválido: 0. */
+export function utcOffsetMinutes(timeZone:string,at:Date):number{
+  try{
+    const parts=new Intl.DateTimeFormat("en",{timeZone,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}).formatToParts(at);
+    const value=(type:string)=>Number(parts.find((part)=>part.type===type)?.value);
+    const wall=Date.UTC(value("year"),value("month")-1,value("day"),value("hour"),value("minute"),value("second"));
+    return Math.round((wall-Math.floor(at.getTime()/1000)*1000)/60_000);
+  }catch{return 0;}
+}
+
+/** Chave reservada no JSON de cortes com o deslocamento de fuso de cada Região, para achar a revisão vigente às 00:00 locais. */
+export const OFFSETS_KEY="@offsets";
+
+/**
+ * Parâmetro de dia da Rota das consultas de Cobertura: os cortes de `routeDayCutoffs` mais, em `@offsets`, o deslocamento do fuso
+ * de cada Região. Nada além do corte e do fuso entra aqui.
+ */
+export function routeDayParams(regions:Array<{id:string;time_zone:string}>,now:Date):Record<string,unknown>{
+  const offsets:Record<string,number>={};
+  for(const region of regions)offsets[region.id]=utcOffsetMinutes(region.time_zone,now);
+  return {...routeDayCutoffs(regions,now),[OFFSETS_KEY]:offsets};
+}
+
 export function addCalendarDays(value:string,days:number):string{
   const [year,month,day]=value.split("-").map(Number);
   return new Date(Date.UTC(year,month-1,day+days)).toISOString().slice(0,10);

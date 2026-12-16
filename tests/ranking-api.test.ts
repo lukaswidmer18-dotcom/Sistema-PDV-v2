@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppHarness, type AppHarness, type TestUser } from "./app-harness";
+import { snapshotRevision } from "./route-seed";
 
 let h: AppHarness;
 let ana: TestUser; let bia: TestUser; let cris: TestUser; let admin: TestUser;
@@ -25,6 +26,7 @@ function stop(promoter: TestUser, date: string, pdv: string, score?: number | nu
   const stopId = `stop-${promoter.id}-${date}`;
   sqlite.prepare("INSERT INTO routes(id,company_id,promoter_id,route_date,created_by) VALUES (?,?,?,?,?)").run(routeId, "c1", promoter.id, date, admin.id);
   sqlite.prepare("INSERT INTO route_stops(id,route_id,pdv_id,order_index) VALUES (?,?,?,1)").run(stopId, routeId, pdv);
+  snapshotRevision(sqlite, routeId);
   if (score === undefined) return;
   const visitId = `visit-${promoter.id}-${date}`;
   sqlite.prepare(`INSERT INTO visits(id,company_id,promoter_id,pdv_id,route_stop_id,status,started_at,completed_at,boxes_generated,local_date,time_zone)

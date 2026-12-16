@@ -2,20 +2,34 @@
  * SQL do desempenho. Tudo é parametrizado e filtrado por Empresa (?1).
  *
  * Paradas planejadas (`stops`): ?1 Empresa, ?2 início, ?3 fim, ?4 JSON `{regiaoId: "AAAA-MM-DD"}` com o corte de fechamento
- * de cada Região (veja `routeDayCutoffs`): um dia de Rota só conta quando `route_date < corte`. Hoje e o futuro ficam de fora.
+ * de cada Região (veja `routeDayParams`): um dia de Rota só conta quando `route_date < corte`. Hoje e o futuro ficam de fora.
+ * As paradas de cada Rota vêm da revisão entregue (ticket rotas-nota-e-importacao/01): a última entregue ao Promotor; sem entrega,
+ * a vigente às 00:00 locais do dia (o JSON traz em `@offsets` o deslocamento do fuso de cada Região); se a Rota nasceu depois, a revisão 1.
  * A Região da parada é a Região da Jornada daquele dia e, sem Jornada, a Região atual do Promotor: nunca a do PDV,
  * para mover um PDV de Região não reescrever o passado.
  */
-const STOPS=`WITH stops AS (
+const STOPS=`WITH day_routes AS (
+  SELECT r.id AS route_id,r.company_id,r.promoter_id,r.route_date,
+    COALESCE((SELECT dj.region_id FROM journeys dj WHERE dj.company_id=r.company_id AND dj.promoter_id=r.promoter_id AND dj.local_date=r.route_date ORDER BY dj.started_at LIMIT 1),u.region_id) AS region_id
+  FROM routes r JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
+  WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3
+), chosen AS (
+  SELECT d.*,COALESCE(
+    (SELECT dv.revision_id FROM route_revision_deliveries dv JOIN route_revisions rv ON rv.id=dv.revision_id
+      WHERE dv.route_id=d.route_id ORDER BY rv.revision_number DESC LIMIT 1),
+    (SELECT rv.id FROM route_revisions rv WHERE rv.route_id=d.route_id
+      AND datetime(rv.created_at,COALESCE((SELECT o.value FROM json_each(json_extract(?4,'$."@offsets"')) o WHERE o.key=d.region_id),0)||' minutes')<=d.route_date||' 00:00:00'
+      ORDER BY rv.revision_number DESC LIMIT 1),
+    (SELECT rv.id FROM route_revisions rv WHERE rv.route_id=d.route_id ORDER BY rv.revision_number LIMIT 1)) AS revision_id
+  FROM day_routes d
+), stops AS (
   SELECT base.*,CASE WHEN cutoff.value IS NOT NULL AND base.route_date<cutoff.value THEN 1 ELSE 0 END AS closed
   FROM (
-    SELECT r.company_id,r.promoter_id,r.route_date,rs.id AS stop_id,
-      COALESCE((SELECT dj.region_id FROM journeys dj WHERE dj.company_id=r.company_id AND dj.promoter_id=r.promoter_id AND dj.local_date=r.route_date ORDER BY dj.started_at LIMIT 1),u.region_id) AS region_id,
-      EXISTS(SELECT 1 FROM visits v WHERE v.company_id=r.company_id AND v.route_stop_id=rs.id AND v.status='COMPLETED' AND v.annulled_at IS NULL) AS covered
-    FROM routes r JOIN route_stops rs ON rs.route_id=r.id AND rs.removed_at IS NULL
-    JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
-    JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=r.company_id
-    WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3
+    SELECT c.company_id,c.promoter_id,c.route_date,rs.id AS stop_id,c.region_id,
+      EXISTS(SELECT 1 FROM visits v WHERE v.company_id=c.company_id AND v.route_stop_id=rs.id AND v.status='COMPLETED' AND v.annulled_at IS NULL) AS covered
+    FROM chosen c JOIN route_revisions rv ON rv.id=c.revision_id JOIN json_each(rv.stops_json) je
+    JOIN route_stops rs ON rs.route_id=c.route_id AND rs.pdv_id=je.value
+    JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=c.company_id
   ) base LEFT JOIN json_each(?4) cutoff ON cutoff.key=base.region_id
 )`;
 

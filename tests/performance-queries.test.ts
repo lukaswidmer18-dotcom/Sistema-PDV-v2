@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { fillDailyGaps, routeDayCutoffs, summarizeAggregatePerformance, summarizePerformance } from "../src/performance-domain";
 import { loadPerformance, type PerformanceScope } from "../src/performance-service";
 import { createTestDatabase } from "./d1-sqlite";
+import { deliverRevision, snapshotRevision } from "./route-seed";
 
 type Ctx = ReturnType<typeof createTestDatabase>;
 let ctx: Ctx;
@@ -26,13 +27,15 @@ beforeEach(() => {
   `);
 });
 
-function route(id: string, promoter: string, date: string, pdvs: string[], company = "c") {
+function route(id: string, promoter: string, date: string, pdvs: string[], company = "c", createdAt?: string) {
   ctx.sqlite.prepare("INSERT INTO routes(id,company_id,promoter_id,route_date,created_by) VALUES (?,?,?,?,?)").run(id, company, promoter, date, company === "c" ? "a" : "ax");
-  return pdvs.map((pdv, index) => {
+  const stops = pdvs.map((pdv, index) => {
     const stopId = `${id}-s${index + 1}-${++stopCounter}`;
     ctx.sqlite.prepare("INSERT INTO route_stops(id,route_id,pdv_id,order_index) VALUES (?,?,?,?)").run(stopId, id, pdv, index + 1);
     return stopId;
   });
+  snapshotRevision(ctx.sqlite, id, "created", createdAt);
+  return stops;
 }
 
 function visit(id: string, promoter: string, pdv: string, date: string, options: { stop?: string; status?: string; boxes?: number; annulled?: boolean; company?: string; tz?: string } = {}) {
@@ -91,12 +94,71 @@ describe("cobertura só conta o que já fechou", () => {
     expect(result.daily.map((day) => day.day)).toEqual(["2026-12-09", "2026-12-10"]);
   });
 
-  it("ignora paradas removidas da Rota", async () => {
-    const [kept, removed] = route("r10", "u1", "2026-12-10", ["p1", "p2"]);
-    ctx.sqlite.prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by='a',removal_reason='region_transfer',removed_order_index=order_index,order_index=-order_index WHERE id=?").run(removed);
+  const removeStop = (stopId: string) => ctx.sqlite.prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by='a',removal_reason='region_transfer',removed_order_index=order_index,order_index=-order_index WHERE id=?").run(stopId);
+
+  it("ignora a parada retirada antes do dia: a revisão vigente às 00:00 já não a tinha", async () => {
+    const [kept, removed] = route("r10", "u1", "2026-12-10", ["p1", "p2"], "c", "2026-12-01 12:00:00");
+    removeStop(removed);
+    snapshotRevision(ctx.sqlite, "r10", "region_transfer", "2026-12-09 12:00:00");
     visit("v1", "u1", "p1", "2026-12-10", { stop: kept });
     const result = await run({ from: "2026-12-10", to: "2026-12-10" });
     expect(result.totals).toMatchObject({ planned: 1, covered: 1, coverage: 100 });
+  });
+
+  it("sem entrega, edição feita durante o dia não muda a Cobertura: vale a revisão das 00:00", async () => {
+    const [kept, removed] = route("r10", "u1", "2026-12-10", ["p1", "p2"], "c", "2026-12-01 12:00:00");
+    removeStop(removed);
+    snapshotRevision(ctx.sqlite, "r10", "manual_edit", "2026-12-10 15:00:00");
+    visit("v1", "u1", "p1", "2026-12-10", { stop: kept });
+    const result = await run({ from: "2026-12-10", to: "2026-12-10" });
+    expect(result.totals).toMatchObject({ planned: 2, covered: 1, coverage: 50 });
+  });
+
+  it("a revisão das 00:00 conta no fuso da Região: 23:00 do dia anterior vale, 00:30 não", async () => {
+    // São Paulo é UTC-3: 02:00Z do dia 10 é 23:00 do dia 9 (vigente às 00:00); 03:30Z é 00:30 do dia 10 (já depois).
+    const [kept, removed] = route("r10", "u1", "2026-12-10", ["p1", "p2"], "c", "2026-12-01 12:00:00");
+    removeStop(removed);
+    snapshotRevision(ctx.sqlite, "r10", "manual_edit", "2026-12-10 02:00:00");
+    const [other] = route("r11", "u1", "2026-12-11", ["p1", "p3"], "c", "2026-12-01 12:00:00");
+    ctx.sqlite.prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by='a',removal_reason='manual_edit',removed_order_index=order_index,order_index=-order_index WHERE route_id='r11' AND pdv_id='p3'").run();
+    snapshotRevision(ctx.sqlite, "r11", "manual_edit", "2026-12-11 03:30:00");
+    visit("v1", "u1", "p1", "2026-12-10", { stop: kept });
+    visit("v2", "u1", "p1", "2026-12-11", { stop: other });
+    const result = await run({ from: "2026-12-10", to: "2026-12-11" });
+    expect(result.totals).toMatchObject({ planned: 3, covered: 2 }); // dia 10: só p1 (1); dia 11: p1 e p3 (2)
+  });
+
+  it("Rota criada depois das 00:00 usa a primeira revisão quando nada foi entregue", async () => {
+    const [kept, removed] = route("r10", "u1", "2026-12-10", ["p1", "p2"], "c", "2026-12-10 13:00:00");
+    removeStop(removed);
+    snapshotRevision(ctx.sqlite, "r10", "manual_edit", "2026-12-10 14:00:00");
+    visit("v1", "u1", "p1", "2026-12-10", { stop: kept });
+    const result = await run({ from: "2026-12-10", to: "2026-12-10" });
+    expect(result.totals).toMatchObject({ planned: 2, covered: 1 });
+  });
+
+  it("usa a última revisão entregue ao Promotor, mesmo que a lista atual já seja outra", async () => {
+    const [kept, removed] = route("r10", "u1", "2026-12-10", ["p1", "p2"], "c", "2026-12-01 12:00:00");
+    deliverRevision(ctx.sqlite, "r10", 1);
+    removeStop(removed);
+    snapshotRevision(ctx.sqlite, "r10", "manual_edit", "2026-12-09 12:00:00");
+    visit("v1", "u1", "p1", "2026-12-10", { stop: kept });
+    const delivered = await run({ from: "2026-12-10", to: "2026-12-10" });
+    expect(delivered.totals).toMatchObject({ planned: 2, covered: 1, coverage: 50 });
+    deliverRevision(ctx.sqlite, "r10", 2);
+    const redelivered = await run({ from: "2026-12-10", to: "2026-12-10" });
+    expect(redelivered.totals).toMatchObject({ planned: 1, covered: 1, coverage: 100 });
+  });
+
+  it("PDV retirado depois da entrega, com Visita completa, continua coberto", async () => {
+    const [kept, removed] = route("r10", "u1", "2026-12-10", ["p1", "p2"], "c", "2026-12-01 12:00:00");
+    deliverRevision(ctx.sqlite, "r10", 1);
+    visit("v1", "u1", "p1", "2026-12-10", { stop: kept });
+    visit("v2", "u1", "p2", "2026-12-10", { stop: removed });
+    removeStop(removed);
+    snapshotRevision(ctx.sqlite, "r10", "manual_edit");
+    const result = await run({ from: "2026-12-10", to: "2026-12-10" });
+    expect(result.totals).toMatchObject({ planned: 2, covered: 2, coverage: 100 });
   });
 
   it("Visita anulada sai da cobertura e das somas", async () => {
