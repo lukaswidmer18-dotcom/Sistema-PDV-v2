@@ -13,6 +13,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   product_pdvs: ["product_id", "pdv_id"],
   routes: ["id", "company_id", "promoter_id", "route_date", "created_by"],
   route_stops: ["id", "route_id", "pdv_id", "order_index", "removed_at", "removed_by", "removal_reason", "removed_order_index"],
+  route_revisions: ["id", "company_id", "route_id", "revision_number", "source", "stops_json", "created_by", "created_at"],
   journeys: ["id", "company_id", "promoter_id", "region_id", "local_date", "time_zone", "started_at", "started_latitude", "started_longitude", "started_accuracy", "ended_at", "ended_latitude", "ended_longitude", "ended_accuracy", "ended_by_system", "end_reason", "location_notice_accepted_at"],
   live_locations: ["user_id", "company_id", "journey_id", "latitude", "longitude", "accuracy", "received_at"],
   location_access_log: ["id", "company_id", "viewer_id", "subject_id", "accessed_at", "context"],

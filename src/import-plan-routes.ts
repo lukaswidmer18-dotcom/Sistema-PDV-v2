@@ -7,6 +7,7 @@ import { codeKey, parseCalendarDate } from "./import-domain";
 import { emptyPlan, insertStatements, selectIn, type Plan, type PlanLog, type PlanInput } from "./import-plan";
 import { personNameKey, normalizePersonName } from "./import-plan-promoters";
 import { localDateInTimeZone } from "./visit-domain";
+import { revisionStatement } from "./route-revisions";
 
 const PARK_OFFSET = 1_000_000;
 const MAX_ORDER = 9999;
@@ -122,14 +123,9 @@ async function applyGroups(db: D1Database, companyId: string, actorId: string, v
     const items = ordered(group);
     const own = route ? stopsByRoute.get(route.id) ?? [] : [];
     const active = own.filter((stop) => !stop.removed_at).sort((left, right) => left.order_index - right.order_index);
-    const removedBefore = new Set(own.filter((stop) => stop.removed_at).map((stop) => stop.pdv_id));
+    const removedByPdv = new Map(own.filter((stop) => stop.removed_at).map((stop) => [stop.pdv_id, stop]));
     const wanted = new Set(items.map((item) => item.pdv.id));
     let blocked = false;
-    for (const item of items) {
-      if (removedBefore.has(item.pdv.id) && !active.some((stop) => stop.pdv_id === item.pdv.id)) {
-        log.error(item.line, "Clifor", `PDV "${item.pdv.clifor}" já foi removido desta Rota antes e não pode voltar por planilha: inclua-o pela tela de Rotas`); blocked = true;
-      }
-    }
     for (const stop of active) {
       if (!wanted.has(stop.pdv_id) && visited.has(stop.id)) {
         const clifor = pdvById.get(stop.pdv_id)?.clifor ?? "";
@@ -147,6 +143,7 @@ async function applyGroups(db: D1Database, companyId: string, actorId: string, v
       const routeId = crypto.randomUUID();
       plan.statements.push(db.prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)").bind(routeId, companyId, group.promoter.id, group.date, actorId));
       plan.statements.push(...insertStatements(db, "route_stops", ["id", "route_id", "pdv_id", "order_index"], items.map((item, index) => [crypto.randomUUID(), routeId, item.pdv.id, index + 1])));
+      plan.statements.push(revisionStatement(db, routeId, "import", actorId));
       items.forEach((item) => log.mark(item.line, "create"));
       created += 1;
       continue;
@@ -165,10 +162,14 @@ async function applyGroups(db: D1Database, companyId: string, actorId: string, v
     const fresh: unknown[][] = [];
     items.forEach((item, index) => {
       const kept = keptByPdv.get(item.pdv.id);
+      const returning = removedByPdv.get(item.pdv.id);
       if (kept) plan.statements.push(db.prepare("UPDATE route_stops SET order_index=?1 WHERE id=?2").bind(index + 1, kept.id));
+      // O PDV que já saiu desta Rota volta pela mesma linha (reativada), com as Visitas que ela já tinha.
+      else if (returning) plan.statements.push(db.prepare("UPDATE route_stops SET removed_at=NULL,removed_by=NULL,removal_reason=NULL,removed_order_index=NULL,order_index=?1 WHERE id=?2 AND removed_at IS NOT NULL").bind(index + 1, returning.id));
       else fresh.push([crypto.randomUUID(), route.id, item.pdv.id, index + 1]);
     });
     plan.statements.push(...insertStatements(db, "route_stops", ["id", "route_id", "pdv_id", "order_index"], fresh));
+    plan.statements.push(revisionStatement(db, route.id, "import", actorId));
     items.forEach((item) => log.mark(item.line, "update"));
     replaced += 1;
   }

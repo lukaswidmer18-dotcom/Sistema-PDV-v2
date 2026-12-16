@@ -47,6 +47,8 @@ import { bindAfterPasswordChange, currentDeviceState, gateDeviceLogin, syncOnlyN
 import { loadScoreConfig, scoreCompletedVisitSafely } from "./execution-score-storage";
 import { createScoreRoutes } from "./score-routes";
 import { createContentRoutes } from "./content-routes";
+import { createRouteRevisionRoutes } from "./route-revision-routes";
+import { futureRouteIdsOfPdv, revisionStatement, revisionStatements } from "./route-revisions";
 import { createMonthRoutes } from "./month-routes";
 import { createImportRoutes } from "./import-routes";
 import { readCoordinatePayload } from "./pdv-coordinates";
@@ -90,7 +92,7 @@ function validRole(value: unknown): value is Role { return ["admin", "admin_terc
 function publicUser(user: UserRow) { return { id: user.id, companyId: user.company_id, companyName: user.company_name, username: user.username, email: user.email, role: user.role, mustChangePassword: Boolean(user.must_change_password), ...(user.mfa_setup_pending ? { mfaSetupRequired: true } : {}), support: Boolean(user.support_master_id), ...(user.sync_only_until ? { syncOnlyUntil: user.sync_only_until } : {}) }; }
 function cleanText(value: unknown, max = 160) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
 function validAccuracy(value: unknown) { return value === undefined || value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100_000); }
-type RouteImpactRow = { route_stop_id: string; route_date: string; promoter_name: string; pdv_name: string; time_zone: string };
+type RouteImpactRow = { route_stop_id: string; route_id: string; route_date: string; promoter_name: string; pdv_name: string; time_zone: string };
 async function findFutureRouteStops(db: D1Database, sql: string, ...values: unknown[]) {
   const rows = await db.prepare(sql).bind(...values).all<RouteImpactRow>();
   const now = new Date();
@@ -888,7 +890,7 @@ app.get("/users/:id/region-impact", async (c) => {
   const user = await operationDatabase(c).prepare("SELECT id FROM users WHERE id=?1 AND company_id=?2")
     .bind(c.req.param("id"), actor.company_id).first();
   if (!user) return c.json({ error: "Usuário não encontrado" }, 404);
-  const routeStops = await findFutureRouteStops(operationDatabase(c), `SELECT rs.id AS route_stop_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
+  const routeStops = await findFutureRouteStops(operationDatabase(c), `SELECT rs.id AS route_stop_id,r.id AS route_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
     FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN users u ON u.id=r.promoter_id
     JOIN pdvs p ON p.id=rs.pdv_id JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
     WHERE r.company_id=?1 AND u.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,p.name`, actor.company_id, c.req.param("id"));
@@ -942,7 +944,7 @@ app.patch("/users/:id", async (c) => {
 
   const regionId = canBelongToRegion ? requestedRegionId : null;
   const active = body.active === undefined ? target.active : body.active ? 1 : 0;
-  const routeStops = leavesRegion ? await findFutureRouteStops(operationDatabase(c), `SELECT rs.id AS route_stop_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
+  const routeStops = leavesRegion ? await findFutureRouteStops(operationDatabase(c), `SELECT rs.id AS route_stop_id,r.id AS route_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
     FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN users u ON u.id=r.promoter_id
     JOIN pdvs p ON p.id=rs.pdv_id JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
     WHERE r.company_id=?1 AND u.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,p.name`, actor.company_id, target.id) : [];
@@ -955,6 +957,7 @@ app.patch("/users/:id", async (c) => {
     ...routeStops.map((stop) => operationDatabase(c).prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?3,removed_order_index=order_index,order_index=-order_index WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?4) AND removed_at IS NULL").bind(stop.route_stop_id, actor.id, "region_transfer", actor.company_id)),
     operationDatabase(c).prepare("UPDATE users SET role=?1,active=?2,region_id=?3 WHERE id=?4 AND company_id=?5")
       .bind(role, active, regionId, target.id, actor.company_id),
+    ...revisionStatements(operationDatabase(c), routeStops.map((stop) => stop.route_id), "region_transfer", actor.id),
   ]);
   await syncAuthUser(c,operationDatabase(c),target.id);
   if (deactivating) await recordSecurityEvent(c.env.DB, { companyId: actor.company_id, userId: target.id, userName: target.username, type: "user_deactivated", actor: securityActor(actor) });
@@ -1006,7 +1009,7 @@ app.get("/pdvs/:id/region-impact", async (c) => {
   const pdv = await operationDatabase(c).prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2")
     .bind(c.req.param("id"), actor.company_id).first();
   if (!pdv) return c.json({ error: "PDV não encontrado" }, 404);
-  const routeStops = await findFutureRouteStops(operationDatabase(c), `SELECT rs.id AS route_stop_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
+  const routeStops = await findFutureRouteStops(operationDatabase(c), `SELECT rs.id AS route_stop_id,r.id AS route_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
     FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN users u ON u.id=r.promoter_id
     JOIN pdvs p ON p.id=rs.pdv_id JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
     WHERE r.company_id=?1 AND p.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,u.username`, actor.company_id, c.req.param("id"));
@@ -1028,8 +1031,8 @@ app.patch("/pdvs/:id", async (c) => {
   const coordinatesUpdate = coordinates.patch.kind === "set" ? coordinates.patch : null;
   const pdvClass = body.pdvClass === undefined ? null : parsePdvClass(body.pdvClass);
   if (pdvClass && !pdvClass.ok) return bad(c, pdvClass.error, 422);
-  const pdv = await operationDatabase(c).prepare("SELECT id FROM pdvs WHERE id=?1 AND company_id=?2")
-    .bind(c.req.param("id"), actor.company_id).first<{ id: string }>();
+  const pdv = await operationDatabase(c).prepare("SELECT id,active FROM pdvs WHERE id=?1 AND company_id=?2")
+    .bind(c.req.param("id"), actor.company_id).first<{ id: string; active: number }>();
   if (!pdv) return c.json({ error: "PDV não encontrado" }, 404);
 
   let regionId: string | null = null;
@@ -1048,7 +1051,7 @@ app.patch("/pdvs/:id", async (c) => {
       if (!region) return bad(c, "Região não encontrada ou inativa", 404);
     }
   }
-  const routeStops = leavesRegion ? await findFutureRouteStops(operationDatabase(c), `SELECT rs.id AS route_stop_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
+  const routeStops = leavesRegion ? await findFutureRouteStops(operationDatabase(c), `SELECT rs.id AS route_stop_id,r.id AS route_id,r.route_date,u.username AS promoter_name,p.name AS pdv_name,region.time_zone
     FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN users u ON u.id=r.promoter_id
     JOIN pdvs p ON p.id=rs.pdv_id JOIN regions region ON region.id=u.region_id AND region.company_id=u.company_id
     WHERE r.company_id=?1 AND p.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,u.username`, actor.company_id, pdv.id) : [];
@@ -1057,6 +1060,10 @@ app.patch("/pdvs/:id", async (c) => {
   if (routeStops.some((stop) => !confirmedIds.includes(stop.route_stop_id))) {
     return c.json({ error: "Confirme a remoção das paradas de hoje e futuras", routeStops }, 409);
   }
+  const toggles = body.active !== undefined && (body.active ? 1 : 0) !== pdv.active;
+  const transferredRouteIds = routeStops.map((stop) => stop.route_id);
+  const toggledRouteIds = toggles ? await futureRouteIdsOfPdv(operationDatabase(c), actor.company_id, pdv.id, new Date()) : [];
+  const toggledSource = body.active ? "pdv_reactivated" : "pdv_deactivated";
   const updatePdv = operationDatabase(c).prepare(`UPDATE pdvs SET
     name=COALESCE(?1,name),address=COALESCE(?2,address),city=COALESCE(?3,city),state=COALESCE(?4,state),
     active=COALESCE(?5,active),region_id=CASE WHEN ?6=1 THEN ?7 ELSE region_id END,
@@ -1074,10 +1081,25 @@ app.patch("/pdvs/:id", async (c) => {
   await operationDatabase(c).batch([
     ...routeStops.map((stop) => operationDatabase(c).prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?3,removed_order_index=order_index,order_index=-order_index WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?4) AND removed_at IS NULL").bind(stop.route_stop_id, actor.id, "region_transfer", actor.company_id)),
     updatePdv,
+    ...revisionStatements(operationDatabase(c), transferredRouteIds, "region_transfer", actor.id),
+    ...revisionStatements(operationDatabase(c), toggledRouteIds.filter((id) => !transferredRouteIds.includes(id)), toggledSource, actor.id),
   ]);
   return c.json({ ok: true });
 });
-app.delete("/pdvs/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const removed = await operationDatabase(c).prepare("UPDATE pdvs SET active=0 WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); if (Number(removed.meta?.changes ?? 0) === 0) return bad(c, "PDV não encontrado", 404); return c.json({ ok: true }); });
+app.delete("/pdvs/:id", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const pdv = await operationDatabase(c).prepare("SELECT id,active FROM pdvs WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).first<{ id: string; active: number }>();
+  if (!pdv) return bad(c, "PDV não encontrado", 404);
+  // Desativar o PDV muda a lista que o app recebe: as Rotas de hoje em diante com ele ganham revisão.
+  const routeIds = pdv.active ? await futureRouteIdsOfPdv(operationDatabase(c), actor.company_id, pdv.id, new Date()) : [];
+  await operationDatabase(c).batch([
+    operationDatabase(c).prepare("UPDATE pdvs SET active=0 WHERE id=?1 AND company_id=?2").bind(pdv.id, actor.company_id),
+    ...revisionStatements(operationDatabase(c), routeIds, "pdv_deactivated", actor.id),
+  ]);
+  return c.json({ ok: true });
+});
 
 app.get("/products", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,name,brand,sku,suggested_price,active FROM products WHERE company_id=?1 ORDER BY name").bind(actor.company_id).all(); return c.json({ products: rows.results }); });
 app.post("/products", async (c) => {
@@ -1424,6 +1446,7 @@ app.post("/routes", async (c) => {
         .bind(id, actor.company_id, promoterId, routeDate, actor.id)]),
       ...pdvIds.map((pdvId, index) => operationDatabase(c).prepare("INSERT INTO route_stops (id,route_id,pdv_id,order_index) VALUES (?1,?2,?3,?4)")
         .bind(crypto.randomUUID(), id, pdvId, index + 1)),
+      revisionStatement(operationDatabase(c), id, "created", actor.id),
     ]);
   } catch {
     return bad(c, "Já existe uma rota para esse promotor e data", 409);
@@ -2086,6 +2109,7 @@ app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?:
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createRouteRevisionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword }));
 
