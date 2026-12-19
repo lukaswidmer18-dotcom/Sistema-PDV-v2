@@ -1,7 +1,7 @@
 /**
- * Rede de segurança de envio do Promotor (ticket 08, versão mínima): guarda neste aparelho o que foi digitado
- * e o que não chegou ao servidor, por Visita, para uma recarga ou uma sessão vencida não descartarem os dados.
- * Não é a fila offline completa do ticket 08 (ver docs/runbooks/promotor-offline.md).
+ * Rascunhos do Promotor (o que foi digitado e ainda não virou registro) e o formato antigo da caixa de saída.
+ * Os registros que não chegaram ao servidor vivem na fila única (`offline-queue.ts`); o formato antigo
+ * (`primor:outbox:v1`) só é lido pela conversão em `offline-queue-migration.ts`. Rascunhos ficam separados da fila.
  */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -75,7 +75,7 @@ function writeJson(storage: StorageLike, key: string, value: unknown): boolean {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const asString = (value: unknown) => typeof value === "string" ? value : "";
 
-function sanitizePending(value: unknown): PendingItem | null {
+export function sanitizePending(value: unknown): PendingItem | null {
   if (!isRecord(value)) return null;
   const { id, kind, visitId, createdAt, label, payload, attempts, error, rejected } = value;
   if (typeof id !== "string" || !id || typeof visitId !== "string" || !visitId) return null;
@@ -90,29 +90,7 @@ function sanitizePending(value: unknown): PendingItem | null {
   };
 }
 
-export function readOutbox(storage: StorageLike, userId: string): PendingItem[] {
-  const document = readJson(storage, outboxKey(userId));
-  if (!isRecord(document) || !Array.isArray(document.items)) return [];
-  return document.items.map(sanitizePending).filter((item): item is PendingItem => item !== null);
-}
-export const writeOutbox = (storage: StorageLike, userId: string, items: readonly PendingItem[]): boolean => {
-  if (items.length === 0) { try { storage.removeItem(outboxKey(userId)); return true; } catch { return false; } }
-  return writeJson(storage, outboxKey(userId), { version: 1, items });
-};
-
-/** Encerrar e "não consegui concluir" são exclusivos por Visita: só um deles fica guardado. */
-/** Uma resposta guardada por item e Visita: responder de novo antes de enviar troca a guardada. */
-export const checklistAnswerPendingId = (visitId: string, itemId: string) => `checklist-answer:${visitId}:${itemId}`;
-
-export const closingPendingId = (kind: "finish" | "incomplete", visitId: string) => `${kind}:${visitId}`;
-
-export function upsertPending(items: readonly PendingItem[], item: PendingItem): PendingItem[] {
-  const closing = item.kind === "finish" || item.kind === "incomplete";
-  const kept = items.filter((existing) => existing.id !== item.id && !(closing && existing.visitId === item.visitId && (existing.kind === "finish" || existing.kind === "incomplete")));
-  return [...kept, item];
-}
 export const removePending = (items: readonly PendingItem[], id: string): PendingItem[] => items.filter((item) => item.id !== id);
-export const pendingForVisit = (items: readonly PendingItem[], visitId: string): PendingItem[] => items.filter((item) => item.visitId === visitId);
 export const closingPendingForVisit = (items: readonly PendingItem[], visitId: string): PendingItem | undefined => items.find((item) => item.visitId === visitId && (item.kind === "finish" || item.kind === "incomplete"));
 
 export function recordAttempt(items: readonly PendingItem[], id: string, result: { error: string; rejected?: boolean }): PendingItem[] {

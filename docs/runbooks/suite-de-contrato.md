@@ -16,7 +16,7 @@ O comando roda só a suíte de contrato e imprime uma linha por contrato com o e
 | b | Supervisor só enxerga as Regiões dele; Diretoria só agregados | `tests/contracts/b-escopo-supervisor...` (exportações pendentes) |
 | c | Login: sessão que vence ou cai, senha provisória, mesma resposta para usuário inexistente e senha errada | `tests/contracts/c-login-e-sessao...` (bloqueio por tentativas pendente) |
 | d | Aviso respeita preferências e nunca leva dado pessoal | `tests/contracts/d-avisos...` (tudo pendente) |
-| e | Fila offline nunca descarta registro | `tests/contracts/e-fila-offline...` (tudo pendente) |
+| e | Fila offline nunca descarta registro | `tests/contracts/e-fila-offline...` (atualização do app sem perder a fila pendente; tarefa 04) |
 | f | Handler assíncrono que falha devolve 500 genérico e registra o erro no log | `tests/contracts/f-erro-controlado...` |
 | g | Log nunca leva coordenada, nome, CPF nem foto | `tests/contracts/g-log-sem-dado-pessoal...` |
 

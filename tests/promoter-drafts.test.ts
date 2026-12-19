@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  closingPendingForVisit, closingPendingId, clearFinishDraft, clearFormDraft, createMemoryStorage, draftsKey, emptyFormDraft, isFormDraftEmpty, orderForSending, outboxKey,
-  pendingForVisit, pruneDrafts, readFinishDraft, readFormDraft, readOutbox, recordAttempt, removePending, saveFinishDraft, saveFormDraft, upsertPending, writeOutbox,
+  closingPendingForVisit, clearFinishDraft, clearFormDraft, createMemoryStorage, draftsKey, emptyFormDraft, isFormDraftEmpty, orderForSending, outboxKey,
+  pruneDrafts, readFinishDraft, readFormDraft, recordAttempt, removePending, sanitizePending, saveFinishDraft, saveFormDraft,
   type PendingItem, type StorageLike,
 } from "../src/promoter-drafts";
 
@@ -9,47 +9,28 @@ const item = (overrides: Partial<PendingItem> = {}): PendingItem => ({
   id: "r1", kind: "form-record", visitId: "v1", createdAt: "2026-12-12T10:00:00.000Z", label: "Validade · Leite", payload: { kind: "validity" }, attempts: 0, ...overrides,
 });
 
-describe("caixa de saída (envios guardados)", () => {
-  it("guarda e recupera os itens por usuário", () => {
-    const storage = createMemoryStorage();
-    expect(writeOutbox(storage, "ana", [item()])).toBe(true);
-    expect(readOutbox(storage, "ana")).toEqual([item()]);
-    expect(readOutbox(storage, "bia")).toEqual([]);
+describe("caixa de saída antiga: formato e leitura de itens", () => {
+  it("aceita item válido e completa o que faltar", () => {
+    expect(sanitizePending(item())).toEqual(item());
+    expect(sanitizePending({ id: "x", kind: "finish", visitId: "v1", payload: {} })).toMatchObject({ createdAt: new Date(0).toISOString(), label: "Envio guardado", attempts: 0 });
   });
 
-  it("apaga a chave quando a lista fica vazia", () => {
-    const storage = createMemoryStorage();
-    writeOutbox(storage, "ana", [item()]);
-    writeOutbox(storage, "ana", []);
-    expect(storage.getItem(outboxKey("ana"))).toBeNull();
+  it("ignora lixo e itens malformados em vez de quebrar", () => {
+    for (const garbage of [{ id: "x" }, null, { id: "y", kind: "hack", visitId: "v", payload: {} }, "texto", { id: "z", kind: "finish", visitId: "", payload: {} }]) {
+      expect(sanitizePending(garbage)).toBeNull();
+    }
   });
 
-  it("ignora lixo e itens malformados no armazenamento em vez de quebrar", () => {
-    const storage = createMemoryStorage();
-    storage.setItem(outboxKey("ana"), "{não é json");
-    expect(readOutbox(storage, "ana")).toEqual([]);
-    storage.setItem(outboxKey("ana"), JSON.stringify({ items: [item(), { id: "x" }, null, { id: "y", kind: "hack", visitId: "v", payload: {} }, "texto"] }));
-    expect(readOutbox(storage, "ana").map((entry) => entry.id)).toEqual(["r1"]);
+  it("a chave da caixa antiga é por usuário", () => {
+    expect(outboxKey("ana")).not.toBe(outboxKey("bia"));
   });
 
-  it("trata armazenamento que lança exceção (cota cheia) sem propagar", () => {
-    const broken: StorageLike = { getItem: () => { throw new Error("negado"); }, setItem: () => { throw new Error("cheio"); }, removeItem: () => { throw new Error("negado"); } };
-    expect(readOutbox(broken, "ana")).toEqual([]);
-    expect(writeOutbox(broken, "ana", [item()])).toBe(false);
-  });
-
-  it("substitui o mesmo envio e mantém só um encerramento por Visita", () => {
-    const finish = item({ id: closingPendingId("finish", "v1"), kind: "finish", payload: { boxesGenerated: 2 } });
-    const incomplete = item({ id: closingPendingId("incomplete", "v1"), kind: "incomplete", payload: { reason: "Loja fechada" } });
-    const otherVisit = item({ id: closingPendingId("finish", "v2"), kind: "finish", visitId: "v2" });
-    let items = upsertPending([], item());
-    items = upsertPending(items, finish);
-    items = upsertPending(items, otherVisit);
-    items = upsertPending(items, incomplete);
-    expect(items.map((entry) => entry.id).sort()).toEqual(["finish:v2", "incomplete:v1", "r1"]);
-    expect(closingPendingForVisit(items, "v1")?.kind).toBe("incomplete");
-    expect(upsertPending(items, item({ label: "novo" })).filter((entry) => entry.id === "r1")).toHaveLength(1);
-    expect(pendingForVisit(items, "v2")).toHaveLength(1);
+  it("encontra o encerramento guardado de uma Visita", () => {
+    const finish = item({ id: "f", kind: "finish" });
+    const incomplete = item({ id: "i", kind: "incomplete", visitId: "v2" });
+    expect(closingPendingForVisit([item(), finish, incomplete], "v1")?.id).toBe("f");
+    expect(closingPendingForVisit([item(), finish, incomplete], "v2")?.id).toBe("i");
+    expect(closingPendingForVisit([item()], "v1")).toBeUndefined();
   });
 
   it("não altera a lista original ao remover ou registrar tentativa", () => {

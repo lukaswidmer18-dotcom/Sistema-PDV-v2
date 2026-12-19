@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { describeApiError, isNetworkFailure, requestJson } from "./api-client";
 import { PhotoCaptureError, prepareCapturedPhoto } from "./photo-capture";
-import { createOutboxStore, newOutboxEntry, type OutboxEntry } from "./photo-outbox";
+import { newOutboxEntry, type OutboxEntry, type OutboxStore } from "./photo-outbox";
 import { flushOutbox, OFFLINE_MESSAGE, SESSION_MESSAGE } from "./photo-upload";
 import { buildProgress, type PendingPhoto, type QueuedAnswers, type StepProgress, type VisitPhotosSnapshot, type VisitProgress } from "./visit-photos-model";
 
@@ -42,8 +42,7 @@ function localState(entry: OutboxEntry): PendingPhoto["state"] {
 }
 
 /** `queuedAnswers` precisa ser estável entre renderizações (useMemo) para a conta do progresso não refazer à toa. */
-export function useVisitPhotos(visitId: string, online: boolean, queuedAnswers: QueuedAnswers = NO_QUEUED_ANSWERS): VisitPhotosApi {
-  const store = useMemo(() => createOutboxStore(), []);
+export function useVisitPhotos(visitId: string, online: boolean, store: OutboxStore, queuedAnswers: QueuedAnswers = NO_QUEUED_ANSWERS): VisitPhotosApi {
   const [snapshot, setSnapshot] = useState<VisitPhotosSnapshot | null>(null);
   const [fromCache, setFromCache] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -52,6 +51,8 @@ export function useVisitPhotos(visitId: string, online: boolean, queuedAnswers: 
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const flushing = useRef(false);
+  /** Quantas fotos desta Visita a fila tinha na última leitura; cair sem ser por este envio quer dizer que outro caminho as enviou. */
+  const queueSize = useRef(0);
   const rerun = useRef(false);
   const urls = useRef(new Map<string, string>());
 
@@ -83,7 +84,9 @@ export function useVisitPhotos(visitId: string, online: boolean, queuedAnswers: 
 
   const loadQueue = useCallback(async () => {
     try {
-      setPending((await store.list(visitId)).map(toLocal));
+      const rows = await store.list(visitId);
+      queueSize.current = rows.length;
+      setPending(rows.map(toLocal));
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : "Não foi possível ler as fotos guardadas neste aparelho.");
     }
@@ -142,6 +145,14 @@ export function useVisitPhotos(visitId: string, online: boolean, queuedAnswers: 
   useEffect(() => {
     void reload().then(() => (online ? flush() : undefined));
   }, [visitId, online]);
+
+  // "Reenviar" (e qualquer outro envio) também esvazia esta fila: a tela relê a fila e, se saíram fotos, as etapas confirmadas.
+  // Durante o envio desta própria tela quem atualiza é o `flush`; ouvir também faria a foto em envio voltar a "na fila".
+  useEffect(() => store.subscribe?.(() => {
+    if (flushing.current) return;
+    const before = queueSize.current;
+    void loadQueue().then(() => (queueSize.current < before ? reload() : undefined)).catch(() => undefined);
+  }), [store, loadQueue, reload]);
 
   const capture = useCallback(async (step: Pick<StepProgress, "key" | "kind" | "checklistItemId">, file: File) => {
     setBusy(step.key, true);

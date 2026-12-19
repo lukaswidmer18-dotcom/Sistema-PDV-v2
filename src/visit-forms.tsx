@@ -89,9 +89,9 @@ export function VisitForms({ visitId, userId, products, fields, records, online,
     catch { setNotice(`${savedMessage} A lista não atualizou; toque em Atualizar na Rota para conferir.`); }
   }
 
-  function queueForLater(payload: Record<string, unknown>, cause: unknown) {
-    const kept = outbox.enqueue({
-      id: draft.clientId, kind: "form-record", visitId, createdAt: new Date().toISOString(), attempts: 0,
+  async function queueForLater(payload: Record<string, unknown>, cause: unknown) {
+    const kept = await outbox.enqueue({
+      id: draft.clientId, kind: "form-record", visitId,
       label: `${section?.title ?? "Registro"} · ${productLabel(draft.productId)}`, payload, error: errorMessage(cause, ""),
     });
     if (!kept) { setError("Não foi possível guardar o registro neste aparelho. Mantenha esta tela aberta e tente de novo."); return; }
@@ -109,11 +109,11 @@ export function VisitForms({ visitId, userId, products, fields, records, online,
     const payload = buildPayload();
     setBusy(true);
     try {
-      if (!online) { queueForLater(payload, null); return; }
+      if (!online) { await queueForLater(payload, null); return; }
       try {
         await requestJson(`/api/visits/${visitId}/form-records`, { method: "POST", body: JSON.stringify(payload) });
       } catch (cause) {
-        if (isRetryableLater(cause)) { queueForLater(payload, cause); return; }
+        if (isRetryableLater(cause)) { await queueForLater(payload, cause); return; }
         if (cause instanceof ApiError && cause.code && FORM_CHANGED_CODES.has(cause.code)) {
           setError("O formulário foi atualizado; confira os campos e salve de novo.");
           try { await (onRefresh ?? onSaved)(); } catch { setError("O formulário foi atualizado, mas a tela não recarregou. Atualize a Rota e tente de novo."); }

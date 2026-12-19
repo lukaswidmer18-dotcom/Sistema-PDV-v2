@@ -5,7 +5,6 @@ import { formatSyncDeadline } from "./device-binding";
 import { readFieldPackage } from "./field-package";
 import { groupDeviceCode, WAITING_RELEASE_TEXT } from "./first-access-flow";
 import { StepShell, NoticesPanel } from "./first-access-screens";
-import { createOutboxStore } from "./photo-outbox";
 import { flushOutbox } from "./photo-upload";
 import { useOutbox } from "./use-outbox";
 
@@ -38,7 +37,7 @@ export function WaitingReleaseScreen({ deviceCode, retrying, notice, error, onRe
   );
 }
 
-/** Fotos das Visitas conhecidas neste aparelho: as da fila de registros e as do pacote de Rota salvo. */
+/** Visitas conhecidas neste aparelho: as da fila (registros e fotos) e as do pacote de Rota salvo. */
 async function knownVisitIds(userId: string, queued: readonly { visitId: string }[]): Promise<string[]> {
   const ids = new Set(queued.map((item) => item.visitId));
   try {
@@ -61,9 +60,8 @@ export function SyncOnlyScreen({ user, until, onLogout }: { user: User; until: s
     setMessage("");
     try {
       const summary = await outbox.resend();
-      const store = createOutboxStore();
       let photos = 0;
-      for (const visitId of await knownVisitIds(user.id, outbox.items)) photos += (await flushOutbox(store, visitId)).sent;
+      for (const visitId of await knownVisitIds(user.id, [...outbox.items, ...outbox.photos])) photos += (await flushOutbox(outbox.photoStore, visitId)).sent;
       const sent = (summary?.sent ?? 0) + photos;
       setMessage(summary?.stopped ? `${summary.message || "O envio parou."} O que não saiu continua guardado neste aparelho.` : sent > 0 ? "Pendências enviadas." : "Não havia nada pendente para enviar.");
     } catch {
@@ -76,7 +74,7 @@ export function SyncOnlyScreen({ user, until, onLogout }: { user: User; until: s
     <StepShell eyebrow={user.companyName} title="Este Aparelho só envia">
       <p>Este Aparelho foi substituído por outro. Até <strong>{formatSyncDeadline(until)}</strong> ele só envia os registros que ficaram pendentes; não dá para iniciar Visitas nem abrir a Jornada aqui.</p>
       <p className="step-status" role="status">
-        <CloudUpload size={18} aria-hidden="true" /> {outbox.count === 0 ? "Nenhum registro pendente." : outbox.count === 1 ? "1 registro pendente de envio." : `${outbox.count} registros pendentes de envio.`}
+        <CloudUpload size={18} aria-hidden="true" /> {!outbox.ready ? "Conferindo o que está pendente..." : outbox.count === 0 ? "Nenhum registro pendente." : outbox.count === 1 ? "1 registro pendente de envio." : `${outbox.count} registros pendentes de envio.`}
       </p>
       {message ? <p className="form-note" role="status">{message}</p> : null}
       <div className="step-actions">

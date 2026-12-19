@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api-client";
 import { itemTypeHint } from "../src/checklist-item-types";
-import { checklistAnswerPendingId, createMemoryStorage, orderForSending, readOutbox, upsertPending, writeOutbox, type PendingItem } from "../src/promoter-drafts";
+import { orderForSending, type PendingItem } from "../src/promoter-drafts";
 import { outcomeForFailure, sendPending, type RequestFn } from "../src/pending-sync";
 import {
   buildProgress, describeAnswer, queuedAnswersFor, type ChecklistItemView, type ServerPhoto, type VisitPhotosSnapshot,
@@ -66,7 +66,7 @@ describe("progresso com itens Sim/Não", () => {
 
 describe("respostas guardadas no aparelho", () => {
   const pending = (over: Partial<PendingItem> = {}): PendingItem => ({
-    id: checklistAnswerPendingId("v1", "q"), kind: "checklist-answer", visitId: "v1", createdAt: "2026-12-12T10:00:00.000Z",
+    id: "a1", kind: "checklist-answer", visitId: "v1", createdAt: "2026-12-12T10:00:00.000Z",
     label: "Checklist · Preço visível?", payload: { itemId: "q", answer: true, clientId: "c1" }, attempts: 0, ...over,
   });
 
@@ -76,20 +76,6 @@ describe("respostas guardadas no aparelho", () => {
     const other = pending({ id: "c", visitId: "v2", payload: { itemId: "z", answer: true, clientId: "c3" } });
     const form = pending({ id: "d", kind: "form-record", payload: { kind: "validity" } });
     expect(queuedAnswersFor([older, newer, other, form], "v1")).toEqual({ q: false });
-  });
-
-  it("responder de novo antes de enviar troca a resposta guardada em vez de empilhar", () => {
-    const first = pending();
-    const second = pending({ payload: { itemId: "q", answer: false, clientId: "c2" } });
-    const items = upsertPending(upsertPending([], first), second);
-    expect(items).toHaveLength(1);
-    expect(items[0]?.payload.answer).toBe(false);
-  });
-
-  it("sobrevive a recarga: grava e lê da caixa de saída do aparelho", () => {
-    const storage = createMemoryStorage();
-    expect(writeOutbox(storage, "u1", [pending()])).toBe(true);
-    expect(readOutbox(storage, "u1")).toMatchObject([{ kind: "checklist-answer", visitId: "v1", payload: { itemId: "q", answer: true } }]);
   });
 
   it("sai antes do encerramento, junto dos registros", () => {

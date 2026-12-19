@@ -1,5 +1,6 @@
 import { roleLabels } from "./app-types";
 import { formatDate } from "./app-helpers";
+import { describePersistentStorage } from "./persistent-storage";
 import type { PromoterView } from "./use-promoter-app";
 
 export function ProfileTab({ view }: { view: PromoterView }) {
@@ -39,11 +40,7 @@ export function ProfileTab({ view }: { view: PromoterView }) {
         </p>
       ) : null}
       <p className="form-note" role="status">
-        {persistentStorage === null
-          ? "Verificando armazenamento do navegador..."
-          : persistentStorage
-            ? "Armazenamento persistente ativado."
-            : "Armazenamento persistente não confirmado."}
+        {describePersistentStorage(persistentStorage)}
       </p>
       <button className="primary-button" type="button" onClick={requestPersistentStorage}>
         Pedir armazenamento persistente

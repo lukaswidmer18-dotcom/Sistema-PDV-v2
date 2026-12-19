@@ -1,0 +1,168 @@
+/**
+ * Fila única do Promotor (spec fila-offline, tarefa 01): um registro por fato, com UUID gerado no aparelho.
+ * Este módulo é lógica pura: monta registros, decide o que a fila troca ou descarta, ordena e lê dados guardados que
+ * possam estar corrompidos. Gravar e ler do disco está em `offline-queue-store.ts`; o envio é da tarefa 02.
+ */
+
+/** Versão do formato do registro. O servidor aceita o formato antigo por 30 dias depois de uma mudança. */
+export const QUEUE_FORMAT_VERSION = 1;
+
+export const QUEUE_KINDS = ["form-record", "checklist-answer", "photo", "finish", "incomplete", "remove"] as const;
+export type QueueKind = (typeof QUEUE_KINDS)[number];
+
+export const QUEUE_STATES = ["saved", "sending", "confirmed", "rejected"] as const;
+/** Salvo no aparelho, enviando, confirmado pelo servidor ou recusado de forma definitiva. */
+export type QueueState = (typeof QUEUE_STATES)[number];
+
+/** Diferença medida contra o relógio do servidor no último contato (servidor menos aparelho). */
+export type ClockOffset = { offsetMs: number; measuredAt: string };
+
+export type QueueRecord = {
+  /** UUID do fato, gerado no aparelho. Reenviar o mesmo UUID nunca duplica. */
+  id: string;
+  userId: string;
+  visitId: string;
+  /** Número do fato dentro da Visita, a partir de 1. O cliente numera; o servidor continua dono da ordem de gravação. */
+  sequence: number;
+  /** Ordem de criação neste aparelho para este usuário; é ela que manda na fila, não o relógio. */
+  order: number;
+  kind: QueueKind;
+  state: QueueState;
+  formatVersion: number;
+  /** Instante do aparelho como estava, sem correção. */
+  rawAt: string;
+  /** Instante do aparelho mais a diferença medida contra o servidor; `null` quando ainda não houve contato. */
+  correctedAt: string | null;
+  /** Texto curto para a lista de envios, ex.: "Validade · Leite 1 L". */
+  label: string;
+  /** Conteúdo do fato. Para foto: só metadados e hash; os bytes ficam em armazenamento próprio ligado ao registro. */
+  payload: Record<string, unknown>;
+  attempts: number;
+  /** Último motivo de falha em português. */
+  error?: string;
+  /** Identificador do item nas caixas antigas; impede converter o mesmo item duas vezes. */
+  legacyId?: string;
+};
+
+export type NewRecordInput = {
+  id: string;
+  userId: string;
+  visitId: string;
+  kind: QueueKind;
+  label: string;
+  payload: Record<string, unknown>;
+  sequence: number;
+  order: number;
+  now: Date;
+  offset: ClockOffset | null;
+  state?: QueueState;
+  attempts?: number;
+  error?: string;
+  legacyId?: string;
+};
+
+export function stampInstant(now: Date, offset: ClockOffset | null): { rawAt: string; correctedAt: string | null } {
+  return {
+    rawAt: now.toISOString(),
+    correctedAt: offset ? new Date(now.getTime() + offset.offsetMs).toISOString() : null,
+  };
+}
+
+export function buildRecord(input: NewRecordInput): QueueRecord {
+  return {
+    id: input.id, userId: input.userId, visitId: input.visitId, sequence: input.sequence, order: input.order,
+    kind: input.kind, state: input.state ?? "saved", formatVersion: QUEUE_FORMAT_VERSION,
+    ...stampInstant(input.now, input.offset),
+    label: input.label, payload: structuredClone(input.payload), attempts: input.attempts ?? 0,
+    ...(input.error ? { error: input.error } : {}),
+    ...(input.legacyId ? { legacyId: input.legacyId } : {}),
+  };
+}
+
+/** Resultado de mudar a fila: os registros que ficam e os UUIDs que saíram (quem grava apaga também os bytes das fotos). */
+export type Placement = { records: QueueRecord[]; dropped: string[] };
+
+const CLOSING_KINDS: readonly QueueKind[] = ["finish", "incomplete"];
+/** Só o que nunca chegou ao servidor pode ser trocado ou apagado; o que está em envio ou já confirmado fica como está. */
+export const neverReachedServer = (record: Pick<QueueRecord, "state">): boolean => record.state === "saved" || record.state === "rejected";
+
+type Replaceable = Pick<QueueRecord, "id" | "kind" | "visitId" | "state" | "payload">;
+
+/** O `record` novo toma o lugar do `candidate` já guardado (mesmo UUID, mesma pergunta do Checklist ou mesmo encerramento da Visita)? */
+export function supersededBy(candidate: Replaceable, record: Replaceable): boolean {
+  if (candidate.id === record.id) return true;
+  if (!neverReachedServer(candidate) || candidate.visitId !== record.visitId) return false;
+  if (record.kind === "checklist-answer") {
+    // Sem identificador de item não há como saber que é a mesma pergunta: nada é trocado.
+    const itemId = record.payload.itemId;
+    return candidate.kind === "checklist-answer" && typeof itemId === "string" && itemId !== "" && candidate.payload.itemId === itemId;
+  }
+  // Encerrar e "não consegui concluir" são exclusivos por Visita: só um deles fica guardado.
+  if (CLOSING_KINDS.includes(record.kind)) return CLOSING_KINDS.includes(candidate.kind);
+  return false;
+}
+
+/** Põe o registro ao final da fila. Repetir o UUID troca o registro; responder de novo o mesmo item ou encerrar de novo troca o guardado. */
+export function placeRecord(records: readonly QueueRecord[], record: QueueRecord): Placement {
+  const kept = records.filter((candidate) => !supersededBy(candidate, record));
+  const dropped = records.filter((candidate) => candidate.id !== record.id && supersededBy(candidate, record)).map((candidate) => candidate.id);
+  return { records: [...kept, record], dropped };
+}
+
+/**
+ * Apagar e refazer. Item que nunca chegou ao servidor sai da fila antes do envio; item em envio ou já confirmado fica e a
+ * fila ganha um registro de remoção (criado por `removal`, que recebe o item e devolve o registro novo).
+ */
+export function discardRecord(records: readonly QueueRecord[], id: string, removal: (target: QueueRecord) => QueueRecord): Placement {
+  const target = records.find((record) => record.id === id);
+  if (!target) return { records: [...records], dropped: [] };
+  if (neverReachedServer(target)) return { records: records.filter((record) => record.id !== id), dropped: [id] };
+  return placeRecord(records, removal(target));
+}
+
+export const orderQueue = (records: readonly QueueRecord[]): QueueRecord[] => [...records].sort((a, b) => a.order - b.order);
+
+/** O que o chip "N a enviar" mostra: tudo o que o servidor ainda não confirmou, inclusive o recusado que espera decisão. */
+export const countToSend = (records: readonly QueueRecord[]): number => records.filter((record) => record.state !== "confirmed").length;
+
+export type CorruptEntry = { id: string | null; reason: string };
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+const isIso = (value: unknown): value is string => typeof value === "string" && value !== "" && !Number.isNaN(Date.parse(value));
+
+/** Valida um item lido do disco. Devolve o registro (com os campos opcionais completados) ou o motivo de ele ser inválido. */
+function parseRecord(value: unknown): QueueRecord | string {
+  if (!isRecord(value)) return "o item guardado não é um registro";
+  const { id, userId, visitId, sequence, order, kind, state, formatVersion, rawAt, correctedAt, label, payload, attempts, error, legacyId } = value;
+  if (typeof id !== "string" || !id) return "sem identificador";
+  if (typeof userId !== "string" || !userId) return "sem usuário";
+  if (typeof visitId !== "string" || !visitId) return "sem Visita";
+  if (!QUEUE_KINDS.includes(kind as QueueKind)) return "tipo de registro desconhecido";
+  if (!QUEUE_STATES.includes(state as QueueState)) return "estado desconhecido";
+  if (!isCount(sequence) || !isCount(order)) return "sequência ou ordem inválida";
+  if (!isIso(rawAt) || (correctedAt !== null && !isIso(correctedAt))) return "instante inválido";
+  if (!isRecord(payload)) return "conteúdo inválido";
+  return {
+    id, userId, visitId, sequence, order, kind: kind as QueueKind, state: state as QueueState,
+    formatVersion: isCount(formatVersion) ? formatVersion : QUEUE_FORMAT_VERSION,
+    rawAt, correctedAt: correctedAt as string | null,
+    label: typeof label === "string" && label ? label : "Envio guardado",
+    payload,
+    attempts: isCount(attempts) ? attempts : 0,
+    ...(typeof error === "string" && error ? { error } : {}),
+    ...(typeof legacyId === "string" && legacyId ? { legacyId } : {}),
+  };
+}
+
+/** Lê o que veio do disco: item inválido é ignorado e reportado, os outros ficam. */
+export function readRecords(raw: readonly unknown[]): { records: QueueRecord[]; corrupt: CorruptEntry[] } {
+  const records: QueueRecord[] = [];
+  const corrupt: CorruptEntry[] = [];
+  for (const entry of raw) {
+    const parsed = parseRecord(entry);
+    if (typeof parsed === "string") corrupt.push({ id: isRecord(entry) && typeof entry.id === "string" ? entry.id : null, reason: parsed });
+    else records.push(parsed);
+  }
+  return { records, corrupt };
+}

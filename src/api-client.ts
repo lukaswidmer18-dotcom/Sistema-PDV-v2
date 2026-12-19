@@ -1,3 +1,5 @@
+import { recordServerContact } from "./server-clock";
+
 const inFlightGets = new Map<string, Promise<unknown>>();
 
 export type ApiErrorKind = "auth" | "network" | "timeout" | "invalid_response" | "server" | "client";
@@ -122,11 +124,14 @@ export async function requestJson<T>(url: string, init?: RequestOptions): Promis
     const guard = withTimeout(init?.signal, timeoutMs);
     try {
       let response: Response;
+      const sentAt = Date.now();
       try {
         response = await fetch(url, { ...fetchInit, method, headers, signal: guard.signal });
       } catch (cause) {
         throw describeFetchFailure(cause, guard, init?.signal);
       }
+      // Cada resposta do servidor atualiza a diferença entre o relógio do aparelho e o dele (relógio corrigido da fila).
+      recordServerContact(response.headers, sentAt, Date.now());
       return await readResponse<T>(response, url, guard, init?.signal);
     } finally {
       guard.dispose();
