@@ -8,6 +8,7 @@ import { CheckCircle2, CircleHelp, CloudOff, LockKeyhole } from "lucide-react";
 import { TEXT_ANSWER_MAX, textAnswerProblem, textCounterLabel } from "./checklist-item-types";
 import { browserDraftStorage, clearTextDraft, loadTextDraft, saveTextDraft } from "./checklist-text-draft";
 import type { ChecklistAnswers } from "./use-checklist-answers";
+import { useRisingEdge, useShake } from "./use-motion-cues";
 import { AnswerPhoto, type PhotoUi, type StepPhotos } from "./visit-photo-attachment";
 import { describeAnswer, type AnswerStepProgress } from "./visit-photos-model";
 
@@ -39,10 +40,11 @@ function QueuedNote({ step }: { step: AnswerStepProgress }) {
 
 /** Item Sim/Não: dois botões grandes. */
 function YesNoCard({ step, answers, photo }: CardProps) {
+  const justDone = useRisingEdge(step.answered);
   const busy = answers.busyItems.has(step.itemId);
   const disabled = step.locked || !step.supported || busy;
   const choose = (value: boolean) => { if (!disabled && step.value !== value) void answers.submit({ id: step.itemId, label: step.label }, value); };
-  return <article className={`vs-step vs-answer${step.answered ? " is-complete" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
+  return <article className={`vs-step vs-answer${step.answered ? " is-complete" : ""}${justDone ? " is-just-done" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
     <header className="vs-step-head">
       <StepIcon step={step} />
       <div><h4>{step.label}</h4><p>{answerHint(step)}</p></div>
@@ -60,6 +62,7 @@ function YesNoCard({ step, answers, photo }: CardProps) {
 
 /** Item de texto curto: campo com contador e rascunho no aparelho até a resposta ser enviada. */
 function TextCard({ step, answers, visitId, photo }: CardProps & { visitId: string }) {
+  const justDone = useRisingEdge(step.answered);
   const storage = useMemo(browserDraftStorage, []);
   const saved = typeof step.value === "string" ? step.value : "";
   const [text, setText] = useState(() => loadTextDraft(storage, visitId, step.itemId) ?? saved);
@@ -74,9 +77,12 @@ function TextCard({ step, answers, visitId, photo }: CardProps & { visitId: stri
   const unsent = filled && text.trim() !== saved;
   const canSend = !disabled && filled && !problem && unsent;
   const counterId = `vs-counter-${step.itemId}`;
+  const shaker = useShake();
 
   function change(event: ChangeEvent<HTMLTextAreaElement>) {
     const next = event.target.value;
+    // Sacode só no instante em que o texto passa do limite digitando, nunca por um rascunho que já abre acima dele.
+    if (next.trim().length > 0 && textAnswerProblem(next) && !problem) shaker.shake();
     setText(next);
     setTouched(true);
     if (next.trim() === saved) clearTextDraft(storage, visitId, step.itemId);
@@ -93,13 +99,13 @@ function TextCard({ step, answers, visitId, photo }: CardProps & { visitId: stri
     }
   }
 
-  return <article className={`vs-step vs-answer${step.answered ? " is-complete" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
+  return <article className={`vs-step vs-answer${step.answered ? " is-complete" : ""}${justDone ? " is-just-done" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
     <header className="vs-step-head">
       <StepIcon step={step} />
       <div><h4>{step.label}</h4><p>{answerHint(step)}</p></div>
       <span className="vs-progress">{step.answered ? "Respondido" : "Sem resposta"}</span>
     </header>
-    <textarea className="vs-text-input" rows={3} value={text} disabled={disabled} onChange={change} aria-label={`Resposta de ${step.label}`}
+    <textarea className={`vs-text-input ${shaker.props.className}`} data-shake={shaker.props["data-shake"]} rows={3} value={text} disabled={disabled} onChange={change} aria-label={`Resposta de ${step.label}`}
       aria-describedby={counterId} aria-invalid={problem ? true : undefined} />
     <p id={counterId} className={`vs-counter${problem ? " is-over" : ""}`} aria-live="polite">{textCounterLabel(text)}</p>
     {problem ? <p className="form-error" role="alert">{problem}</p> : null}
@@ -113,10 +119,11 @@ function TextCard({ step, answers, visitId, photo }: CardProps & { visitId: stri
 
 /** Item de múltipla escolha: lista de seleção única, na ordem do Admin; tocar numa opção envia a resposta. */
 function ChoiceCard({ step, answers, photo }: CardProps) {
+  const justDone = useRisingEdge(step.answered);
   const busy = answers.busyItems.has(step.itemId);
   const disabled = step.locked || !step.supported || busy;
   const choose = (value: string) => { if (!disabled && step.value !== value) void answers.submit({ id: step.itemId, label: step.label }, value); };
-  return <article className={`vs-step vs-answer${step.answered ? " is-complete" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
+  return <article className={`vs-step vs-answer${step.answered ? " is-complete" : ""}${justDone ? " is-just-done" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
     <header className="vs-step-head">
       <StepIcon step={step} />
       <div><h4>{step.label}</h4><p>{answerHint(step)}</p></div>

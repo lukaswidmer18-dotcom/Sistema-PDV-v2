@@ -34,6 +34,49 @@
   }
 }
 
+/* 6. Confirmação e erro. Só dizem "isto aconteceu agora"; nada se repete e nada anima uma lista inteira.
+   Carimbo: a peça cai sobre a sombra (80 ms) e volta (120 ms), uma vez. Vale para a foto que chegou ao servidor, a marca de etapa
+   concluída, o número de "N a enviar" e o cartão da Rota da Visita que acabou de ser encerrada.
+   Sacudida: só o campo que acabou de ser recusado, no eixo horizontal, em passos secos (única exceção ao eixo da sombra: "não" se lê de lado).
+   `.field-shake` é opt-in, e quem manda sacudir é o componente (`useShake`): ele alterna `data-shake` entre "1" e "0" a cada falha, e as
+   duas fases usam keyframes iguais com nomes diferentes. Assim a animação recomeça em toda falha, mesmo com o mesmo erro duas vezes. */
+@keyframes motion-stamp {
+  40% {
+    transform: translate(var(--motion-shift, var(--pdv-motion-shift)), var(--motion-shift, var(--pdv-motion-shift)));
+    box-shadow: 0 0 0 transparent;
+  }
+}
+@keyframes motion-shake-a {
+  0% { transform: translateX(calc(var(--pdv-motion-shift) * -1)); }
+  25% { transform: translateX(var(--pdv-motion-shift)); }
+  50% { transform: translateX(calc(var(--pdv-motion-shift) * -0.5)); }
+  75% { transform: translateX(calc(var(--pdv-motion-shift) * 0.5)); }
+  100% { transform: none; }
+}
+@keyframes motion-shake-b {
+  0% { transform: translateX(calc(var(--pdv-motion-shift) * -1)); }
+  25% { transform: translateX(var(--pdv-motion-shift)); }
+  50% { transform: translateX(calc(var(--pdv-motion-shift) * -0.5)); }
+  75% { transform: translateX(calc(var(--pdv-motion-shift) * 0.5)); }
+  100% { transform: none; }
+}
+.pill-count { display: inline-block; }
+@media (prefers-reduced-motion: no-preference) {
+  .vs-thumb.is-arrived, .vs-step.is-just-done .vs-step-icon, .status-pill .pill-count {
+    --motion-shift: var(--pdv-sh-sm);
+    animation: motion-stamp var(--pdv-motion-stamp) var(--pdv-motion-ease);
+  }
+  .route-card.is-stamped {
+    animation: motion-stamp var(--pdv-motion-stamp) var(--pdv-motion-ease);
+  }
+  .field-shake[data-shake="1"] {
+    animation: motion-shake-b var(--pdv-motion-shake) step-end;
+  }
+  .field-shake[data-shake="0"] {
+    animation: motion-shake-a var(--pdv-motion-shake) step-end;
+  }
+}
+
 /* 7. Carregando: bloco tracejado (o mesmo traço do desabilitado) que pisca em dois degraus, sem varredura de brilho.
    `html` na frente sobe a especificidade para valer também sobre o CSS das telas carregadas depois. */
 @keyframes motion-blink {

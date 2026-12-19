@@ -4,6 +4,7 @@ import { AlertTriangle, CloudUpload, Trash2, X } from "lucide-react";
 import type { PendingItem } from "./promoter-drafts";
 import type { StartJustificationKind } from "./route-order";
 import { useBackLayer } from "./use-back-layer";
+import { useShake } from "./use-motion-cues";
 
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
@@ -68,17 +69,22 @@ export function JustificationDialog({ kind = "out_of_order", online, onClose, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fieldId = useId();
+  const shaker = useShake();
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setBusy(true); setError("");
-    try { setError((await onSubmit(reason.trim())) ?? ""); } finally { setBusy(false); }
+    try {
+      const message = await onSubmit(reason.trim());
+      setError(message ?? "");
+      if (message) shaker.shake();
+    } finally { setBusy(false); }
   }
   return <PromoterModal eyebrow={JUSTIFICATION_TEXT[kind].eyebrow} title="Explique antes de iniciar" onClose={onClose} busy={busy}>
     <p>{JUSTIFICATION_TEXT[kind].text}</p>
     <form onSubmit={submit}>
       <label className="modal-field" htmlFor={fieldId}>Motivo (mínimo de 10 caracteres)</label>
-      <textarea id={fieldId} value={reason} onChange={(event) => setReason(event.target.value)} minLength={10} maxLength={500} placeholder="Ex.: o PDV anterior estava fechado" aria-describedby={error ? `${fieldId}-error` : undefined} aria-invalid={error ? true : undefined} />
+      <textarea {...shaker.props} id={fieldId} value={reason} onChange={(event) => setReason(event.target.value)} minLength={10} maxLength={500} placeholder="Ex.: o PDV anterior estava fechado" aria-describedby={error ? `${fieldId}-error` : undefined} aria-invalid={error ? true : undefined} />
       {error ? <p className="form-error" role="alert" id={`${fieldId}-error`}>{error}</p> : null}
       {!online ? <p className="form-note">Sem conexão: iniciar uma Visita exige internet.</p> : null}
       <button className="primary-button full-width" type="submit" disabled={busy || !online || reason.trim().length < 10}>{busy ? "Iniciando..." : "Continuar Visita"}</button>
@@ -91,16 +97,21 @@ export function IncompleteDialog({ initialReason, onDraft, onClose, onSubmit }: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fieldId = useId();
+  const shaker = useShake();
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setBusy(true); setError("");
-    try { setError((await onSubmit(reason.trim())) ?? ""); } finally { setBusy(false); }
+    try {
+      const message = await onSubmit(reason.trim());
+      setError(message ?? "");
+      if (message) shaker.shake();
+    } finally { setBusy(false); }
   }
   return <PromoterModal eyebrow="Encerrar Visita" title="O que impediu a conclusão?" onClose={onClose} busy={busy}>
     <form className="record-form" onSubmit={submit}>
       <label htmlFor={fieldId}>Motivo</label>
-      <textarea id={fieldId} value={reason} onChange={(event) => { setReason(event.target.value); onDraft(event.target.value); }} minLength={1} maxLength={500} required aria-describedby={error ? `${fieldId}-error` : undefined} aria-invalid={error ? true : undefined} />
+      <textarea {...shaker.props} id={fieldId} value={reason} onChange={(event) => { setReason(event.target.value); onDraft(event.target.value); }} minLength={1} maxLength={500} required aria-describedby={error ? `${fieldId}-error` : undefined} aria-invalid={error ? true : undefined} />
       {error ? <p className="form-error" role="alert" id={`${fieldId}-error`}>{error}</p> : null}
       <button className="primary-button" type="submit" disabled={busy || !reason.trim()}>{busy ? "Enviando..." : "Encerrar como incompleta"}</button>
     </form>

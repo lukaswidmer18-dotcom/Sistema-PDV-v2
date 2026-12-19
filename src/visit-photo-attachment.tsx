@@ -4,6 +4,7 @@
  * local e os mesmos avisos.
  */
 import { Camera, RefreshCw, Trash2 } from "lucide-react";
+import { useArrivals } from "./use-motion-cues";
 import type { LocalPhoto, VisitPhotosApi } from "./use-visit-photos";
 import type { AnswerStepProgress, ServerPhoto, StepProgress } from "./visit-photos-model";
 
@@ -30,9 +31,10 @@ const PENDING_LABEL: Record<LocalPhoto["state"], string> = {
 export function PhotoThumbs({ step, photos, ui }: { step: StepProgress; photos: StepPhotos; ui: PhotoUi }) {
   const { api, online, visitId } = ui;
   const uploading = photos.waiting.some((photo) => photo.state === "uploading");
+  const arrived = useArrivals(photos.uploaded.map((photo) => photo.id));
   if (!photos.uploaded.length && !photos.waiting.length) return null;
   return <ul className="vs-thumbs">
-    {photos.uploaded.map((photo, index) => <li key={photo.id} className="vs-thumb">
+    {photos.uploaded.map((photo, index) => <li key={photo.id} className={`vs-thumb${arrived.has(photo.id) ? " is-arrived" : ""}`}>
       <img src={`/api/visits/${visitId}/photos/${photo.id}`} alt={`${step.label}, foto ${index + 1}`} loading="lazy" />
       <span className="vs-thumb-state">Enviada</span>
       <button className="ghost-button" type="button" disabled={api.busyKeys.has(photo.id) || !online} onClick={() => ui.onRemove(photo, step)}><Trash2 size={15} aria-hidden="true" /> Remover</button>

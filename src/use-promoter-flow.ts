@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type ActionPhase, NO_POSITION_PREFIX } from "./promoter-types";
 import { type PhotoGate } from "./visit-checklist";
 import { browserStorage, clearFinishDraft, closingPendingId, readFinishDraft } from "./promoter-drafts";
@@ -46,6 +46,10 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
   const [pending, setPending] = useState<{ pdvId: string; kind: StartJustificationKind } | null>(null);
 
   const [showIncomplete, setShowIncomplete] = useState(false);
+
+  // PDV da Visita que o servidor acabou de confirmar como concluída: o cartão dele na Rota leva um carimbo, uma vez.
+  const [stampedPdvId, setStampedPdvId] = useState<string | null>(null);
+  const clearStamp = useCallback(() => setStampedPdvId(null), []);
 
   const [boxes, setBoxes] = useState("0");
 
@@ -275,6 +279,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
         closeVisitLocally(visit.id, "COMPLETED", Number(boxes));
         noPositionNotice(position, "Visita finalizada.");
         await refreshQuietly();
+        setStampedPdvId(visit.pdv_id);
         setTab("Rota");
       } finally {
         setVisitPhase(null);
@@ -336,6 +341,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     clearPendingStart: () => setPending(null),
     showIncomplete,
     setShowIncomplete,
+    stampedPdvId,
+    clearStamp,
     boxes,
     setBoxes,
     noProducts,

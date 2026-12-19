@@ -1,5 +1,5 @@
 import { InProgressBanner } from "./promoter-status";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { EmptyState } from "./app-shared";
 import { MapPin } from "lucide-react";
 import type { PromoterView } from "./use-promoter-app";
@@ -28,7 +28,14 @@ export function RouteTab({ view }: { view: PromoterView }) {
     startBlocked,
     start,
     startingPdv,
+    stampedPdvId,
+    clearStamp,
   } = view;
+  // O carimbo vale só para esta abertura da aba: guarda o PDV ao abrir e já libera o aviso para a próxima.
+  const [stampedHere] = useState(stampedPdvId);
+  useEffect(() => {
+    if (stampedPdvId) clearStamp();
+  }, [stampedPdvId, clearStamp]);
   return (
     <>
       {active ? <InProgressBanner pdvName={active.pdv_name} onContinue={() => setTab("Jornada")} /> : null}
@@ -91,7 +98,7 @@ export function RouteTab({ view }: { view: PromoterView }) {
             const pdv = pdvById.get(row.pdv_id);
             const place = [pdv?.address, [pdv?.city, pdv?.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ");
             return (
-              <article className="route-card" key={row.pdv_id}>
+              <article className={`route-card${done && stampedHere === row.pdv_id ? " is-stamped" : ""}`} key={row.pdv_id}>
                 <span className="order-badge">{row.order_index}</span>
                 <div className="route-card-body">
                   <p className="eyebrow">PDV {row.clifor}</p>
