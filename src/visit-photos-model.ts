@@ -42,12 +42,16 @@ export type ServerPhoto = {
   capturedAt: string;
   createdAt: string;
   clientId: string | null;
+  /** Ausente em respostas antigas do servidor, que só listavam fotos com bytes. */
+  bytesReceived?: boolean;
 };
 
 export type VisitPhotosSnapshot = {
   visit: { id: string; status: string };
   checklist: { id: string; version: number; items: ChecklistItemView[] } | null;
   photos: ServerPhoto[];
+  /** Fotos registradas cujos bytes ainda não chegaram (não se abrem). Ausente em respostas antigas. */
+  waitingPhotos?: ServerPhoto[];
   /** Respostas gravadas (uma por item). Ausente em respostas antigas do servidor. */
   answers?: ServerAnswer[];
   /** Fotos que passaram dos 12 meses: só o registro existe. Ausente em respostas antigas. */

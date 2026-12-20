@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { REFUSAL_FULL_COPIES_PER_DAY } from "../src/queue-refusals";
-import { createWorld, type TestWorld } from "./photo-fixture";
+import { createWorld, makeJpeg, sha256, type TestWorld } from "./photo-fixture";
 
 let world: TestWorld;
 beforeEach(async () => {
@@ -296,17 +296,77 @@ describe("recusas guardadas para o Admin", () => {
   });
 });
 
-describe("POST /queue/batch: o que o lote ainda não aceita", () => {
-  it("foto vem como 'não suportado': não é recusa, não guarda cópia e não derruba o resto do lote", async () => {
+describe("POST /queue/batch: foto em duas etapas", () => {
+  const photoPayload = (bytes: Uint8Array, extra: Record<string, unknown> = {}) => ({ photoKind: "facade", checklistItemId: null, sha256: sha256(bytes), byteSize: bytes.length, capturedAtClient: "2026-12-20T11:59:00.000Z", ...extra });
+  const stateOf = (id: string) => world.sqlite.prepare("SELECT upload_state FROM visit_photos WHERE client_id=?").get(id) as { upload_state: string } | undefined;
+
+  it("registra a foto com o UUID do registro, sem bytes; reenviado, devolve duplicado sem linha nem evento novo", async () => {
     const visit = await world.startVisit("p1");
-    const photo = record(visit.id, "photo", { photoKind: "facade" });
-    const good = record(visit.id, "form-record", validity());
-    const results = await run([photo, good]);
-    expect(results[0]).toMatchObject({ id: photo.id, outcome: "unsupported", code: "unsupported_record" });
-    expect(results[1]).toEqual({ id: good.id, outcome: "accepted" });
+    const bytes = makeJpeg(4096, 21);
+    const photo = record(visit.id, "photo", photoPayload(bytes));
+    expect(await run([photo])).toEqual([{ id: photo.id, outcome: "accepted" }]);
+    expect(stateOf(photo.id)).toEqual({ upload_state: "WAITING" });
+    expect(await run([photo])).toEqual([{ id: photo.id, outcome: "duplicate" }]);
+    expect(count("SELECT COUNT(*) AS n FROM visit_photos WHERE visit_id=?", visit.id)).toBe(1);
+    expect(count("SELECT COUNT(*) AS n FROM visit_events WHERE visit_id=? AND event_type='photo_recorded'", visit.id)).toBe(1);
     expect(count("SELECT COUNT(*) AS n FROM queue_refusals")).toBe(0);
   });
 
+  it("a fachada e a foto do item no mesmo lote, em ordem, e o encerramento a seguir não espera os bytes", async () => {
+    const visit = await world.startVisit("p1");
+    const facade = record(visit.id, "photo", photoPayload(makeJpeg(4096, 22)));
+    const finish = record(visit.id, "finish", { boxesGenerated: 1, noProductsFound: true });
+    expect((await run([facade, finish])).map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
+    expect(stateOf(facade.id)).toEqual({ upload_state: "WAITING" });
+    expect(world.sqlite.prepare("SELECT status FROM visits WHERE id=?").get(visit.id)).toEqual({ status: "COMPLETED" });
+  });
+
+  it("registro repetido depois do encerramento da Visita ainda é duplicado, não recusa", async () => {
+    const visit = await world.startVisit("p1");
+    const facade = record(visit.id, "photo", photoPayload(makeJpeg(4096, 23)));
+    await run([facade, record(visit.id, "finish", { boxesGenerated: 1, noProductsFound: true })]);
+    expect(await run([facade])).toEqual([{ id: facade.id, outcome: "duplicate" }]);
+  });
+
+  it("recusa com código e motivo em português, guarda a cópia sem bytes e os registros seguintes seguem", async () => {
+    await world.publishChecklist([{ label: "Exposição", required: false, minPhotos: 0, maxPhotos: 1 }]);
+    const visit = await world.startVisit("p1");
+    const [item] = await world.itemIds(visit.id);
+    const early = record(visit.id, "photo", photoPayload(makeJpeg(4096, 24), { photoKind: "checklist", checklistItemId: item }));
+    const good = record(visit.id, "form-record", validity());
+    const results = await run([early, good]);
+    expect(results[0]).toMatchObject({ id: early.id, outcome: "refused", code: "facade_required" });
+    expect(results[0]?.message).toMatch(/fachada/i);
+    expect(results[1]).toEqual({ id: good.id, outcome: "accepted" });
+    const copy = world.sqlite.prepare("SELECT kind,record_json FROM queue_refusals WHERE id=?").get(early.id) as { kind: string; record_json: string };
+    expect(copy.kind).toBe("photo");
+    expect(JSON.parse(copy.record_json).payload).toMatchObject({ photoKind: "checklist", byteSize: 4096 });
+    expect(await run([early])).toEqual([results[0]]);
+  });
+
+  it("remove a foto registrada pelo UUID do aparelho; repetir ou remover o que não existe é duplicado", async () => {
+    const visit = await world.startVisit("p1");
+    const photo = record(visit.id, "photo", photoPayload(makeJpeg(4096, 25)));
+    await run([photo]);
+    const removal = record(visit.id, "remove", { targetId: photo.id, targetKind: "photo" });
+    expect(await run([removal])).toEqual([{ id: removal.id, outcome: "accepted" }]);
+    expect(stateOf(photo.id)).toEqual({ upload_state: "REJECTED" });
+    const again = record(visit.id, "remove", { targetId: photo.id, targetKind: "photo" });
+    expect(await run([again])).toEqual([{ id: again.id, outcome: "duplicate" }]);
+    const unknown = record(visit.id, "remove", { targetId: uuid(), targetKind: "photo" });
+    expect(await run([unknown])).toEqual([{ id: unknown.id, outcome: "duplicate" }]);
+  });
+
+  it("a Empresa e o Promotor vêm da sessão: foto de outra Visita ou de outra Empresa é recusada e nada é gravado", async () => {
+    const mine = await world.startVisit("p1");
+    const photo = record(mine.id, "photo", photoPayload(makeJpeg(4096, 26)));
+    expect((await run([photo], "p2"))[0]).toMatchObject({ outcome: "refused", code: "visit_not_found" });
+    expect((await run([photo], "p3"))[0]).toMatchObject({ outcome: "refused", code: "visit_not_found" });
+    expect(count("SELECT COUNT(*) AS n FROM visit_photos")).toBe(0);
+  });
+});
+
+describe("POST /queue/batch: o que o lote ainda não aceita", () => {
   it("tipo desconhecido (app mais novo que o servidor) também é 'não suportado', nunca 400 nem recusa", async () => {
     const visit = await world.startVisit("p1");
     const future = record(visit.id, "journey-start", { x: 1 });
@@ -314,11 +374,11 @@ describe("POST /queue/batch: o que o lote ainda não aceita", () => {
     expect(count("SELECT COUNT(*) AS n FROM queue_refusals")).toBe(0);
   });
 
-  it("depois que o servidor passar a aceitar o tipo, o mesmo UUID é processado: nada ficou guardado como recusa", async () => {
+  it("remoção de algo que o lote não trata (alvo de outro tipo) também é 'não suportada', sem cópia", async () => {
     const visit = await world.startVisit("p1");
-    const photo = record(visit.id, "photo", { photoKind: "facade" });
-    await run([photo]);
-    expect(count("SELECT COUNT(*) AS n FROM queue_refusals WHERE id=?", photo.id)).toBe(0);
+    const removal = record(visit.id, "remove", { targetId: uuid(), targetKind: "checklist-answer" });
+    expect((await run([removal]))[0]).toMatchObject({ id: removal.id, outcome: "unsupported" });
+    expect(count("SELECT COUNT(*) AS n FROM queue_refusals WHERE id=?", removal.id)).toBe(0);
   });
 });
 

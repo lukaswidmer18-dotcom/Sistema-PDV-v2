@@ -104,10 +104,17 @@ export function requestFor(record: BatchRecord): BatchRequest | null {
     case "checklist-answer": return { method: "POST", path: `${visit}/checklist-answers`, body: { ...record.payload, clientId: recordId }, recordId };
     case "finish": return { method: "PATCH", path: `${visit}/finish`, body: record.payload, recordId };
     case "incomplete": return { method: "PATCH", path: `${visit}/incomplete`, body: record.payload, recordId };
+    // O registro da foto não leva os bytes (sobem depois, por rota própria): só os campos que a rota conhece, e o UUID do registro é o identificador da foto.
+    case "photo": {
+      const { photoKind, checklistItemId, sha256, byteSize, capturedAtClient } = record.payload;
+      return { method: "POST", path: `${visit}/photo-records`, body: { kind: photoKind, checklistItemId, sha256, byteSize, capturedAt: capturedAtClient, clientId: recordId }, recordId };
+    }
     case "remove": {
       const { targetId, targetKind } = record.payload;
-      if (targetKind !== "form-record" || typeof targetId !== "string" || !PATH_SEGMENT.test(targetId)) return null;
-      return { method: "DELETE", path: `${visit}/form-records/${targetId}`, body: {}, recordId };
+      if (typeof targetId !== "string" || !PATH_SEGMENT.test(targetId)) return null;
+      if (targetKind === "form-record") return { method: "DELETE", path: `${visit}/form-records/${targetId}`, body: {}, recordId };
+      if (targetKind === "photo") return { method: "DELETE", path: `${visit}/photo-records/${targetId}`, body: {}, recordId };
+      return null;
     }
     default: return null;
   }

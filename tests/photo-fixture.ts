@@ -106,5 +106,23 @@ export async function createWorld() {
   async function upload(userId: string, visitId: string, fields: Parameters<typeof photoForm>[0]) {
     return request(userId, "POST", `/visits/${visitId}/photos`, photoForm(fields));
   }
-  return { sqlite, d1, env, request, app: app_, json, pdvId, publishChecklist, startVisit, itemIds, photoForm, upload, today };
+  /** Registro da foto sem os bytes (`POST /visits/:id/photo-records`): o que o lote manda antes de os bytes subirem. */
+  function photoRecordBody(fields: { kind: string; clientId?: string; checklistItemId?: string; bytes?: Uint8Array }) {
+    const bytes = fields.bytes ?? makeJpeg(4096, nextPhotoSeed());
+    const clientId = fields.clientId ?? crypto.randomUUID();
+    const body = { kind: fields.kind, clientId, ...(fields.checklistItemId ? { checklistItemId: fields.checklistItemId } : {}), sha256: sha256(bytes), byteSize: bytes.length, capturedAt: new Date().toISOString() };
+    return { bytes, clientId, body };
+  }
+  async function registerPhoto(userId: string, visitId: string, fields: Parameters<typeof photoRecordBody>[0]) {
+    const { bytes, clientId, body } = photoRecordBody(fields);
+    return { response: await request(userId, "POST", `/visits/${visitId}/photo-records`, body), bytes, clientId, body };
+  }
+  /** Os bytes de uma foto já registrada (`PUT /visits/:id/photos/:clientId/bytes`), cru, sem JSON nem multipart. Em stream, o corpo vai sem `content-length`. */
+  async function putBytes(userId: string | null, visitId: string, clientId: string, bytes: Uint8Array | ReadableStream<Uint8Array>, headers: Record<string, string> = {}): Promise<Response> {
+    const sent: Record<string, string> = { "content-type": "image/jpeg", ...headers };
+    if (userId) sent.cookie = `session=token-${userId}`;
+    const init = { method: "PUT", headers: sent, body: bytes as BodyInit, ...(bytes instanceof ReadableStream ? { duplex: "half" } : {}) } as RequestInit;
+    return app.request(`http://localhost/api/visits/${visitId}/photos/${clientId}/bytes`, init, env);
+  }
+  return { sqlite, d1, env, request, app: app_, json, pdvId, publishChecklist, startVisit, itemIds, photoForm, upload, registerPhoto, putBytes, photoRecordBody, today };
 }

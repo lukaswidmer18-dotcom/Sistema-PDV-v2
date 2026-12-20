@@ -141,3 +141,32 @@ describe("migração pelo Master", () => {
     expect((await callMaster("c1", {})).status).toBe(409);
   });
 });
+
+describe("foto em duas etapas com R2", () => {
+  it("o registro não toca no bucket; os bytes sobem depois, vão para o R2 e a foto passa a recebida", async () => {
+    const { response, clientId, bytes } = await world.registerPhoto("p1", visitId, { kind: "facade", bytes: makeJpeg(20_000, 12) });
+    expect(response.status).toBe(201);
+    expect(bucket.puts).toEqual([]);
+    const id = (await world.json<{ photo: { id: string } }>(response)).photo.id;
+    expect(world.sqlite.prepare("SELECT upload_state,object_key FROM visit_photos WHERE id=?").get(id)).toEqual({ upload_state: "WAITING", object_key: null });
+
+    const sent = await world.putBytes("p1", visitId, clientId, bytes);
+    expect(sent.status).toBe(200);
+    expect(bucket.puts).toHaveLength(1);
+    expect(bucket.objects.has(objectKeyOf(id))).toBe(true);
+    expect(world.sqlite.prepare("SELECT COUNT(*) AS n FROM visit_photo_blobs").get()).toEqual({ n: 0 });
+    expect(world.sqlite.prepare("SELECT upload_state FROM visit_photos WHERE id=?").get(id)).toEqual({ upload_state: "RECEIVED" });
+
+    const read = await world.request("a1", "GET", `/visits/${visitId}/photos/${id}`);
+    expect(Buffer.from(await read.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  it("os bytes de outra foto, com o hash errado ou repetidos não gravam nada novo no bucket", async () => {
+    const { clientId, bytes } = await world.registerPhoto("p1", visitId, { kind: "facade", bytes: makeJpeg(5000, 13) });
+    expect((await world.putBytes("p1", visitId, clientId, makeJpeg(5000, 14))).status).toBe(422);
+    expect(bucket.puts).toEqual([]);
+    expect((await world.putBytes("p1", visitId, clientId, bytes)).status).toBe(200);
+    expect((await world.putBytes("p1", visitId, clientId, bytes)).status).toBe(200);
+    expect(bucket.puts).toHaveLength(1);
+  });
+});

@@ -107,6 +107,9 @@ const SYNC_ONLY_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "DELETE", pattern: /^\/api\/visits\/[^/]+\/form-records\/[^/]+$/ },
   { method: "POST", pattern: /^\/api\/visits\/[^/]+\/checklist-answers$/ },
   { method: "POST", pattern: /^\/api\/visits\/[^/]+\/photos$/ },
+  { method: "POST", pattern: /^\/api\/visits\/[^/]+\/photo-records$/ },
+  { method: "PUT", pattern: /^\/api\/visits\/[^/]+\/photos\/[^/]+\/bytes$/ },
+  { method: "DELETE", pattern: /^\/api\/visits\/[^/]+\/photo-records\/[^/]+$/ },
   { method: "PATCH", pattern: /^\/api\/visits\/[^/]+\/finish$/ },
   { method: "PATCH", pattern: /^\/api\/visits\/[^/]+\/incomplete$/ },
 ];
