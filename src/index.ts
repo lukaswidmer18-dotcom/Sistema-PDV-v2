@@ -124,6 +124,17 @@ function mfaKey(c:AuthContext){return importCipherKey(c.env.MASTER_MFA_ENCRYPTIO
 async function encryptMfaSecret(c:AuthContext,secret:string,masterId:string){const key=await mfaKey(c);if(!key)throw new Error("MASTER_MFA_ENCRYPTION_KEY must be a base64 encoded 32-byte key");return encryptSecret(key,secret,`master:${masterId}`);}
 async function decryptMfaSecret(c:AuthContext,value:string,masterId:string){const key=await mfaKey(c);if(!key)throw new Error("MASTER_MFA_ENCRYPTION_KEY is unavailable");return decryptSecret(key,value,`master:${masterId}`);}
 function bad(c: AuthContext, message: string, status = 400) { c.status(status as 400); return c.json({ error: message }); }
+/** UUID do registro da fila que motivou esta chamada (envio em lote); `null` se faltar ou não for um UUID. */
+function queueRecordId(c: AuthContext): string | null { return parseClientId(c.req.header("x-queue-record-id")) ?? null; }
+/** Reenvio do registro que já fechou esta Visita: o efeito pedido já aconteceu, então devolve repetição em vez de "já encerrada". */
+async function closingReplay(c: AuthContext, actor: UserRow, visitId: string): Promise<Response | null> {
+  const recordId = queueRecordId(c);
+  if (!recordId) return null;
+  const closed = await operationDatabase(c).prepare("SELECT 1 AS ok FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND closing_record_id=?4 AND status IN ('COMPLETED','INCOMPLETE')")
+    .bind(visitId, actor.company_id, actor.id, recordId).first();
+  return closed ? c.json({ ok: true, duplicate: true }) : null;
+}
+const VISIT_ALREADY_CLOSED = { error: "Visita não encontrada ou já encerrada", code: "visit_closed" } as const;
 async function currentUser(c: AuthContext) {
   const supportToken = getCookie(c, supportCookieName(c));
   if (supportToken) {
@@ -1782,7 +1793,7 @@ app.patch("/visits/:id/finish", async (c) => {
     checklist_version_id: string | null;
     time_zone: string | null;
   }>();
-  if (!visit) return c.json({ error: "Visita não encontrada ou já encerrada" }, 404);
+  if (!visit) return (await closingReplay(c, actor, c.req.param("id"))) ?? c.json(VISIT_ALREADY_CLOSED, 404);
 
   const boxes = body.boxesGenerated;
   if (!Number.isInteger(boxes) || Number(boxes) < 0
@@ -1868,14 +1879,14 @@ app.patch("/visits/:id/finish", async (c) => {
 
     try {
     const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),local_date=?1,
-        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6,all_available=?10
+        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6,all_available=?10,closing_record_id=?11
         WHERE id=?7 AND company_id=?8 AND promoter_id=?9 AND status='IN_PROGRESS'`)
         .bind(localDate, Number(boxes), body.noProductsFound ? 1 : 0,
           typeof body.latitude === "number" ? body.latitude : null,
           typeof body.longitude === "number" ? body.longitude : null,
           typeof body.accuracy === "number" ? body.accuracy : null,
-          visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0).run();
-      if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+          visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0, queueRecordId(c)).run();
+      if (Number(updated.meta.changes) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
     } catch {
       return c.json({ error: "Não foi possível concluir a Visita" }, 500);
     }
@@ -1884,13 +1895,13 @@ app.patch("/visits/:id/finish", async (c) => {
   }
 
   const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),boxes_generated=?1,
-    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5,all_available=?9 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
+    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5,all_available=?9,closing_record_id=?10 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
     .bind(Number(boxes), body.noProductsFound ? 1 : 0,
       typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
       typeof body.accuracy === "number" ? body.accuracy : null,
-      visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0).run();
-  if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+      visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0, queueRecordId(c)).run();
+  if (Number(updated.meta.changes) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
   await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true });
 });
@@ -1925,7 +1936,7 @@ app.patch("/visits/:id/incomplete", async (c) => {
     FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'`)
     .bind(c.req.param("id"), actor.company_id, actor.id)
     .first<{ id: string; journey_id: string | null; local_date: string | null; started_at: string; time_zone: string | null; checklist_version_id: string | null }>();
-  if (!visit) return c.json({ error: "Visita não encontrada ou já encerrada" }, 404);
+  if (!visit) return (await closingReplay(c, actor, c.req.param("id"))) ?? c.json(VISIT_ALREADY_CLOSED, 404);
 
   const v2Visit = Boolean(visit.journey_id || visit.local_date || visit.checklist_version_id);
   const localDate = v2Visit && visit.time_zone ? localDateInTimeZone(visit.started_at, visit.time_zone) : null;
@@ -1938,11 +1949,11 @@ app.patch("/visits/:id/incomplete", async (c) => {
   const needsAdminReview = v2Visit && Number(facade?.count ?? 0) === 0;
 
   const statements = [operationDatabase(c).prepare(`UPDATE visits SET status='INCOMPLETE',completed_at=datetime('now'),
-      local_date=COALESCE(?1,local_date),incomplete_reason=?2,end_latitude=?3,end_longitude=?4
+      local_date=COALESCE(?1,local_date),incomplete_reason=?2,end_latitude=?3,end_longitude=?4,closing_record_id=?8
       WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND status='IN_PROGRESS'`)
     .bind(localDate, reason, typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
-      visit.id, actor.company_id, actor.id)];
+      visit.id, actor.company_id, actor.id, queueRecordId(c))];
   if (needsAdminReview) {
     statements.push(operationDatabase(c).prepare(`INSERT OR IGNORE INTO visit_review_flags
         (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,'incomplete_without_facade','ADMIN'
@@ -1950,7 +1961,7 @@ app.patch("/visits/:id/incomplete", async (c) => {
       .bind(crypto.randomUUID(), actor.company_id, visit.id));
   }
   const results = await operationDatabase(c).batch(statements);
-  if (Number(results[0]?.meta?.changes ?? 0) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+  if (Number(results[0]?.meta?.changes ?? 0) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
   return c.json({ ok: true, status: "INCOMPLETE", ...(localDate ? { localDate } : {}) });
 });
 

@@ -134,6 +134,47 @@ describe("POST /queue/batch: encerramento", () => {
   });
 });
 
+describe("POST /queue/batch: reenviar o encerramento não vira recusa", () => {
+  it("o mesmo encerramento completo, reenviado, volta como duplicado e guarda quem fechou a Visita", async () => {
+    const visit = await world.startVisit("p1");
+    const closing = record(visit.id, "finish", { boxesGenerated: 2, noProductsFound: true });
+    expect(await run([closing])).toEqual([{ id: closing.id, outcome: "accepted" }]);
+    expect(await run([closing])).toEqual([{ id: closing.id, outcome: "duplicate" }]);
+    expect(world.sqlite.prepare("SELECT status,closing_record_id FROM visits WHERE id=?").get(visit.id)).toEqual({ status: "COMPLETED", closing_record_id: closing.id });
+  });
+
+  it("o mesmo encerramento incompleto, reenviado, volta como duplicado", async () => {
+    const visit = await world.startVisit("p1");
+    const closing = record(visit.id, "incomplete", { reason: "Loja fechada" });
+    expect(await run([closing])).toEqual([{ id: closing.id, outcome: "accepted" }]);
+    expect(await run([closing])).toEqual([{ id: closing.id, outcome: "duplicate" }]);
+  });
+
+  it("outro registro tentando encerrar uma Visita que já fechou é recusado como Visita encerrada", async () => {
+    const visit = await world.startVisit("p1");
+    const first = record(visit.id, "finish", { boxesGenerated: 2, noProductsFound: true });
+    const second = record(visit.id, "incomplete", { reason: "Loja fechada" });
+    await run([first]);
+    expect((await run([second]))[0]).toMatchObject({ id: second.id, outcome: "refused", code: "visit_closed" });
+    expect(world.sqlite.prepare("SELECT status FROM visits WHERE id=?").get(visit.id)).toEqual({ status: "COMPLETED" });
+  });
+
+  it("o reenvio só vale para o dono: outro Promotor com o mesmo UUID não descobre nem herda o encerramento", async () => {
+    const visit = await world.startVisit("p1");
+    const closing = record(visit.id, "finish", { boxesGenerated: 2, noProductsFound: true });
+    await run([closing]);
+    expect((await run([closing], "p2"))[0]).toMatchObject({ outcome: "refused" });
+  });
+
+  it("o encerramento direto pela rota atual continua igual e não grava quem fechou", async () => {
+    const visit = await world.startVisit("p1");
+    expect((await world.request("p1", "PATCH", `/visits/${visit.id}/finish`, { boxesGenerated: 1, noProductsFound: true })).status).toBe(200);
+    expect(world.sqlite.prepare("SELECT closing_record_id FROM visits WHERE id=?").get(visit.id)).toEqual({ closing_record_id: null });
+    const again = await world.request("p1", "PATCH", `/visits/${visit.id}/finish`, { boxesGenerated: 1, noProductsFound: true });
+    expect(again.status).toBe(404);
+  });
+});
+
 describe("POST /queue/batch: o que o lote ainda não aceita", () => {
   it("foto é recusada como tipo não aceito, sem derrubar o resto do lote", async () => {
     const visit = await world.startVisit("p1");
