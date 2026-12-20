@@ -4,6 +4,7 @@
  *
  *  - Encerramento pelo sistema da Visita e da Jornada esquecidas, às 03:00 locais do dia seguinte (tickets 08, 09 e 11).
  *  - Retenção de 12 meses: coordenadas (gps-access), anexo PDF da Degustação decidida (ticket 14) e bytes das fotos da Visita (ADR 0009).
+ *  - Retenção de 90 dias das cópias de recusas da fila do Promotor (`queue_refusals`).
  *
  * O encerramento nunca inventa horário: o fim registrado é o instante do último registro do Promotor, nunca as 03:00 (ticket 11, item 2),
  * e nenhuma coordenada é lida nem editada. As rotinas nunca mexem em instantes já gravados.
@@ -22,7 +23,11 @@ export const SCHEDULED_LIMITS = {
   pdfBatch: 20,
   /** Fotos expiradas por execução (cada uma apaga até ~1,9 MB de base64). */
   photoBatch: 25,
+  /** Cópias de recusas da fila apagadas por execução (texto curto, então o lote é grande). */
+  refusalBatch: 500,
 } as const;
+/** A cópia de uma recusa serve para investigar logo, não para guardar: some depois disso (sempre menos que os 12 meses das coordenadas). */
+export const REFUSAL_RETENTION_DAYS = 90;
 export type ScheduledLimits = { [Key in keyof typeof SCHEDULED_LIMITS]: number };
 
 export const FORGOTTEN_VISIT_REASON = "Esquecida: encerrada pelo sistema";
@@ -186,4 +191,13 @@ export async function expireVisitPhotos(db: D1Database, companyId: string, now: 
       AND EXISTS (SELECT 1 FROM visit_photos p WHERE p.id=visit_photo_blobs.photo_id AND p.company_id=?1 AND p.upload_state='EXPIRED')`).bind(companyId, list),
   ]);
   return { purged: changesOf(expired), failed: 0, more: rows.length > limits.photoBatch };
+}
+
+/** Apaga as cópias de recusas da fila (`queue_refusals`) recebidas há mais de `REFUSAL_RETENTION_DAYS`. */
+export async function purgeQueueRefusals(db: D1Database, companyId: string, now: Date, limits: ScheduledLimits = SCHEDULED_LIMITS): Promise<PurgeCounters> {
+  const cutoff = toDbTimestamp(new Date(now.getTime() - REFUSAL_RETENTION_DAYS * 86_400_000));
+  const result = await db.prepare(`DELETE FROM queue_refusals WHERE rowid IN
+      (SELECT rowid FROM queue_refusals WHERE company_id=?1 AND received_at<?2 ORDER BY received_at LIMIT ?3)`).bind(companyId, cutoff, limits.refusalBatch).run();
+  const purged = changesOf(result);
+  return { purged, failed: 0, more: purged >= limits.refusalBatch };
 }

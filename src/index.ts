@@ -11,7 +11,7 @@ import { decideDegustation, degustationRequestExists, degustationUsage, findDegu
 import { verifyTurnstile } from "./turnstile";
 import { allowLoginFromIp, clearLoginFailures, recordLoginFailure, type LoginScope } from "./login-throttle";
 import { guardLoginAttempt } from "./login-guard";
-import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord } from "./form-record-storage";
+import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord, wasFormRecordRemoved } from "./form-record-storage";
 import { HTTPException } from "hono/http-exception";
 import { canAssignRole, canResetPasswordFor } from "./access-policy";
 import { d1Timestamp, passwordChangePending, temporaryPasswordExpired } from "./password-policy";
@@ -21,6 +21,7 @@ import { parseDraftItems } from "./checklist-domain";
 import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "./checklist-storage";
 import { createPhotoRoutes } from "./photo-routes";
 import { createChecklistAnswerRoutes } from "./checklist-answer-routes";
+import { createQueueBatchRoutes } from "./queue-batch-routes";
 import { loadVisitChecklistAnswers } from "./checklist-answer-storage";
 import { checklistItemErrors, isPhotoPairingError, parseStoredAnswer, type StoredChecklistItem } from "./checklist-answer-domain";
 import { R2PhotoStorage } from "./photo-r2-storage";
@@ -123,6 +124,17 @@ function mfaKey(c:AuthContext){return importCipherKey(c.env.MASTER_MFA_ENCRYPTIO
 async function encryptMfaSecret(c:AuthContext,secret:string,masterId:string){const key=await mfaKey(c);if(!key)throw new Error("MASTER_MFA_ENCRYPTION_KEY must be a base64 encoded 32-byte key");return encryptSecret(key,secret,`master:${masterId}`);}
 async function decryptMfaSecret(c:AuthContext,value:string,masterId:string){const key=await mfaKey(c);if(!key)throw new Error("MASTER_MFA_ENCRYPTION_KEY is unavailable");return decryptSecret(key,value,`master:${masterId}`);}
 function bad(c: AuthContext, message: string, status = 400) { c.status(status as 400); return c.json({ error: message }); }
+/** UUID do registro da fila que motivou esta chamada (envio em lote); `null` se faltar ou não for um UUID. */
+function queueRecordId(c: AuthContext): string | null { return parseClientId(c.req.header("x-queue-record-id")) ?? null; }
+/** Reenvio do registro que já fechou esta Visita: o efeito pedido já aconteceu, então devolve repetição em vez de "já encerrada". */
+async function closingReplay(c: AuthContext, actor: UserRow, visitId: string): Promise<Response | null> {
+  const recordId = queueRecordId(c);
+  if (!recordId) return null;
+  const closed = await operationDatabase(c).prepare("SELECT 1 AS ok FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND closing_record_id=?4 AND status IN ('COMPLETED','INCOMPLETE')")
+    .bind(visitId, actor.company_id, actor.id, recordId).first();
+  return closed ? c.json({ ok: true, duplicate: true }) : null;
+}
+const VISIT_ALREADY_CLOSED = { error: "Visita não encontrada ou já encerrada", code: "visit_closed" } as const;
 async function currentUser(c: AuthContext) {
   const supportToken = getCookie(c, supportCookieName(c));
   if (supportToken) {
@@ -1684,7 +1696,12 @@ app.post("/visits/:id/form-records", async (c) => {
     .bind(c.req.param("id"),actor.company_id,actor.id).first<{id:string;pdv_id:string;status:string}>();
   if(!visit)return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   // Reenvio do mesmo envio (rede lenta, sessão renovada): devolve o registro que já existe em vez de duplicar.
-  if(clientId){const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,clientId);if(existing)return c.json({id:existing.id,eventId:existing.eventId,duplicate:true});}
+  if(clientId){
+    const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,clientId);
+    if(existing)return c.json({id:existing.id,eventId:existing.eventId,duplicate:true});
+    // Criado e depois removido: o reenvio da criação não pode recriar o registro (nem virar "Visita encerrada" se a Visita já fechou).
+    if(await wasFormRecordRemoved(db,actor.company_id,visit.id,clientId))return c.json({id:clientId,duplicate:true,removed:true});
+  }
   if(visit.status!=="IN_PROGRESS")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   const product=await db.prepare("SELECT 1 AS ok FROM product_pdvs pp JOIN products p ON p.id=pp.product_id AND p.company_id=?3 AND p.active=1 WHERE pp.pdv_id=?1 AND pp.product_id=?2")
     .bind(visit.pdv_id,productId,actor.company_id).first();
@@ -1733,7 +1750,12 @@ app.post("/visits/:id/form-records", async (c) => {
   try {await batchWithSequenceRetry(db,()=>[event,coreStatement,...extraStatements]);}
   catch(cause){
     const failure=classifyFormRecordInsertError(cause);
-    if(failure==="product_already_recorded")return c.json({error:"Este Produto já foi registrado neste formulário. Remova o registro anterior se precisar corrigir.",code:failure},409);
+    if(failure==="product_already_recorded"){
+      // Dois envios do mesmo UUID ao mesmo tempo: o perdedor bate na chave do Produto antes da chave do id, mas o registro que o servidor tem é o dele.
+      const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,recordId);
+      if(existing)return c.json({id:existing.id,eventId:existing.eventId,duplicate:true});
+      return c.json({error:"Este Produto já foi registrado neste formulário. Remova o registro anterior se precisar corrigir.",code:failure},409);
+    }
     if(failure==="concurrent_submit")return c.json({error:"Dois envios chegaram ao mesmo tempo. Confira a lista de registros e salve de novo se faltar algum.",code:failure},409);
     if(failure==="duplicate_client_id"){
       const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,recordId);
@@ -1747,7 +1769,8 @@ app.delete("/visits/:id/form-records/:recordId", async (c) => {
   const actor=await requireUser(c);
   if(!actor)return c.json({error:"Não autenticado"},401);
   if(!roleIsPromoter(actor.role))return c.json({error:"Somente Promotores removem registros da própria Visita"},403);
-  const result=await removeFormRecord(operationDatabase(c),{companyId:actor.company_id,promoterId:actor.id,visitId:c.req.param("id"),recordId:c.req.param("recordId")});
+  const result=await removeFormRecord(operationDatabase(c),{companyId:actor.company_id,promoterId:actor.id,visitId:c.req.param("id"),recordId:c.req.param("recordId"),removalId:queueRecordId(c)??undefined});
+  if(result.status==="already_removed")return c.json({ok:true,duplicate:true,eventId:result.eventId});
   if(result.status==="visit_not_found")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   if(result.status==="record_not_found")return c.json({error:"Registro não encontrado; atualize a lista",code:"record_not_found"},404);
   return c.json({ok:true,eventId:result.eventId});
@@ -1781,7 +1804,7 @@ app.patch("/visits/:id/finish", async (c) => {
     checklist_version_id: string | null;
     time_zone: string | null;
   }>();
-  if (!visit) return c.json({ error: "Visita não encontrada ou já encerrada" }, 404);
+  if (!visit) return (await closingReplay(c, actor, c.req.param("id"))) ?? c.json(VISIT_ALREADY_CLOSED, 404);
 
   const boxes = body.boxesGenerated;
   if (!Number.isInteger(boxes) || Number(boxes) < 0
@@ -1867,14 +1890,14 @@ app.patch("/visits/:id/finish", async (c) => {
 
     try {
     const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),local_date=?1,
-        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6,all_available=?10
+        boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6,all_available=?10,closing_record_id=?11
         WHERE id=?7 AND company_id=?8 AND promoter_id=?9 AND status='IN_PROGRESS'`)
         .bind(localDate, Number(boxes), body.noProductsFound ? 1 : 0,
           typeof body.latitude === "number" ? body.latitude : null,
           typeof body.longitude === "number" ? body.longitude : null,
           typeof body.accuracy === "number" ? body.accuracy : null,
-          visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0).run();
-      if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+          visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0, queueRecordId(c)).run();
+      if (Number(updated.meta.changes) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
     } catch {
       return c.json({ error: "Não foi possível concluir a Visita" }, 500);
     }
@@ -1883,13 +1906,13 @@ app.patch("/visits/:id/finish", async (c) => {
   }
 
   const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=datetime('now'),boxes_generated=?1,
-    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5,all_available=?9 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
+    no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5,all_available=?9,closing_record_id=?10 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
     .bind(Number(boxes), body.noProductsFound ? 1 : 0,
       typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
       typeof body.accuracy === "number" ? body.accuracy : null,
-      visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0).run();
-  if (Number(updated.meta.changes) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+      visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0, queueRecordId(c)).run();
+  if (Number(updated.meta.changes) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
   await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true });
 });
@@ -1924,7 +1947,7 @@ app.patch("/visits/:id/incomplete", async (c) => {
     FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'`)
     .bind(c.req.param("id"), actor.company_id, actor.id)
     .first<{ id: string; journey_id: string | null; local_date: string | null; started_at: string; time_zone: string | null; checklist_version_id: string | null }>();
-  if (!visit) return c.json({ error: "Visita não encontrada ou já encerrada" }, 404);
+  if (!visit) return (await closingReplay(c, actor, c.req.param("id"))) ?? c.json(VISIT_ALREADY_CLOSED, 404);
 
   const v2Visit = Boolean(visit.journey_id || visit.local_date || visit.checklist_version_id);
   const localDate = v2Visit && visit.time_zone ? localDateInTimeZone(visit.started_at, visit.time_zone) : null;
@@ -1937,11 +1960,11 @@ app.patch("/visits/:id/incomplete", async (c) => {
   const needsAdminReview = v2Visit && Number(facade?.count ?? 0) === 0;
 
   const statements = [operationDatabase(c).prepare(`UPDATE visits SET status='INCOMPLETE',completed_at=datetime('now'),
-      local_date=COALESCE(?1,local_date),incomplete_reason=?2,end_latitude=?3,end_longitude=?4
+      local_date=COALESCE(?1,local_date),incomplete_reason=?2,end_latitude=?3,end_longitude=?4,closing_record_id=?8
       WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND status='IN_PROGRESS'`)
     .bind(localDate, reason, typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
-      visit.id, actor.company_id, actor.id)];
+      visit.id, actor.company_id, actor.id, queueRecordId(c))];
   if (needsAdminReview) {
     statements.push(operationDatabase(c).prepare(`INSERT OR IGNORE INTO visit_review_flags
         (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,'incomplete_without_facade','ADMIN'
@@ -1949,7 +1972,7 @@ app.patch("/visits/:id/incomplete", async (c) => {
       .bind(crypto.randomUUID(), actor.company_id, visit.id));
   }
   const results = await operationDatabase(c).batch(statements);
-  if (Number(results[0]?.meta?.changes ?? 0) !== 1) return c.json({ error: "Visita não encontrada ou já encerrada" }, 409);
+  if (Number(results[0]?.meta?.changes ?? 0) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
   return c.json({ ok: true, status: "INCOMPLETE", ...(localDate ? { localDate } : {}) });
 });
 
@@ -2123,6 +2146,23 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
   return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
 app.route("/", createChecklistAnswerRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
+/**
+ * Lote da fila do Promotor: cada registro chama a rota que já trata aquele fato, com a mesma sessão, então a validação é uma só.
+ * `x-queue-record-id` leva o UUID do registro às rotas de encerramento, que não têm identificador próprio no corpo.
+ */
+app.route("/", createQueueBatchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({
+  requireUser, operationDatabase, roleIsAdmin, roleIsPromoter,
+  dispatch: (c, request) => {
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete("content-length");
+    headers.set("content-type", "application/json");
+    headers.set("x-queue-record-id", request.recordId);
+    let executionContext: Parameters<typeof app.request>[3];
+    try { executionContext = c.executionCtx; } catch { executionContext = undefined; }
+    const init: RequestInit = { method: request.method, headers, ...(request.method === "DELETE" ? {} : { body: JSON.stringify(request.body) }) };
+    return Promise.resolve(app.request(new URL(`/api${request.path}`, c.req.url).toString(), init, c.env, executionContext));
+  },
+}));
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

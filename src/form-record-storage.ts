@@ -40,16 +40,38 @@ export async function findFormRecordById(db: D1Database, companyId: string, visi
   return row ? { id: row.id, eventId: row.event_id } : null;
 }
 
+/** O registro foi criado e depois removido nesta Visita (rastro `record_removed`): reenviar a criação não pode recriá-lo nem virar recusa. */
+export async function wasFormRecordRemoved(db: D1Database, companyId: string, visitId: string, recordId: string): Promise<boolean> {
+  const row = await db.prepare(`SELECT 1 AS found FROM visit_events
+      WHERE company_id=?1 AND visit_id=?2 AND event_type='record_removed' AND json_extract(payload_json,'$.recordId')=?3 LIMIT 1`)
+    .bind(companyId, visitId, recordId).first();
+  return row !== null;
+}
+
 export type RemoveFormRecordResult =
   | { status: "removed"; kind: FormKind; eventId: string }
+  | { status: "already_removed"; eventId: string }
   | { status: "visit_not_found" }
   | { status: "record_not_found" };
+
+/** A remoção que este UUID da fila já fez (o UUID é o id do evento `record_removed`), só se a Visita for do Promotor. */
+async function findRemovalById(db: D1Database, input: { companyId: string; promoterId: string; visitId: string; removalId: string }): Promise<string | null> {
+  const row = await db.prepare(`SELECT e.id FROM visit_events e JOIN visits v ON v.id=e.visit_id AND v.company_id=e.company_id
+      WHERE e.id=?1 AND e.company_id=?2 AND e.visit_id=?3 AND v.promoter_id=?4 AND e.event_type='record_removed'`)
+    .bind(input.removalId, input.companyId, input.visitId, input.promoterId).first<{ id: string }>();
+  return row?.id ?? null;
+}
 
 /**
  * Remove um registro de formulário da Visita em andamento do próprio Promotor e deixa o rastro `record_removed` no
  * registro de eventos. O evento original fica (o log é só de acréscimo); somem a linha do registro e as respostas extras.
+ * Com `removalId` (UUID do registro da fila) o evento leva esse id, e repetir a mesma remoção, mesmo depois da Visita fechar, devolve `already_removed`.
  */
-export async function removeFormRecord(db: D1Database, input: { companyId: string; promoterId: string; visitId: string; recordId: string }): Promise<RemoveFormRecordResult> {
+export async function removeFormRecord(db: D1Database, input: { companyId: string; promoterId: string; visitId: string; recordId: string; removalId?: string }): Promise<RemoveFormRecordResult> {
+  if (input.removalId) {
+    const done = await findRemovalById(db, { ...input, removalId: input.removalId });
+    if (done) return { status: "already_removed", eventId: done };
+  }
   const visit = await db.prepare("SELECT id FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'")
     .bind(input.visitId, input.companyId, input.promoterId).first<{ id: string }>();
   if (!visit) return { status: "visit_not_found" };
@@ -57,15 +79,21 @@ export async function removeFormRecord(db: D1Database, input: { companyId: strin
     const found = await db.prepare(`SELECT id,event_id,product_id FROM ${RECORD_TABLES[kind]} WHERE id=?1 AND company_id=?2 AND visit_id=?3`)
       .bind(input.recordId, input.companyId, input.visitId).first<{ id: string; event_id: string; product_id: string }>();
     if (!found) continue;
-    const removalEventId = crypto.randomUUID();
+    const removalEventId = input.removalId ?? crypto.randomUUID();
     const payload = JSON.stringify({ recordId: found.id, eventId: found.event_id, kind, productId: found.product_id });
-    await batchWithSequenceRetry(db, () => [
-      db.prepare("DELETE FROM visit_form_extra_answers WHERE company_id=?1 AND visit_id=?2 AND event_id=?3").bind(input.companyId, input.visitId, found.event_id),
-      db.prepare(`DELETE FROM ${RECORD_TABLES[kind]} WHERE id=?1 AND company_id=?2 AND visit_id=?3`).bind(found.id, input.companyId, input.visitId),
-      db.prepare(`INSERT INTO visit_events (id,company_id,visit_id,sequence_number,event_type,happened_at,format_version,payload_json)
-        VALUES (?1,?2,?3,COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1),'record_removed',?4,1,?5)`)
-        .bind(removalEventId, input.companyId, input.visitId, new Date().toISOString(), payload),
-    ]);
+    try {
+      await batchWithSequenceRetry(db, () => [
+        db.prepare("DELETE FROM visit_form_extra_answers WHERE company_id=?1 AND visit_id=?2 AND event_id=?3").bind(input.companyId, input.visitId, found.event_id),
+        db.prepare(`DELETE FROM ${RECORD_TABLES[kind]} WHERE id=?1 AND company_id=?2 AND visit_id=?3`).bind(found.id, input.companyId, input.visitId),
+        db.prepare(`INSERT INTO visit_events (id,company_id,visit_id,sequence_number,event_type,happened_at,format_version,payload_json)
+          VALUES (?1,?2,?3,COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1),'record_removed',?4,1,?5)`)
+          .bind(removalEventId, input.companyId, input.visitId, new Date().toISOString(), payload),
+      ]);
+    } catch (cause) {
+      // A mesma remoção chegando duas vezes ao mesmo tempo: a outra já gravou o evento com este id.
+      if (input.removalId && classifyFormRecordInsertError(cause) === "duplicate_client_id") return { status: "already_removed", eventId: removalEventId };
+      throw cause;
+    }
     return { status: "removed", kind, eventId: removalEventId };
   }
   return { status: "record_not_found" };

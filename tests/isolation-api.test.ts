@@ -34,6 +34,7 @@ const ADMIN_READS: Read[] = [
   { path: "/api/frequency/summary" },
   { path: "/api/imports" },
   { path: "/api/devices", own: OWN_MARK },
+  { path: "/api/queue/refusals" },
   { path: "/api/score/config" },
   { path: "/api/setup-status" },
 ];

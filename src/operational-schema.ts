@@ -22,7 +22,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   journeys: ["id", "company_id", "promoter_id", "region_id", "local_date", "time_zone", "started_at", "started_latitude", "started_longitude", "started_accuracy", "ended_at", "ended_latitude", "ended_longitude", "ended_accuracy", "ended_by_system", "end_reason", "location_notice_accepted_at"],
   live_locations: ["user_id", "company_id", "journey_id", "latitude", "longitude", "accuracy", "received_at"],
   location_access_log: ["id", "company_id", "viewer_id", "subject_id", "accessed_at", "context"],
-  visits: ["id", "company_id", "promoter_id", "pdv_id", "route_stop_id", "journey_id", "status", "started_at", "completed_at", "local_date", "time_zone", "checklist_version_id", "boxes_generated", "no_products_found", "all_available", "sequence_justification", "incomplete_reason", "annulled_at", "route_revision_id", "start_latitude", "start_longitude", "start_accuracy", "end_latitude", "end_longitude", "end_accuracy"],
+  visits: ["id", "company_id", "promoter_id", "pdv_id", "route_stop_id", "journey_id", "status", "started_at", "completed_at", "local_date", "time_zone", "checklist_version_id", "boxes_generated", "no_products_found", "all_available", "sequence_justification", "incomplete_reason", "annulled_at", "route_revision_id", "start_latitude", "start_longitude", "start_accuracy", "end_latitude", "end_longitude", "end_accuracy", "closing_record_id"],
   visit_events: ["id", "company_id", "visit_id", "sequence_number", "event_type", "happened_at", "format_version", "payload_json"],
   visit_photos: ["id", "company_id", "visit_id", "photo_type", "checklist_item_id", "upload_state", "sha256", "byte_size", "captured_at", "client_id", "captured_at_client", "removed_at"],
   visit_photo_blobs: ["photo_id", "company_id", "byte_size", "data_base64"],
@@ -50,6 +50,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   journey_lunches: ["id", "company_id", "journey_id", "promoter_id", "left_at", "returned_at"],
   journey_lunch_comments: ["id", "company_id", "lunch_id", "author_id", "author_name", "support_master_id", "comment", "created_at"],
   import_batches: ["id", "company_id", "kind", "file_name", "created_by", "created_by_name", "support_master_id", "row_count", "created_count", "updated_count", "unchanged_count", "error_count", "warning_count", "status", "note", "created_at"],
+  queue_refusals: ["id", "company_id", "promoter_id", "visit_id", "kind", "code", "reason", "details_json", "record_json", "format_version", "raw_at", "corrected_at", "received_at"],
 };
 
 export type SchemaSpec = Readonly<Record<string, readonly string[]>>;
