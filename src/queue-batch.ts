@@ -9,6 +9,8 @@
 import { QUEUE_KINDS, type QueueKind } from "./offline-queue";
 
 export const MAX_BATCH_RECORDS = 50;
+/** Maior conteúdo aceito por registro (em caracteres do JSON): a cópia de uma recusa fica no banco da Empresa, então não pode ser ilimitada. */
+export const MAX_PAYLOAD_CHARS = 64_000;
 
 export type BatchRecord = {
   /** UUID do fato, gerado no aparelho. É a chave de idempotência. */
@@ -62,6 +64,7 @@ export function parseBatch(body: unknown): ParsedBatch {
     if (typeof formatVersion !== "number" || !Number.isInteger(formatVersion) || formatVersion < 1) return { ok: false, error: "Versão do formato inválida" };
     if (!isIso(rawAt) || (correctedAt !== undefined && correctedAt !== null && !isIso(correctedAt))) return { ok: false, error: "Instante do registro inválido" };
     if (!isObject(payload)) return { ok: false, error: "Conteúdo do registro inválido" };
+    if (JSON.stringify(payload).length > MAX_PAYLOAD_CHARS) return { ok: false, error: "Conteúdo do registro grande demais" };
     records.push({ id, kind: kind as QueueKind, visitId, formatVersion, rawAt, correctedAt: typeof correctedAt === "string" ? correctedAt : null, payload });
   }
   return { ok: true, records };
@@ -118,11 +121,14 @@ const FAILED_CALL = "Não foi possível processar este registro agora.";
 /**
  * Processa os registros um por vez, na ordem recebida. Recusa definitiva de um registro não impede os seguintes; falha
  * passageira (ou pausa da fila) deixa todos os que vêm depois para depois, sem processá-los.
+ * `known` traz as recusas que o servidor já guardou: reenviar o mesmo UUID devolve o resultado original, sem processar de novo.
  */
-export async function processBatch(records: readonly BatchRecord[], dispatch: Dispatch): Promise<BatchOutcome[]> {
+export async function processBatch(records: readonly BatchRecord[], dispatch: Dispatch, known: ReadonlyMap<string, BatchOutcome> = new Map()): Promise<BatchOutcome[]> {
   const outcomes: BatchOutcome[] = [];
   let stopped = false;
   for (const record of records) {
+    const original = known.get(record.id);
+    if (original) { outcomes.push(original); continue; }
     if (stopped) { outcomes.push({ id: record.id, outcome: "retry_later", code: "after_failure", message: AFTER_FAILURE }); continue; }
     const request = requestFor(record);
     if (!request) { outcomes.push({ id: record.id, outcome: "refused", code: "unsupported_record", message: UNSUPPORTED }); continue; }
@@ -136,4 +142,31 @@ export async function processBatch(records: readonly BatchRecord[], dispatch: Di
     outcomes.push(outcome);
   }
   return outcomes;
+}
+
+export type RefusalCopy = { record: BatchRecord; outcome: BatchOutcome };
+
+const NOT_SAVED = "Não foi possível guardar a recusa agora; o envio será repetido.";
+
+/**
+ * Guarda a cópia de cada recusa nova antes de devolvê-la. O app tira da fila o que o servidor recusou, então recusa que não
+ * foi guardada vira "tente depois": nada some do aparelho sem cópia para o Admin investigar.
+ */
+export async function persistRefusals(
+  records: readonly BatchRecord[], outcomes: readonly BatchOutcome[], known: ReadonlyMap<string, BatchOutcome>,
+  save: (entries: RefusalCopy[]) => Promise<void>,
+): Promise<BatchOutcome[]> {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const fresh = outcomes.flatMap((outcome) => {
+    const record = byId.get(outcome.id);
+    return outcome.outcome === "refused" && !known.has(outcome.id) && record ? [{ record, outcome }] : [];
+  });
+  if (fresh.length === 0) return [...outcomes];
+  try {
+    await save(fresh);
+    return [...outcomes];
+  } catch {
+    const unsaved = new Set(fresh.map((entry) => entry.outcome.id));
+    return outcomes.map((outcome): BatchOutcome => (unsaved.has(outcome.id) ? { id: outcome.id, outcome: "retry_later", code: "server", message: NOT_SAVED } : outcome));
+  }
 }

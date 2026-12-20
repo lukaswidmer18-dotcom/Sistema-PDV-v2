@@ -2140,7 +2140,7 @@ app.route("/", createChecklistAnswerRoutes<{ Bindings: Bindings; Variables: { co
  * `x-queue-record-id` leva o UUID do registro às rotas de encerramento, que não têm identificador próprio no corpo.
  */
 app.route("/", createQueueBatchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({
-  requireUser, roleIsPromoter,
+  requireUser, operationDatabase, roleIsAdmin, roleIsPromoter,
   dispatch: (c, request) => {
     const headers = new Headers(c.req.raw.headers);
     headers.delete("content-length");

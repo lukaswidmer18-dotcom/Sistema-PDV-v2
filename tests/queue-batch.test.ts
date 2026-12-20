@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { outcomeFor, parseBatch, processBatch, requestFor, type BatchRecord, type DispatchResult } from "../src/queue-batch";
+import { outcomeFor, parseBatch, persistRefusals, processBatch, requestFor, type BatchOutcome, type BatchRecord, type DispatchResult } from "../src/queue-batch";
 
 const ID = "6f1b6d3e-8a52-4d1f-9c4b-2a7e5c0d9f11";
 const VISIT = "visita-1";
@@ -125,6 +125,49 @@ describe("processBatch: um por vez, na ordem, e a falha passageira não deixa o 
   });
 });
 
+describe("processBatch: recusa que o servidor já guardou", () => {
+  it("devolve a recusa original sem chamar rota e sem parar o lote", async () => {
+    const calls: string[] = [];
+    const original: BatchOutcome = { id: "a", outcome: "refused", code: "product_not_linked", message: "Produto não vinculado a este PDV" };
+    const dispatch = async (request: { recordId: string }): Promise<DispatchResult> => { calls.push(request.recordId); return { status: 201, body: {} }; };
+    const out = await processBatch([record({ id: "a" }), record({ id: "b" })], dispatch, new Map([["a", original]]));
+    expect(out).toEqual([original, { id: "b", outcome: "accepted" }]);
+    expect(calls).toEqual(["b"]);
+  });
+
+  it("depois de uma falha passageira a recusa já guardada continua sendo devolvida, e o resto espera", async () => {
+    const original: BatchOutcome = { id: "c", outcome: "refused", code: "x", message: "y" };
+    const dispatch = async (request: { recordId: string }): Promise<DispatchResult> => ({ status: request.recordId === "a" ? 503 : 201, body: {} });
+    const out = await processBatch([record({ id: "a" }), record({ id: "c" }), record({ id: "d" })], dispatch, new Map([["c", original]]));
+    expect(out.map((entry) => entry.outcome)).toEqual(["retry_later", "refused", "retry_later"]);
+  });
+});
+
+describe("persistRefusals: o app só pode tirar da fila o que o servidor guardou", () => {
+  const refused = (id: string): BatchOutcome => ({ id, outcome: "refused", code: "invalid_record", message: "Recusado." });
+  const records = [record({ id: "a" }), record({ id: "b" }), record({ id: "c" })];
+
+  it("grava só as recusas novas, com a cópia do registro, e deixa o resto como está", async () => {
+    const saved: Array<{ id: string; outcome: BatchOutcome }> = [];
+    const outcomes: BatchOutcome[] = [{ id: "a", outcome: "accepted" }, refused("b"), refused("c")];
+    const result = await persistRefusals(records, outcomes, new Map([["c", refused("c")]]), async (entries) => { saved.push(...entries.map((entry) => ({ id: entry.record.id, outcome: entry.outcome }))); });
+    expect(result).toEqual(outcomes);
+    expect(saved).toEqual([{ id: "b", outcome: refused("b") }]);
+  });
+
+  it("sem recusa nova, não chama o armazenamento", async () => {
+    let calls = 0;
+    await persistRefusals(records, [{ id: "a", outcome: "accepted" }], new Map(), async () => { calls += 1; });
+    expect(calls).toBe(0);
+  });
+
+  it("se não deu para guardar a recusa, ela vira 'tente depois': nada some da fila sem cópia no servidor", async () => {
+    const result = await persistRefusals(records, [refused("a"), { id: "b", outcome: "accepted" }], new Map(), async () => { throw new Error("banco fora"); });
+    expect(result[0]).toMatchObject({ id: "a", outcome: "retry_later", code: "server" });
+    expect(result[1]).toEqual({ id: "b", outcome: "accepted" });
+  });
+});
+
 describe("parseBatch: o corpo do lote", () => {
   const valid = { id: ID, kind: "form-record", visitId: VISIT, formatVersion: 1, rawAt: "2026-12-20T12:00:00.000Z", correctedAt: null, payload: {} };
 
@@ -145,5 +188,10 @@ describe("parseBatch: o corpo do lote", () => {
       expect(parseBatch({ records: [bad] })).toMatchObject({ ok: false });
     }
     expect(parseBatch({ records: [valid, valid] })).toMatchObject({ ok: false });
+  });
+
+  it("recusa conteúdo grande demais: a cópia de uma recusa não pode encher o banco da Empresa", () => {
+    expect(parseBatch({ records: [{ ...valid, payload: { texto: "x".repeat(70_000) } }] })).toMatchObject({ ok: false });
+    expect(parseBatch({ records: [{ ...valid, payload: { texto: "x".repeat(60_000) } }] }).ok).toBe(true);
   });
 });

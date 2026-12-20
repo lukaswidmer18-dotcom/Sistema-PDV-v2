@@ -140,6 +140,7 @@
     { "file": "src/offline-queue-view.ts", "area": "Fila offline do Promotor" },
     { "file": "src/queue-batch.ts", "area": "Fila offline do Promotor" },
     { "file": "src/queue-batch-routes.ts", "area": "Fila offline do Promotor" },
+    { "file": "src/queue-refusals.ts", "area": "Fila offline do Promotor" },
     { "file": "src/server-clock.ts", "area": "Fila offline do Promotor" },
     { "file": "src/persistent-storage.ts", "area": "Fila offline do Promotor" },
     { "file": "src/photo-outbox.ts", "area": "Fila offline do Promotor" },

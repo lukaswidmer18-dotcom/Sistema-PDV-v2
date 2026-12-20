@@ -50,6 +50,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   journey_lunches: ["id", "company_id", "journey_id", "promoter_id", "left_at", "returned_at"],
   journey_lunch_comments: ["id", "company_id", "lunch_id", "author_id", "author_name", "support_master_id", "comment", "created_at"],
   import_batches: ["id", "company_id", "kind", "file_name", "created_by", "created_by_name", "support_master_id", "row_count", "created_count", "updated_count", "unchanged_count", "error_count", "warning_count", "status", "note", "created_at"],
+  queue_refusals: ["id", "company_id", "promoter_id", "visit_id", "kind", "code", "reason", "details_json", "record_json", "format_version", "raw_at", "corrected_at", "received_at"],
 };
 
 export type SchemaSpec = Readonly<Record<string, readonly string[]>>;

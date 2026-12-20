@@ -35,7 +35,7 @@ describe.each(breakers)("$name", ({ apply }) => {
     expect(result.text).not.toContain(POISON_MARK);
   });
 
-  for (const path of ["/api/me", "/api/pdvs", "/api/regions", "/api/products", "/api/visits", "/api/review", "/api/degustation/requests"]) {
+  for (const path of ["/api/me", "/api/pdvs", "/api/regions", "/api/products", "/api/visits", "/api/review", "/api/degustation/requests", "/api/queue/refusals"]) {
     it(`GET ${path} com sessão válida devolve 503 controlado, sem detalhe interno e sem o banco de controle`, async () => {
       const result = await h.request(path, { token: admin.token });
       expect(result.status, result.text.slice(0, 200)).toBe(503);

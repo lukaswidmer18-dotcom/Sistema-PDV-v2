@@ -1,15 +1,18 @@
 /**
  * Rota do lote de registros da fila do Promotor (spec fila-offline, tarefa 02).
  *
- *  POST /queue/batch   corpo { records: [{ id, kind, visitId, formatVersion, rawAt, correctedAt, payload }] }
+ *  POST /queue/batch      corpo { records: [{ id, kind, visitId, formatVersion, rawAt, correctedAt, payload }] }
+ *  GET  /queue/refusals   Admin: recusas guardadas da Empresa (`?page=`), da mais recente para a mais antiga
  *
- * Responde 200 com { results: [{ id, outcome, code?, message?, details? }] }, um resultado por registro e na mesma ordem. Cada registro
- * é entregue à rota que já trata aquele fato, pelo `dispatch` que `index.ts` injeta (mesma sessão, mesmas regras, mesmo banco da
- * Empresa); este arquivo só autentica, lê o corpo e junta os resultados. A Empresa e o Promotor vêm da sessão, nunca do corpo.
+ * O lote responde 200 com { results: [{ id, outcome, code?, message?, details? }] }, um resultado por registro e na mesma ordem. Cada
+ * registro é entregue à rota que já trata aquele fato, pelo `dispatch` que `index.ts` injeta (mesma sessão, mesmas regras, mesmo banco
+ * da Empresa). Recusa definitiva guarda a cópia do registro antes de ser devolvida; reenviar o mesmo UUID devolve a recusa original.
+ * A Empresa e o Promotor vêm da sessão, nunca do corpo.
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { parseBatch, processBatch, type BatchRequest, type DispatchResult } from "./queue-batch";
+import { parseBatch, persistRefusals, processBatch, type BatchRequest, type DispatchResult } from "./queue-batch";
+import { findRefusals, listRefusals, parsePage, saveRefusals } from "./queue-refusals";
 import { readJsonObject } from "./json-body";
 
 export type QueueBatchEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
@@ -17,6 +20,8 @@ export type QueueBatchActor = { id: string; company_id: string; role: string };
 
 export interface QueueBatchRouteDeps<E extends QueueBatchEnv> {
   requireUser: (c: Context<E>) => Promise<QueueBatchActor | null>;
+  operationDatabase: (c: Context<E>) => D1Database;
+  roleIsAdmin: (role: never) => boolean;
   roleIsPromoter: (role: never) => boolean;
   /** Chama a rota existente do fato como a própria sessão do Promotor e devolve a resposta dela. */
   dispatch: (c: Context<E>, request: BatchRequest) => Promise<Response>;
@@ -32,6 +37,7 @@ async function readResult(response: Response): Promise<DispatchResult> {
 export function createQueueBatchRoutes<E extends QueueBatchEnv>(deps: QueueBatchRouteDeps<E>): Hono<E> {
   const routes = new Hono<E>();
   const isPromoter = (role: string) => (deps.roleIsPromoter as (role: string) => boolean)(role);
+  const isAdmin = (role: string) => (deps.roleIsAdmin as (role: string) => boolean)(role);
 
   routes.post("/queue/batch", async (c) => {
     const actor = await deps.requireUser(c);
@@ -39,8 +45,20 @@ export function createQueueBatchRoutes<E extends QueueBatchEnv>(deps: QueueBatch
     if (!isPromoter(actor.role)) return c.json({ error: "Somente Promotores enviam a fila do aparelho" }, 403);
     const parsed = parseBatch(await readJsonObject(c.req));
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-    const results = await processBatch(parsed.records, async (request) => readResult(await deps.dispatch(c, request)));
+    const db = deps.operationDatabase(c);
+    const known = await findRefusals(db, actor.company_id, actor.id, parsed.records.map((record) => record.id));
+    const outcomes = await processBatch(parsed.records, async (request) => readResult(await deps.dispatch(c, request)), known);
+    const results = await persistRefusals(parsed.records, outcomes, known, (entries) => saveRefusals(db, actor.company_id, actor.id, entries));
     return c.json({ results }, 200, PRIVATE);
+  });
+
+  routes.get("/queue/refusals", async (c) => {
+    const actor = await deps.requireUser(c);
+    if (!actor) return c.json({ error: "Não autenticado" }, 401);
+    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const page = parsePage(c.req.query("page"));
+    if (page === null) return c.json({ error: "Página inválida" }, 400);
+    return c.json(await listRefusals(deps.operationDatabase(c), actor.company_id, page), 200, PRIVATE);
   });
 
   return routes;
