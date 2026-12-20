@@ -1,9 +1,10 @@
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { ApiError } from "../../src/api-client";
 import { countToSend } from "../../src/offline-queue";
 import { MemoryQueueStorage, OfflineQueue } from "../../src/offline-queue-store";
 import { diffResend, pendingItems } from "../../src/offline-queue-view";
 import { resendAll, type RequestFn } from "../../src/pending-sync";
+import { createWorld, type TestWorld } from "../photo-fixture";
 import { contract, pendingFeature } from "./contract";
 
 const open = (storage: MemoryQueueStorage) => new OfflineQueue({ storage, userId: "promotor-1" });
@@ -66,5 +67,46 @@ contract("e", "a fila offline nunca descarta registro", () => {
   pendingFeature("atualizar o app (nova versão do service worker, cache limpo) não perde registro da fila", {
     criterion: "com registros na fila, trocar a versão do service worker e limpar o cache do app mantém todos eles, na mesma ordem, e o app só recarrega com a fila vazia ou com a confirmação do Promotor",
     dependsOn: "fila-offline/04 (sessão, pacote e atualização sem perder a fila)",
+  });
+});
+
+contract("e", "o servidor recebe a fila sem duplicar, sem cruzar Empresas e sem perder recusa", () => {
+  let world: TestWorld;
+  beforeEach(async () => {
+    world = await createWorld();
+    world.sqlite.exec(`INSERT INTO products(id,company_id,name,brand,sku) VALUES ('prod-1','c1','Leite 1 L','Marca','SKU1');
+      INSERT INTO product_pdvs(product_id,pdv_id) VALUES ('prod-1','${world.pdvId}')`);
+  });
+  const entry = (visitId: string, kind: string, payload: Record<string, unknown>, id = crypto.randomUUID()) =>
+    ({ id, kind, visitId, formatVersion: 1, rawAt: "2026-12-20T12:00:00.000Z", correctedAt: null, payload });
+  const send = async (user: string, records: ReturnType<typeof entry>[]) => (await world.json<{ results: Array<{ id: string; outcome: string }> }>(await world.request(user, "POST", "/queue/batch", { records }))).results;
+  const rows = (sql: string) => (world.sqlite.prepare(sql).get() as { n: number }).n;
+  const validity = { kind: "validity", productId: "prod-1", expirationDate: "2027-01-10", quantity: 3, extras: {} };
+
+  it("reenviar o mesmo UUID pelo lote não cria linha nem evento novo, e vale para formulário e encerramento", async () => {
+    const visit = await world.startVisit("p1");
+    const batch = [entry(visit.id, "form-record", validity), entry(visit.id, "finish", { boxesGenerated: 1, noProductsFound: false })];
+    expect((await send("p1", batch)).map((result) => result.outcome)).toEqual(["accepted", "accepted"]);
+    const events = rows("SELECT COUNT(*) AS n FROM visit_events");
+    expect((await send("p1", batch)).map((result) => result.outcome)).toEqual(["duplicate", "duplicate"]);
+    expect(rows("SELECT COUNT(*) AS n FROM visit_validities")).toBe(1);
+    expect(rows("SELECT COUNT(*) AS n FROM visit_events")).toBe(events);
+  });
+
+  it("a Empresa A não escreve na Empresa B pelo lote: a Empresa vem da sessão, nunca do registro", async () => {
+    const mine = await world.startVisit("p1");
+    const poisoned = entry(mine.id, "form-record", { ...validity, companyId: "c1" });
+    expect((await send("p3", [poisoned]))[0]).toMatchObject({ outcome: "refused" });
+    expect(rows("SELECT COUNT(*) AS n FROM visit_validities")).toBe(0);
+    expect(rows("SELECT COUNT(*) AS n FROM queue_refusals WHERE company_id='c2'")).toBe(1);
+    expect(rows("SELECT COUNT(*) AS n FROM queue_refusals WHERE company_id='c1'")).toBe(0);
+  });
+
+  it("recusa definitiva nunca some sem cópia: o servidor guarda o registro com o motivo para o Admin", async () => {
+    const visit = await world.startVisit("p1");
+    const refused = entry(visit.id, "form-record", { ...validity, productId: "nao-vinculado" });
+    expect((await send("p1", [refused]))[0]).toMatchObject({ outcome: "refused" });
+    const listed = await world.json<{ items: Array<{ id: string; reason: string; record: { payload: { productId: string } } }> }>(await world.request("a1", "GET", "/queue/refusals"));
+    expect(listed.items).toEqual([expect.objectContaining({ id: refused.id, reason: expect.stringMatching(/.+/), record: expect.objectContaining({ payload: expect.objectContaining({ productId: "nao-vinculado" }) }) })]);
   });
 });

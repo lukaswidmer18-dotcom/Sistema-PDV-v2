@@ -15,6 +15,7 @@ Rede de segurança de baixo custo para o app do Promotor. Não substitui o model
 - **"Sair" não apaga a fila.** Só a sessão e o pacote salvo saem; a fila e os rascunhos continuam no aparelho.
 - **Reenvio.** O chip "N a enviar" abre a lista com "Reenviar" (`src/pending-sync.ts`; as fotos da fila seguem depois dos dados). A ordem é a de criação, os registros de formulário e as respostas do Checklist vão antes do encerramento, e o envio para no primeiro erro de rede. Recusa definitiva (422/409/404) fica na lista com o motivo e o Promotor decide descartar.
 - **Sessão vencida (401).** O app volta ao login com a mensagem "Sua sessão expirou. Entre de novo; seus dados digitados foram guardados." e não apaga rascunhos nem fila.
+- **Lote no servidor** (spec `fila-offline`, tarefa 02, só o lado do servidor; o app ainda não o usa). `POST /api/queue/batch` (`src/queue-batch.ts`, `src/queue-batch-routes.ts`) recebe até 50 registros da fila e entrega cada um, na ordem, à rota que já trata aquele fato (formulário, resposta do Checklist, encerramento, encerramento incompleto e remoção de registro de formulário), com a mesma sessão e a mesma validação: o lote chama a rota por dentro do próprio Worker, então não há segunda cópia das regras. A resposta traz um resultado por registro: aceito, duplicado, recusado (código e motivo em português) ou tente depois. Recusa não impede os seguintes; falha passageira, sessão vencida e Aparelho não reconhecido deixam todos os que vêm depois para depois, sem processá-los. O UUID do registro é o identificador do envio (`clientId` no formulário e no Checklist) ou fica gravado na Visita que ele fechou (`visits.closing_record_id`, migration 0046), então reenviar o mesmo registro volta como duplicado. Foto e remoção de foto ainda não entram no lote (voltam recusadas como `unsupported_record`). Recusa definitiva grava a cópia do registro, com o motivo, em `queue_refusals` (migration 0047, por Empresa) antes de ser devolvida; reenviar o mesmo UUID devolve a recusa original, e se a cópia não puder ser gravada o registro volta como "tente depois". `GET /api/queue/refusals?page=` lista as recusas da Empresa (só Admin, 50 por página). O Aparelho substituído (sessão restrita) pode chamar o lote, a resposta do Checklist e a remoção do próprio registro.
 
 ## Limites conhecidos desta rede de segurança
 
@@ -27,14 +28,14 @@ Rede de segurança de baixo custo para o app do Promotor. Não substitui o model
 ## O que falta para o ticket 08
 
 1. ~~**Fila única em IndexedDB**~~ (feito na tarefa 01 para registro de formulário, Checklist, foto, encerramento e remoção; início de Jornada e de Visita e Justificativa entram como tipo de registro nas tarefas 02 e 06).
-2. **Servidor idempotente por UUID em todos os endpoints** (`batch()`), inclusive `POST /visits` e `POST /journeys`. Hoje `form-records` e `checklist-answers` aceitam `clientId`.
+2. **Servidor idempotente por UUID em todos os endpoints** (`batch()`), inclusive `POST /visits` e `POST /journeys`. Formulário, Checklist e encerramento já são idempotentes pelo lote; faltam início de Jornada e de Visita e o registro de foto antes dos bytes.
 3. **Gatilhos de sincronização:** a cada 60 s com a fila não vazia, ao voltar a ficar visível, ao evento `online` e ao iniciar a Jornada. Um envio por vez; dados leves antes das fotos.
 4. **Iniciar Jornada e Visita sem rede**, quando o pacote tem a Rota de hoje e foi baixado há no máximo 2 dias; senão exigir conexão. Mostrar a idade do pacote ("Rota de dd/mm às hh:mm").
 5. **Pacote do dia completo:** Rotas de 2 dias atrás até amanhã, todos os PDVs da Região, Produtos, Checklist, e a versão do pacote gravada em cada Visita ("fora da rota" decidido por essa versão).
 6. **Fotos:** registro primeiro, bytes depois; lado maior de 1600 px, JPEG 0,75; alvo de 250 a 500 KB; hash conferido pelo Worker; foto confirmada sai do aparelho. Limites de armazenamento de 150 MB (aviso) e 300 MB (bloqueio).
 7. **Relógio corrigido:** a fila já guarda o instante bruto e o corrigido (diferença medida a cada resposta do servidor, cabeçalho `Date`). Falta o julgamento no servidor pelo instante do fato e o fuso da Região.
 8. **Estados e ícones da fila** (aguardando, enviando, enviado, recusado) por item, com espera crescente em erro temporário e pausa total em sessão vencida ou Aparelho não reconhecido.
-9. **Registro de recusas da Empresa** visível ao Admin, com a cópia do que o servidor recusou.
+9. ~~**Registro de recusas da Empresa**~~ (API feita na tarefa 02: `queue_refusals` e `GET /api/queue/refusals`; a tela do Admin é da spec `pendencias-e-paineis`).
 10. **Aparelho vinculado e versão mínima do app** (Liberação), e regras de pacote vencido.
 11. **Service worker pelo Workbox**, com atualização controlada do app (hoje `sw.js` é manual e conservador) e, no iPhone, aviso de que não há sincronização em segundo plano.
 12. **Sessão deslizante no servidor**, para o turno inteiro de campo não depender do login de 8 h.
