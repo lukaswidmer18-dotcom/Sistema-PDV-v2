@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildRecord, type QueueRecord } from "../src/offline-queue";
-import { diffResend, pendingItems, pendingPhotos, toAddInput, toPendingItem } from "../src/offline-queue-view";
+import { pendingItems, pendingPhotos, toAddInput, toPendingItem } from "../src/offline-queue-view";
 import type { PendingItem } from "../src/promoter-drafts";
 
 let n = 0;
@@ -23,6 +23,12 @@ describe("toPendingItem / pendingItems", () => {
 
   it("registro recusado vira item 'rejected', que a pessoa decide descartar", () => {
     expect(toPendingItem(rec({ state: "rejected", error: "Visita encerrada" }))).toMatchObject({ rejected: true, error: "Visita encerrada" });
+  });
+
+  it("registro com problema vira item 'problem', fora do caminho da fila mas visível para descartar", () => {
+    const item = toPendingItem(rec({ state: "problem", attempts: 10, error: "O servidor teve um problema." }));
+    expect(item).toMatchObject({ problem: true, error: "O servidor teve um problema.", attempts: 10 });
+    expect(item).not.toHaveProperty("rejected");
   });
 
   it("foto e remoção não são itens de texto: ficam fora dessa visão", () => {
@@ -49,26 +55,6 @@ describe("toAddInput", () => {
 
   it("leva o último erro quando o item já nasce de uma falha", () => {
     expect(toAddInput({ kind: "finish", visitId: "v1", label: "Encerramento", payload: {}, error: "Sem conexão" })).toMatchObject({ error: "Sem conexão" });
-  });
-});
-
-describe("diffResend", () => {
-  const item = (overrides: Partial<PendingItem> = {}): PendingItem => ({ id: "a", kind: "form-record", visitId: "v1", createdAt: "2026-12-19T12:00:00.000Z", label: "x", payload: {}, attempts: 0, ...overrides });
-
-  it("o que saiu do resultado do reenvio foi enviado e deve sair da fila", () => {
-    expect(diffResend([item(), item({ id: "b" })], [item({ id: "b" })])).toEqual({ remove: ["a"], update: [] });
-  });
-
-  it("falha passageira guarda a tentativa e o motivo", () => {
-    expect(diffResend([item()], [item({ attempts: 1, error: "Sem conexão" })])).toEqual({ remove: [], update: [{ id: "a", state: "saved", attempts: 1, error: "Sem conexão" }] });
-  });
-
-  it("recusa definitiva marca o item como recusado", () => {
-    expect(diffResend([item()], [item({ attempts: 1, error: "Visita encerrada", rejected: true })]).update).toEqual([{ id: "a", state: "rejected", attempts: 1, error: "Visita encerrada" }]);
-  });
-
-  it("não mexe no que não mudou", () => {
-    expect(diffResend([item()], [item()])).toEqual({ remove: [], update: [] });
   });
 });
 

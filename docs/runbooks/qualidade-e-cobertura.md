@@ -84,6 +84,6 @@ A interface (telas, hooks, componentes) fica **fora** da medida e não tem meta 
 | Login | Contrato (c) em `tests/contracts/c-login-e-sessao...`, `tests/auth-enforcement.test.ts`, `tests/offline-session.test.ts` | Tela de login, primeiro acesso e troca de senha no navegador |
 | Jornada | Início, fim e posição pela API (`tests/device-binding.test.ts`, `tests/gps-api.test.ts`, `tests/scheduled-*`), lógica do dia do Promotor (`tests/promoter-logic.test.ts`) | Tela da Jornada, aceite de GPS e envio de posição com o app em segundo plano |
 | Visita | Abrir, registrar e encerrar pela API (`tests/visit-finish-strict.test.ts`, `tests/form-record-*`, `tests/photo-*`) | Fluxo completo na tela, com câmera |
-| Sincronizar | Fila e reenvio (`tests/pending-sync.test.ts`, `tests/promoter-drafts.test.ts`, `tests/api-client*.test.ts`, `tests/photo-upload.test.ts`) | Reconexão real, IndexedDB e service worker em Chromium e WebKit; a fila offline nova depende de `fila-offline/01` |
+| Sincronizar | Fila e envio (`tests/queue-sender.test.ts`, `tests/queue-send-rules.test.ts`, `tests/contracts/e-fila-offline.contract.test.ts`, `tests/promoter-drafts.test.ts`, `tests/api-client*.test.ts`, `tests/photo-upload.test.ts`) | Reconexão real, IndexedDB e service worker em Chromium e WebKit; a fila offline nova depende de `fila-offline/01` |
 
 O ticket 10 (Playwright em Chromium e WebKit) depende do pipeline do ticket 09 e da fila local da spec de fila offline; enquanto não existirem, a coluna da direita é um risco conhecido, não uma cobertura.

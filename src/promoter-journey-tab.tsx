@@ -5,7 +5,10 @@ import { lazy, Suspense } from "react";
 import { browserStorage, saveFinishDraft } from "./promoter-drafts";
 import { entryScreen } from "./consent-term-domain";
 import { LUNCH_OPEN_NOTE, lunchPanel } from "./lunch-panel";
+import { HELD_MESSAGE } from "./queue-send-rules";
 import type { PromoterView } from "./use-promoter-app";
+
+const CLOSING_PROBLEM_TEXT = "O envio deste encerramento parou e continua guardado neste aparelho. Em Ver envios, tente de novo ou avise o escritório.";
 
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
 
@@ -116,7 +119,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
             <div className="closing-pending" role="status">
               <p>
                 <strong>Encerramento guardado neste aparelho.</strong>{" "}
-                {closingPending.rejected ? closingPending.error : "Ele será enviado quando houver conexão e sessão."}
+                {closingPending.rejected ? closingPending.error : closingPending.problem ? CLOSING_PROBLEM_TEXT : closingPending.error === HELD_MESSAGE ? HELD_MESSAGE : "Ele será enviado quando houver conexão e sessão."}
               </p>
               <button
                 className="ghost-button"

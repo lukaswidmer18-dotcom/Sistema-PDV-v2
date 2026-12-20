@@ -8,6 +8,7 @@ import { describeApiError, isNetworkFailure, requestJson } from "./api-client";
 import { PhotoCaptureError, prepareCapturedPhoto } from "./photo-capture";
 import { newOutboxEntry, type OutboxEntry, type OutboxStore } from "./photo-outbox";
 import { flushOutbox, OFFLINE_MESSAGE, SESSION_MESSAGE } from "./photo-upload";
+import { DEVICE_STOP_MESSAGE } from "./queue-send-rules";
 import { buildProgress, type PendingPhoto, type QueuedAnswers, type StepProgress, type VisitPhotosSnapshot, type VisitProgress } from "./visit-photos-model";
 
 export type LocalPhoto = PendingPhoto & { previewUrl: string };
@@ -125,6 +126,7 @@ export function useVisitPhotos(visitId: string, online: boolean, store: OutboxSt
         });
         if (summary.stoppedBy === "session") setNotice(SESSION_MESSAGE);
         if (summary.stoppedBy === "offline") setNotice(OFFLINE_MESSAGE);
+        if (summary.stoppedBy === "device") setNotice(DEVICE_STOP_MESSAGE);
         await loadQueue();
         if (summary.sent > 0) await reload();
       } while (rerun.current);

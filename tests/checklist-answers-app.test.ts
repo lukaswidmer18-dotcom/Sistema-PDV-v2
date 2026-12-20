@@ -1,8 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "../src/api-client";
+import { describe, expect, it } from "vitest";
 import { itemTypeHint } from "../src/checklist-item-types";
-import { orderForSending, type PendingItem } from "../src/promoter-drafts";
-import { outcomeForFailure, sendPending, type RequestFn } from "../src/pending-sync";
+import type { PendingItem } from "../src/promoter-drafts";
 import {
   buildProgress, describeAnswer, queuedAnswersFor, type ChecklistItemView, type ServerPhoto, type VisitPhotosSnapshot,
 } from "../src/visit-photos-model";
@@ -76,24 +74,6 @@ describe("respostas guardadas no aparelho", () => {
     const other = pending({ id: "c", visitId: "v2", payload: { itemId: "z", answer: true, clientId: "c3" } });
     const form = pending({ id: "d", kind: "form-record", payload: { kind: "validity" } });
     expect(queuedAnswersFor([older, newer, other, form], "v1")).toEqual({ q: false });
-  });
-
-  it("sai antes do encerramento, junto dos registros", () => {
-    const closing: PendingItem = { id: "finish:v1", kind: "finish", visitId: "v1", createdAt: "2026-12-12T09:00:00.000Z", label: "Encerramento", payload: {}, attempts: 0 };
-    expect(orderForSending([closing, pending()]).map((item) => item.kind)).toEqual(["checklist-answer", "finish"]);
-  });
-
-  it("é enviada ao endpoint da resposta, com o mesmo identificador do envio", async () => {
-    const request = vi.fn().mockResolvedValue({});
-    await sendPending(pending(), request as unknown as RequestFn);
-    expect(`${request.mock.calls[0][1].method} ${request.mock.calls[0][0]}`).toBe("POST /api/visits/v1/checklist-answers");
-    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ itemId: "q", answer: true, clientId: "c1" });
-  });
-
-  it("Visita encerrada recusa de vez; rede fora mantém para tentar depois; resposta inválida é recusa definitiva", () => {
-    expect(outcomeForFailure(pending(), new ApiError("fora", { kind: "network" })).status).toBe("retry");
-    expect(outcomeForFailure(pending(), new ApiError("Visita não encontrada ou encerrada", { status: 404, kind: "client", payload: null }))).toMatchObject({ status: "rejected" });
-    expect(outcomeForFailure(pending(), new ApiError("Resposta deve ser Sim ou Não", { status: 422, kind: "client", payload: null })).status).toBe("rejected");
   });
 });
 

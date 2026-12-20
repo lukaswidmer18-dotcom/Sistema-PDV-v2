@@ -71,6 +71,9 @@ describe("outcomeFor: o que a resposta da rota quer dizer para o registro", () =
 
   it("falha passageira (5xx, 408, 429, envio simultâneo) manda tentar depois e não recusa", () => {
     for (const status of [500, 502, 503, 408, 429]) expect(outcomeFor(record(), result(status, { error: "x" })).outcome).toBe("retry_later");
+    // Só o erro do servidor (5xx) é culpa dele; "muitas requisições" e "tempo esgotado" são o servidor ocupado e não contam tentativa do registro.
+    for (const status of [500, 502, 503]) expect(outcomeFor(record(), result(status, { error: "x" })).code).toBe("server");
+    for (const status of [408, 429]) expect(outcomeFor(record(), result(status, { error: "x" })).code).toBe("busy");
     expect(outcomeFor(record(), result(409, { error: "Dois envios chegaram ao mesmo tempo", code: "concurrent_submit" })))
       .toEqual({ id: ID, outcome: "retry_later", code: "concurrent_submit", message: "Dois envios chegaram ao mesmo tempo" });
   });
@@ -119,9 +122,12 @@ describe("processBatch: um por vez, na ordem, e a falha passageira não deixa o 
     expect(seen).toEqual(["b"]);
   });
 
-  it("se a chamada em si quebra (exceção), o registro fica para depois", async () => {
-    const out = await processBatch([ok("a"), ok("b")], async () => { throw new Error("falhou"); });
+  it("se a chamada em si quebra (exceção), o registro fica para depois e a causa vai ao log, sem o conteúdo do registro", async () => {
+    const logged: Array<{ event: string; recordId: string; name: string; message: string }> = [];
+    const out = await processBatch([ok("a", { payload: { observation: "dado do Promotor" } }), ok("b")], async () => { throw new Error("falhou"); }, new Map(), undefined, (entry) => logged.push(entry));
     expect(out.map((entry) => entry.outcome)).toEqual(["retry_later", "retry_later"]);
+    expect(logged).toEqual([{ event: "queue_batch_dispatch_failed", recordId: "a", name: "Error", message: "falhou" }]);
+    expect(JSON.stringify(logged)).not.toContain("dado do Promotor");
   });
 });
 
@@ -162,11 +168,14 @@ describe("processBatch: o app só pode tirar da fila o que o servidor guardou", 
   it("se não deu para guardar a recusa, ela vira 'tente depois' e a fila para ali: os seguintes nem são processados", async () => {
     const seenIds: string[] = [];
     const dispatch = async (request: { recordId: string }): Promise<DispatchResult> => { seenIds.push(request.recordId); return refuseB(request); };
-    const out = await processBatch(records, dispatch, new Map(), async () => { throw new Error("banco fora"); });
+    const logged: Array<{ event: string; recordId: string }> = [];
+    const out = await processBatch(records, dispatch, new Map(), async () => { throw new Error("banco fora"); }, (entry) => logged.push(entry));
     expect(out[0]).toEqual({ id: "a", outcome: "accepted" });
-    expect(out[1]).toMatchObject({ id: "b", outcome: "retry_later", code: "server" });
+    // Código próprio: o app espera sem culpar o registro (a falha é de guardar a cópia, não dele).
+    expect(out[1]).toMatchObject({ id: "b", outcome: "retry_later", code: "refusal_not_saved" });
     expect(out[2]).toMatchObject({ id: "c", outcome: "retry_later", code: "after_failure" });
     expect(seenIds).toEqual(["a", "b"]);
+    expect(logged).toEqual([expect.objectContaining({ event: "queue_batch_refusal_not_saved", recordId: "b", message: "banco fora" })]);
   });
 
   it("registro marcado com defeito pelo parser é recusado sem chamar rota, e a cópia é guardada", async () => {

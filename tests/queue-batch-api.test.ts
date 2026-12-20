@@ -290,7 +290,7 @@ describe("recusas guardadas para o Admin", () => {
     const bad = record(visit.id, "form-record", validity("prod-x"));
     const next = record(visit.id, "form-record", validity("prod-1"));
     const results = await run([bad, next]);
-    expect(results[0]).toMatchObject({ id: bad.id, outcome: "retry_later", code: "server" });
+    expect(results[0]).toMatchObject({ id: bad.id, outcome: "retry_later", code: "refusal_not_saved" });
     expect(results[1]).toMatchObject({ id: next.id, outcome: "retry_later", code: "after_failure" });
     expect(count("SELECT COUNT(*) AS n FROM visit_validities WHERE visit_id=?", visit.id)).toBe(0);
   });

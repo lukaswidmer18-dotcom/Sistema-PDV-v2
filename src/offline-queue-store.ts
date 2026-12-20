@@ -35,6 +35,14 @@ export class QueueWriteError extends Error {
   }
 }
 
+/** O registro saiu da fila (descartado, trocado por outro ou tirado por outra aba) enquanto o envio rodava: não é falha de gravação. */
+export class QueueRecordMissingError extends QueueWriteError {
+  constructor() {
+    super("Este registro não está mais guardado neste aparelho.");
+    this.name = "QueueRecordMissingError";
+  }
+}
+
 export class MemoryQueueStorage implements QueueStorage {
   readonly persistent: boolean;
   private readonly records = new Map<string, unknown>();
@@ -119,7 +127,8 @@ function browserLock(name: string): CrossTabLock | undefined {
 }
 
 export type QueueSnapshot = { records: QueueRecord[]; corrupt: CorruptEntry[] };
-export type RecordPatch = { state?: QueueState; attempts?: number; error?: string | null };
+/** `firstFailedAt: null` apaga a primeira falha (o item volta a ter a conta limpa). */
+export type RecordPatch = { state?: QueueState; attempts?: number; firstFailedAt?: string | null; error?: string | null };
 
 /** Uma tarefa por vez por armazenamento: vários registros criados juntos não podem se atropelar na leitura-e-troca. */
 const locks = new WeakMap<QueueStorage, Promise<unknown>>();
@@ -252,12 +261,14 @@ export class OfflineQueue {
     return this.changing(async () => {
       const { records } = readRecords([await this.storage.get(id)]);
       const current = records[0];
-      if (!current) throw new QueueWriteError("Este registro não está mais guardado neste aparelho.");
-      const { error: _previous, ...rest } = current;
+      if (!current) throw new QueueRecordMissingError();
+      const { error: _previous, firstFailedAt: previousFirstFailedAt, ...rest } = current;
+      const firstFailedAt = patch.firstFailedAt === undefined ? previousFirstFailedAt : patch.firstFailedAt ?? undefined;
       const next: QueueRecord = {
         ...rest,
         ...(patch.state ? { state: patch.state } : {}),
         ...(patch.attempts !== undefined ? { attempts: patch.attempts } : {}),
+        ...(firstFailedAt ? { firstFailedAt } : {}),
         ...(patch.error === undefined ? (current.error ? { error: current.error } : {}) : patch.error ? { error: patch.error } : {}),
       };
       await this.writeVerified(next, current);

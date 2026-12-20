@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MemoryQueueStorage, OfflineQueue, QueueWriteError, type QueueStorage } from "../src/offline-queue-store";
+import { MemoryQueueStorage, OfflineQueue, QueueRecordMissingError, QueueWriteError, type QueueStorage } from "../src/offline-queue-store";
 import type { ClockOffset, QueueRecord } from "../src/offline-queue";
 
 const T0 = new Date("2026-12-19T12:00:00.000Z");
@@ -303,3 +303,23 @@ describe("MemoryQueueStorage", () => {
   });
 });
 
+describe("OfflineQueue.update: item que sumiu e primeira falha (fila-offline/02)", () => {
+  it("atualizar um registro que já não está na fila avisa com um erro próprio, que também é erro de gravação", async () => {
+    const queue = open(new MemoryQueueStorage());
+    const record = await queue.add(validity());
+    await queue.remove(record.id);
+    const failure = await queue.update(record.id, { attempts: 1 }).catch((cause: unknown) => cause);
+    expect(failure).toBeInstanceOf(QueueRecordMissingError);
+    expect(failure).toBeInstanceOf(QueueWriteError);
+  });
+
+  it("guarda a primeira falha, mantém quando o patch não a menciona e apaga com null", async () => {
+    const queue = open(new MemoryQueueStorage());
+    const record = await queue.add(validity());
+    expect((await queue.update(record.id, { attempts: 1, firstFailedAt: "2026-12-19T10:00:00.000Z" })).firstFailedAt).toBe("2026-12-19T10:00:00.000Z");
+    expect((await queue.update(record.id, { attempts: 2 })).firstFailedAt).toBe("2026-12-19T10:00:00.000Z");
+    const cleared = await queue.update(record.id, { state: "saved", attempts: 0, firstFailedAt: null });
+    expect(cleared).not.toHaveProperty("firstFailedAt");
+    expect((await queue.load()).records[0]).not.toHaveProperty("firstFailedAt");
+  });
+});

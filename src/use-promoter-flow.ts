@@ -25,6 +25,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     refreshJourney,
     journey,
     refreshQuietly,
+    resendPending,
     online,
     journeyKnown,
     setVisits,
@@ -210,6 +211,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     );
     setActive(null);
     clearFinishDraft(browserStorage(), user.id, visitId);
+    // Encerrar uma Visita é um bom momento para esvaziar a fila (fotos e registros de outras Visitas); a falha fica na tela "Envios".
+    void resendPending("visit-finished");
   }
 
   /** Guarda o encerramento neste aparelho quando a rede caiu ou a sessão venceu; a Visita segue aberta até o servidor confirmar. */
@@ -261,7 +264,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
         }
         setVisitPhase("sending");
         // Respostas do Checklist guardadas neste aparelho precisam chegar antes: o servidor confere todas ao encerrar.
-        if (outbox.items.some((entry) => entry.visitId === visit.id && entry.kind === "checklist-answer" && !entry.rejected)) await outbox.resend();
+        if (outbox.items.some((entry) => entry.visitId === visit.id && entry.kind === "checklist-answer" && !entry.rejected && !entry.problem)) await outbox.resend();
         try {
           await requestJson(`/api/visits/${visit.id}/finish`, { method: "PATCH", body: JSON.stringify(payload) });
         } catch (cause) {
