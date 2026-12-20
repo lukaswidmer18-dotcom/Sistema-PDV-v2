@@ -32,10 +32,29 @@ describe("requestFor: cada tipo de registro vira a chamada da rota que já exist
       .toEqual({ method: "DELETE", path: `/visits/${VISIT}/form-records/alvo`, body: {}, recordId: ID });
   });
 
-  it("não monta chamada para o que o lote ainda não aceita (foto, remoção de outra coisa) nem com Visita ou alvo fora do formato", () => {
-    expect(requestFor(record({ kind: "photo" }))).toBeNull();
-    expect(requestFor(record({ kind: "remove", payload: { targetId: "alvo", targetKind: "photo" } }))).toBeNull();
+  it("registro de foto vira o registro sem bytes, com o UUID do registro como identificador da foto e só os campos que a rota conhece", () => {
+    const payload = { photoKind: "checklist", checklistItemId: "item-1", sha256: "a".repeat(64), byteSize: 4096, capturedAtClient: "2026-12-20T12:00:00.000Z", clientId: "outro", companyId: "c2" };
+    expect(requestFor(record({ kind: "photo", payload }))).toEqual({
+      method: "POST", path: `/visits/${VISIT}/photo-records`, recordId: ID,
+      body: { kind: "checklist", checklistItemId: "item-1", sha256: "a".repeat(64), byteSize: 4096, capturedAt: "2026-12-20T12:00:00.000Z", clientId: ID },
+    });
+  });
+
+  it("registro de foto incompleto segue para a rota, que o recusa com o motivo; os bytes nunca vão no lote", () => {
+    const request = requestFor(record({ kind: "photo", payload: { photoKind: "facade", bytes: "AAAA" } }));
+    expect(request?.body).toEqual({ kind: "facade", clientId: ID });
+    expect(JSON.stringify(request?.body)).not.toContain("AAAA");
+  });
+
+  it("remoção de foto aponta a foto pelo UUID que o aparelho deu a ela", () => {
+    expect(requestFor(record({ kind: "remove", payload: { targetId: "alvo", targetKind: "photo" } })))
+      .toEqual({ method: "DELETE", path: `/visits/${VISIT}/photo-records/alvo`, body: {}, recordId: ID });
+  });
+
+  it("não monta chamada para o que o lote ainda não aceita (remoção de outra coisa, tipo novo) nem com Visita ou alvo fora do formato", () => {
+    expect(requestFor(record({ kind: "journey-start" }))).toBeNull();
     expect(requestFor(record({ kind: "remove", payload: { targetId: "alvo", targetKind: "checklist-answer" } }))).toBeNull();
+    expect(requestFor(record({ kind: "remove", payload: { targetId: "../x", targetKind: "photo" } }))).toBeNull();
     expect(requestFor(record({ visitId: "a/b" }))).toBeNull();
     expect(requestFor(record({ kind: "remove", payload: { targetId: "../x", targetKind: "form-record" } }))).toBeNull();
     expect(requestFor(record({ kind: "remove", payload: { targetKind: "form-record" } }))).toBeNull();
@@ -54,6 +73,16 @@ describe("outcomeFor: o que a resposta da rota quer dizer para o registro", () =
   it("remoção de algo que já não existe é duplicado: o efeito pedido já aconteceu", () => {
     const removal = record({ kind: "remove", payload: { targetId: "a", targetKind: "form-record" } });
     expect(outcomeFor(removal, result(404, { error: "Registro não encontrado; atualize a lista", code: "record_not_found" }))).toEqual({ id: ID, outcome: "duplicate" });
+    const photoRemoval = record({ kind: "remove", payload: { targetId: "a", targetKind: "photo" } });
+    expect(outcomeFor(photoRemoval, result(404, { error: "Foto não encontrada ou já removida.", code: "record_not_found" }))).toEqual({ id: ID, outcome: "duplicate" });
+  });
+
+  it("registro de foto repetido (replay) é duplicado e a recusa da foto traz o código e o motivo da rota", () => {
+    const photo = record({ kind: "photo", payload: { photoKind: "facade" } });
+    expect(outcomeFor(photo, result(200, { photo: {}, replay: true }))).toEqual({ id: ID, outcome: "duplicate" });
+    expect(outcomeFor(photo, result(201, { photo: {}, replay: false }))).toEqual({ id: ID, outcome: "accepted" });
+    expect(outcomeFor(photo, result(409, { error: "Tire primeiro a foto da fachada", code: "facade_required" })))
+      .toEqual({ id: ID, outcome: "refused", code: "facade_required", message: "Tire primeiro a foto da fachada" });
   });
 
   it("4xx é recusa definitiva, com o código e o motivo em português que o servidor deu", () => {
@@ -115,7 +144,7 @@ describe("processBatch: um por vez, na ordem, e a falha passageira não deixa o 
 
   it("registro de tipo que o lote ainda não aceita volta como 'não suportado', sem chamar rota e sem parar o lote: não é recusa, o app não pode descartá-lo", async () => {
     seen.length = 0;
-    const out = await processBatch([ok("a", { kind: "photo" }), ok("b")], dispatchFrom({}));
+    const out = await processBatch([ok("a", { kind: "journey-start" }), ok("b")], dispatchFrom({}));
     expect(out[0]).toMatchObject({ id: "a", outcome: "unsupported", code: "unsupported_record" });
     expect(out[0]?.message).toMatch(/não/i);
     expect(out[1]).toEqual({ id: "b", outcome: "accepted" });

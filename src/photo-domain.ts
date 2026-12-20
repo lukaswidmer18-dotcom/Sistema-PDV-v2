@@ -33,7 +33,7 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
 export type PhotoErrorCode =
   | "unauthenticated" | "forbidden" | "invalid_request" | "visit_not_found" | "visit_closed" | "not_jpeg" | "too_small" | "too_large"
   | "hash_mismatch" | "facade_required" | "no_checklist" | "item_not_found" | "item_inactive" | "item_no_photo" | "max_photos" | "storage_full"
-  | "duplicate_photo" | "client_conflict" | "photo_not_found" | "photo_corrupt" | "photo_expired";
+  | "duplicate_photo" | "client_conflict" | "photo_not_found" | "photo_corrupt" | "photo_expired" | "size_mismatch" | "record_not_found";
 
 export type PhotoRejection = { status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 500 | 507; code: PhotoErrorCode; message: string };
 
@@ -94,6 +94,25 @@ export function parsePhotoFields(raw: RawPhotoFields): { ok: true; value: PhotoF
     capturedAt = parsed.toISOString();
   }
   return { ok: true, value: { kind: raw.kind, checklistItemId: itemId, clientId: raw.clientId, capturedAtClient: capturedAt, declaredSha256: sha } };
+}
+
+export type PhotoRecordFields = PhotoFields & { declaredSha256: string; byteSize: number };
+
+type RawPhotoRecordFields = RawPhotoFields & { byteSize: unknown };
+
+/**
+ * Valida o registro da foto, que chega antes dos bytes (ticket 02 da fila offline): os mesmos campos do envio completo e mais o hash e o
+ * tamanho que os bytes terão. O servidor só aceita os bytes que baterem com os dois, então aqui os dois são obrigatórios.
+ */
+export function parsePhotoRecordFields(raw: RawPhotoRecordFields): { ok: true; value: PhotoRecordFields } | { ok: false; rejection: PhotoRejection } {
+  const parsed = parsePhotoFields(raw);
+  if (!parsed.ok) return parsed;
+  if (!parsed.value.declaredSha256) return reject(400, "invalid_request", "Informe o checksum da foto.");
+  const size = raw.byteSize;
+  if (typeof size !== "number" || !Number.isInteger(size)) return reject(400, "invalid_request", "Informe o tamanho da foto.");
+  if (size > PHOTO_MAX_BYTES) return reject(413, "too_large", `A foto tem ${formatMegabytes(size)} MB e o limite é ${formatMegabytes(PHOTO_MAX_BYTES)} MB. Tire a foto de novo.`);
+  if (size < PHOTO_MIN_BYTES) return reject(422, "too_small", "A foto veio vazia ou incompleta. Tire a foto de novo.");
+  return { ok: true, value: { ...parsed.value, declaredSha256: parsed.value.declaredSha256, byteSize: size } };
 }
 
 /** Valida o arquivo (tamanho e formato) antes de qualquer consulta ao banco. */

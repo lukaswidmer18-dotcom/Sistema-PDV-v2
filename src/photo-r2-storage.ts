@@ -13,7 +13,11 @@
  * Não há teto por Empresa: o limite de 1,5 GB era da D1; o limite por foto continua em `PHOTO_MAX_BYTES`.
  */
 import { PHOTO_WATERMARK_VERSION, sha256OfBytes, type PhotoKind } from "./photo-domain";
-import { D1PhotoStorage, type ExpiredPhoto, type PhotoCountFilter, type PhotoReadResult, type PhotoStorage, type SavePhotoInput, type SavePhotoResult, type StoredPhoto } from "./photo-storage";
+import {
+  D1PhotoStorage, bytesMismatch,
+  type ExpiredPhoto, type PhotoCountFilter, type PhotoReadResult, type PhotoStorage, type ReceivePhotoInput, type ReceivePhotoResult, type RegisterPhotoInput,
+  type SavePhotoInput, type SavePhotoResult, type StoredPhoto,
+} from "./photo-storage";
 
 export const PHOTO_RETENTION_MONTHS = 12;
 export const LEGACY_KEY_PREFIX = "d1:";
@@ -35,7 +39,7 @@ type PhotoRow = {
 function toStoredPhoto(row: PhotoRow): StoredPhoto {
   return {
     id: row.id, visitId: row.visit_id, kind: row.photo_type, checklistItemId: row.checklist_item_id, byteSize: Number(row.byte_size), sha256: row.sha256,
-    capturedAt: row.captured_at, capturedAtClient: row.captured_at_client, createdAt: row.created_at, clientId: row.client_id,
+    capturedAt: row.captured_at, capturedAtClient: row.captured_at_client, createdAt: row.created_at, clientId: row.client_id, state: row.upload_state as StoredPhoto["state"],
   };
 }
 
@@ -64,6 +68,33 @@ export class R2PhotoStorage implements PhotoStorage {
   listExpired(companyId: string, visitId: string): Promise<ExpiredPhoto[]> { return this.legacy.listExpired(companyId, visitId); }
   count(companyId: string, visitId: string, filter?: PhotoCountFilter) { return this.legacy.count(companyId, visitId, filter); }
   usage(companyId: string) { return this.legacy.usage(companyId); }
+
+  /** O registro não tem bytes: evento e metadados são os da D1, iguais para as duas implementações. */
+  register(input: RegisterPhotoInput): Promise<SavePhotoResult> { return this.legacy.register(input); }
+
+  /**
+   * Os bytes vão para o R2 (que confere o SHA-256) e depois a foto passa a `RECEIVED` na D1. A chave do objeto é determinística por foto
+   * (Empresa, mês do registro e id), então repetir o envio regrava o mesmo objeto. Se a foto foi removida enquanto os bytes subiam, o objeto
+   * recém-escrito é apagado; se outro envio dos mesmos bytes venceu, o objeto é o mesmo e fica.
+   */
+  async receive(input: ReceivePhotoInput): Promise<ReceivePhotoResult> {
+    const { companyId, visitId, clientId, bytes } = input;
+    const photo = await this.legacy.findByClientId(companyId, visitId, clientId);
+    if (!photo || (photo.state !== "WAITING" && photo.state !== "RECEIVED")) return { status: "not_found" };
+    const mismatch = await bytesMismatch(photo, bytes);
+    if (mismatch) return { status: "mismatch", reason: mismatch };
+    if (photo.state === "RECEIVED") return { status: "replay", photo };
+
+    const objectKey = photoObjectKey(companyId, photo.capturedAt, photo.id);
+    await this.bucket.put(objectKey, bytes, { sha256: photo.sha256, httpMetadata: { contentType: "image/jpeg" } });
+    const updated = await this.db.prepare("UPDATE visit_photos SET upload_state='RECEIVED',object_key=?4 WHERE id=?1 AND company_id=?2 AND visit_id=?3 AND upload_state='WAITING'")
+      .bind(photo.id, companyId, visitId, objectKey).run();
+    const current = await this.legacy.findByClientId(companyId, visitId, clientId);
+    if (Number(updated.meta?.changes ?? 0) === 1 && current) return { status: "received", photo: current };
+    if (current?.state === "RECEIVED") return { status: "replay", photo: current };
+    await this.discardObject(objectKey);
+    return { status: "not_found" };
+  }
 
   async save(input: SavePhotoInput): Promise<SavePhotoResult> {
     const existing = await this.legacy.findByClientId(input.companyId, input.visitId, input.clientId);
@@ -152,10 +183,11 @@ export class R2PhotoStorage implements PhotoStorage {
   }
 
   async remove(companyId: string, visitId: string, photoId: string): Promise<boolean> {
-    const row = await this.db.prepare("SELECT object_key FROM visit_photos WHERE id=?1 AND company_id=?2 AND visit_id=?3 AND upload_state IN ('WAITING','RECEIVED')")
-      .bind(photoId, companyId, visitId).first<{ object_key: string | null }>();
+    const row = await this.db.prepare("SELECT object_key,captured_at FROM visit_photos WHERE id=?1 AND company_id=?2 AND visit_id=?3 AND upload_state IN ('WAITING','RECEIVED')")
+      .bind(photoId, companyId, visitId).first<{ object_key: string | null; captured_at: string }>();
     const removed = await this.legacy.remove(companyId, visitId, photoId);
-    if (removed && row && !isLegacyKey(row.object_key)) await this.discardObject(row.object_key as string);
+    // Foto que ainda esperava os bytes não tem chave na linha, mas um envio cruzado pode ter gravado o objeto: a chave é determinística, então sempre se apaga a dela.
+    if (removed && row && !row.object_key?.startsWith(LEGACY_KEY_PREFIX)) await this.discardObject(row.object_key ?? photoObjectKey(companyId, row.captured_at, photoId));
     return removed;
   }
 }

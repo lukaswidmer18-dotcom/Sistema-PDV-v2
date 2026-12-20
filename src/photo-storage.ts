@@ -8,8 +8,15 @@
  *
  * Escrita atômica: evento da Visita, metadados e bytes entram num único `db.batch()`. Os limites (máximo por item, teto da Empresa,
  * Visita ainda em andamento) são conferidos DENTRO do batch, para que envios simultâneos não passem do limite.
+ *
+ * A foto também pode entrar em duas etapas (ticket 02 da fila offline): `register` grava evento e metadados com a foto `WAITING`
+ * (sem bytes, sem contar espaço) e `receive` grava os bytes depois e a passa a `RECEIVED`. O registro vale para encerrar a Visita; os bytes
+ * podem chegar depois do encerramento, porque a foto foi registrada enquanto a Visita estava em andamento.
  */
 import { PHOTO_COMPANY_CAP_BYTES, PHOTO_WATERMARK_VERSION, sha256OfBytes, type PhotoKind, type PhotoStorageUsage } from "./photo-domain";
+
+/** `WAITING`: registrada, esperando os bytes. `RECEIVED`: com os bytes. `REJECTED`: removida. `EXPIRED`: passou da retenção. */
+export type PhotoState = "WAITING" | "RECEIVED" | "EXPIRED" | "REJECTED";
 
 export interface StoredPhoto {
   id: string;
@@ -24,6 +31,7 @@ export interface StoredPhoto {
   capturedAtClient: string | null;
   createdAt: string;
   clientId: string | null;
+  state: PhotoState;
 }
 
 export interface SavePhotoInput {
@@ -38,6 +46,25 @@ export interface SavePhotoInput {
   bytes: Uint8Array;
   capturedAtClient: string | null;
 }
+
+/** O registro da foto sem os bytes: o hash e o tamanho dizem o que os bytes terão de ser. */
+export type RegisterPhotoInput = Omit<SavePhotoInput, "bytes"> & { byteSize: number };
+
+export interface ReceivePhotoInput {
+  companyId: string;
+  visitId: string;
+  clientId: string;
+  bytes: Uint8Array;
+}
+
+export type ReceivePhotoResult =
+  | { status: "received"; photo: StoredPhoto }
+  | { status: "replay"; photo: StoredPhoto }
+  /** Não há foto registrada com este identificador nesta Visita, ou ela já foi removida. */
+  | { status: "not_found" }
+  /** Os bytes não são os que foram registrados: tamanho ou hash diferente. */
+  | { status: "mismatch"; reason: "size" | "hash" }
+  | { status: "rejected"; reason: "storage_full" };
 
 export type SavePhotoResult =
   | { status: "saved"; photo: StoredPhoto }
@@ -55,6 +82,10 @@ export interface PhotoCountFilter { kind?: PhotoKind; checklistItemId?: string }
 
 export interface PhotoStorage {
   save(input: SavePhotoInput): Promise<SavePhotoResult>;
+  /** Primeira etapa: evento e metadados, foto `WAITING`. Os resultados são os do `save`, menos `storage_full` (o teto vale quando os bytes chegam). */
+  register(input: RegisterPhotoInput): Promise<SavePhotoResult>;
+  /** Segunda etapa: confere os bytes contra o registro, grava e passa a foto a `RECEIVED`. Vale com a Visita já encerrada. */
+  receive(input: ReceivePhotoInput): Promise<ReceivePhotoResult>;
   read(companyId: string, visitId: string, photoId: string): Promise<PhotoReadResult>;
   list(companyId: string, visitId: string): Promise<StoredPhoto[]>;
   /** Fotos da Visita já expiradas (12 meses), só o registro. */
@@ -68,17 +99,23 @@ export interface PhotoStorage {
 
 type PhotoRow = {
   id: string; visit_id: string; photo_type: PhotoKind; checklist_item_id: string | null; byte_size: number; sha256: string;
-  captured_at: string; captured_at_client: string | null; created_at: string; client_id: string | null;
+  captured_at: string; captured_at_client: string | null; created_at: string; client_id: string | null; upload_state: PhotoState;
 };
 
-const PHOTO_COLUMNS = "id,visit_id,photo_type,checklist_item_id,byte_size,sha256,captured_at,captured_at_client,created_at,client_id";
+const PHOTO_COLUMNS = "id,visit_id,photo_type,checklist_item_id,byte_size,sha256,captured_at,captured_at_client,created_at,client_id,upload_state";
 const ACTIVE_STATES = "('WAITING','RECEIVED')";
 
 function toStoredPhoto(row: PhotoRow): StoredPhoto {
   return {
     id: row.id, visitId: row.visit_id, kind: row.photo_type, checklistItemId: row.checklist_item_id, byteSize: Number(row.byte_size), sha256: row.sha256,
-    capturedAt: row.captured_at, capturedAtClient: row.captured_at_client, createdAt: row.created_at, clientId: row.client_id,
+    capturedAt: row.captured_at, capturedAtClient: row.captured_at_client, createdAt: row.created_at, clientId: row.client_id, state: row.upload_state,
   };
+}
+
+/** Os bytes são os do registro? Tamanho primeiro (barato), depois o hash. `null` quando conferem. */
+export async function bytesMismatch(photo: Pick<StoredPhoto, "byteSize" | "sha256">, bytes: Uint8Array): Promise<"size" | "hash" | null> {
+  if (bytes.length !== photo.byteSize) return "size";
+  return (await sha256OfBytes(bytes)) === photo.sha256 ? null : "hash";
 }
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -185,7 +222,103 @@ export class D1PhotoStorage implements PhotoStorage {
     return { status: "saved", photo: toStoredPhoto(saved) };
   }
 
-  private async replayOrConflict(input: SavePhotoInput): Promise<SavePhotoResult | null> {
+  async register(input: RegisterPhotoInput): Promise<SavePhotoResult> {
+    const replay = await this.replayOrConflict(input);
+    if (replay) return replay;
+    const sameContent = await this.findActiveByHash(input.companyId, input.visitId, input.sha256);
+    if (sameContent) return { status: "duplicate_content", photo: sameContent };
+
+    const photoId = crypto.randomUUID();
+    const eventId = crypto.randomUUID();
+    const capturedAt = new Date().toISOString();
+    const metadataDigest = await sha256OfBytes(new TextEncoder().encode([input.visitId, input.kind, input.checklistItemId ?? "", input.clientId, input.sha256, input.byteSize, capturedAt].join("|")));
+    const payload = JSON.stringify({ photoId, kind: input.kind, checklistItemId: input.checklistItemId, clientId: input.clientId, sha256: input.sha256, byteSize: input.byteSize });
+    const { companyId, visitId } = input;
+    // As mesmas regras valem no evento e na foto: se o limite do item ou o estado da Visita recusa, nenhum dos dois entra e o batch não deixa evento solto.
+    const guard = `EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND status='IN_PROGRESS')
+      AND (SELECT COUNT(*) FROM visit_photos WHERE company_id=?2 AND visit_id=?3 AND photo_type=?6 AND checklist_item_id IS ?7 AND upload_state IN ${ACTIVE_STATES}) < ?8`;
+    try {
+      await this.db.batch([
+        this.db.prepare(`INSERT INTO visit_events (id,company_id,visit_id,sequence_number,event_type,happened_at,format_version,payload_json)
+          SELECT ?1,?2,?3,COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1),'photo_recorded',?4,1,?5 WHERE ${guard}`)
+          .bind(eventId, companyId, visitId, capturedAt, payload, input.kind, input.checklistItemId, input.maxForTarget),
+        this.db.prepare(`INSERT INTO visit_photos (id,company_id,visit_id,event_id,photo_type,checklist_item_id,object_key,mime_type,byte_size,sha256,upload_state,captured_at,
+            watermark_version,metadata_signature,client_id,captured_at_client)
+          SELECT ?9,?2,?3,?1,?6,?7,NULL,'image/jpeg',?10,?11,'WAITING',?4,?12,?13,?14,?15 WHERE ${guard}`)
+          .bind(eventId, companyId, visitId, capturedAt, payload, input.kind, input.checklistItemId, input.maxForTarget, photoId, input.byteSize, input.sha256,
+            PHOTO_WATERMARK_VERSION, `unsigned-v1:${metadataDigest}`, input.clientId, input.capturedAtClient),
+      ]);
+    } catch (error) {
+      return this.classifyRegisterFailure(error, input);
+    }
+    const saved = await this.db.prepare(`SELECT ${PHOTO_COLUMNS} FROM visit_photos WHERE id=?1 AND company_id=?2`).bind(photoId, companyId).first<PhotoRow>();
+    if (!saved) return this.classifyRegisterRejection(input);
+    return { status: "saved", photo: toStoredPhoto(saved) };
+  }
+
+  private async classifyRegisterFailure(error: unknown, input: RegisterPhotoInput): Promise<SavePhotoResult> {
+    const text = errorText(error);
+    if (/UNIQUE constraint failed/i.test(text)) {
+      const replay = await this.replayOrConflict(input);
+      if (replay) return replay;
+      const sameContent = await this.findActiveByHash(input.companyId, input.visitId, input.sha256);
+      if (sameContent) return { status: "duplicate_content", photo: sameContent };
+    }
+    if (/FOREIGN KEY constraint failed|Photo event and checklist item must match visit/i.test(text)) return this.classifyRegisterRejection(input);
+    throw error;
+  }
+
+  private async classifyRegisterRejection(input: RegisterPhotoInput): Promise<SavePhotoResult> {
+    // Duas chamadas do mesmo registro ao mesmo tempo: a que perde não insere nada (o item já está cheio, com a foto da outra) e é repetição, não excesso.
+    const replay = await this.replayOrConflict(input);
+    if (replay) return replay;
+    const sameContent = await this.findActiveByHash(input.companyId, input.visitId, input.sha256);
+    if (sameContent) return { status: "duplicate_content", photo: sameContent };
+    const visit = await this.db.prepare("SELECT status FROM visits WHERE id=?1 AND company_id=?2").bind(input.visitId, input.companyId).first<{ status: string }>();
+    if (!visit || visit.status !== "IN_PROGRESS") return { status: "rejected", reason: "visit_closed" };
+    const onTarget = await this.count(input.companyId, input.visitId, { kind: input.kind, ...(input.checklistItemId ? { checklistItemId: input.checklistItemId } : {}) });
+    if (onTarget >= input.maxForTarget) return { status: "rejected", reason: "max_photos" };
+    throw new Error("O registro da foto não foi gravado e o motivo não pôde ser identificado");
+  }
+
+  async receive(input: ReceivePhotoInput): Promise<ReceivePhotoResult> {
+    const { companyId, visitId, clientId, bytes } = input;
+    const photo = await this.findByClientId(companyId, visitId, clientId);
+    if (!photo || (photo.state !== "WAITING" && photo.state !== "RECEIVED")) return { status: "not_found" };
+    const mismatch = await bytesMismatch(photo, bytes);
+    if (mismatch) return { status: "mismatch", reason: mismatch };
+    if (photo.state === "RECEIVED") return { status: "replay", photo };
+
+    const objectKey = `d1:visit-photo:${photo.id}`;
+    let changes = 0;
+    try {
+      // A foto sai de `WAITING` e os bytes entram juntos; o teto da Empresa é conferido dentro do batch. Sem a linha atualizada, a segunda instrução não insere nada.
+      const results = await this.db.batch([
+        this.db.prepare(`UPDATE visit_photos SET upload_state='RECEIVED',object_key=?4 WHERE id=?1 AND company_id=?2 AND visit_id=?3 AND upload_state='WAITING'
+          AND (SELECT COALESCE(SUM(byte_size),0) FROM visit_photos WHERE company_id=?2 AND upload_state='RECEIVED') + byte_size <= ?5`)
+          .bind(photo.id, companyId, visitId, objectKey, this.capBytes),
+        this.db.prepare(`INSERT INTO visit_photo_blobs (photo_id,company_id,byte_size,data_base64)
+          SELECT id,company_id,byte_size,?4 FROM visit_photos WHERE id=?1 AND company_id=?2 AND visit_id=?3 AND upload_state='RECEIVED' AND object_key=?5`)
+          .bind(photo.id, companyId, visitId, encodeBase64(bytes), objectKey),
+      ]);
+      changes = Number(results[0]?.meta?.changes ?? 0);
+    } catch (error) {
+      // Dois envios dos mesmos bytes ao mesmo tempo: o segundo bate na chave dos bytes que o primeiro gravou.
+      if (!/UNIQUE constraint failed/i.test(errorText(error))) throw error;
+    }
+    return changes === 1 ? this.afterReceive(companyId, visitId, clientId, "received") : this.afterReceive(companyId, visitId, clientId, "lost");
+  }
+
+  /** Relê a foto depois da escrita: `received` quando este envio gravou; `lost` quando não gravou e é preciso ver por quê (outro envio, remoção ou teto). */
+  private async afterReceive(companyId: string, visitId: string, clientId: string, outcome: "received" | "lost"): Promise<ReceivePhotoResult> {
+    const current = await this.findByClientId(companyId, visitId, clientId);
+    if (!current) return { status: "not_found" };
+    if (outcome === "received") return { status: "received", photo: current };
+    if (current.state === "RECEIVED") return { status: "replay", photo: current };
+    return current.state === "WAITING" ? { status: "rejected", reason: "storage_full" } : { status: "not_found" };
+  }
+
+  private async replayOrConflict(input: Pick<SavePhotoInput, "companyId" | "visitId" | "clientId" | "sha256">): Promise<SavePhotoResult | null> {
     const existing = await this.findByClientId(input.companyId, input.visitId, input.clientId);
     if (!existing) return null;
     return existing.sha256 === input.sha256 ? { status: "replay", photo: existing } : { status: "client_conflict" };
@@ -214,7 +347,7 @@ export class D1PhotoStorage implements PhotoStorage {
 
   async read(companyId: string, visitId: string, photoId: string): Promise<PhotoReadResult> {
     const row = await this.db.prepare(`SELECT p.id AS id,p.visit_id AS visit_id,p.photo_type AS photo_type,p.checklist_item_id AS checklist_item_id,p.byte_size AS byte_size,p.sha256 AS sha256,
-        p.captured_at AS captured_at,p.captured_at_client AS captured_at_client,p.created_at AS created_at,p.client_id AS client_id,b.data_base64 AS data_base64
+        p.captured_at AS captured_at,p.captured_at_client AS captured_at_client,p.created_at AS created_at,p.client_id AS client_id,p.upload_state AS upload_state,b.data_base64 AS data_base64
       FROM visit_photos p JOIN visit_photo_blobs b ON b.photo_id=p.id AND b.company_id=p.company_id
       WHERE p.id=?1 AND p.company_id=?2 AND p.visit_id=?3 AND p.upload_state='RECEIVED'`)
       .bind(photoId, companyId, visitId).first<PhotoRow & { data_base64: string }>();

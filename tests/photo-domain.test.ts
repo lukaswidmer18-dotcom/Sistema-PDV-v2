@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  PHOTO_COMPANY_CAP_BYTES, PHOTO_MAX_BYTES, evaluatePhotoRules, fitWithin, inspectJpeg, parsePhotoFields, photoStorageLevel, validatePhotoBytes, type PhotoRuleContext,
+  PHOTO_COMPANY_CAP_BYTES, PHOTO_MAX_BYTES, PHOTO_MIN_BYTES, evaluatePhotoRules, fitWithin, inspectJpeg, parsePhotoFields, parsePhotoRecordFields, photoStorageLevel, validatePhotoBytes,
+  type PhotoRuleContext,
 } from "../src/photo-domain";
 import { makeJpeg } from "./photo-fixture";
 
@@ -40,6 +41,41 @@ describe("parsePhotoFields", () => {
   it("normaliza horário e checksum", () => {
     const result = parsePhotoFields({ kind: "checklist", checklistItemId: " item-1 ", clientId: uuid, capturedAt: "2026-12-12T10:00:00-03:00", sha256: "A".repeat(64) });
     expect(result).toEqual({ ok: true, value: { kind: "checklist", checklistItemId: "item-1", clientId: uuid, capturedAtClient: "2026-12-12T13:00:00.000Z", declaredSha256: "a".repeat(64) } });
+  });
+});
+
+describe("parsePhotoRecordFields (registro da foto, antes dos bytes)", () => {
+  const sha = "a".repeat(64);
+  const valid = { kind: "checklist", checklistItemId: " item-1 ", clientId: uuid, capturedAt: "2026-12-20T12:00:00Z", sha256: sha.toUpperCase(), byteSize: 4096 };
+
+  it("aceita os campos do envio completo mais o hash e o tamanho dos bytes", () => {
+    expect(parsePhotoRecordFields(valid)).toEqual({
+      ok: true, value: { kind: "checklist", checklistItemId: "item-1", clientId: uuid, capturedAtClient: "2026-12-20T12:00:00.000Z", declaredSha256: sha, byteSize: 4096 },
+    });
+    expect(parsePhotoRecordFields({ ...valid, kind: "facade", checklistItemId: null, capturedAt: undefined })).toMatchObject({ ok: true, value: { capturedAtClient: null } });
+  });
+
+  it("herda as recusas do envio completo (tipo, identificador, item, horário)", () => {
+    for (const patch of [{ kind: "x" }, { clientId: "nao-uuid" }, { checklistItemId: null }, { capturedAt: "ontem" }]) {
+      expect(parsePhotoRecordFields({ ...valid, ...patch }), JSON.stringify(patch)).toMatchObject({ ok: false, rejection: { status: 400, code: "invalid_request" } });
+    }
+  });
+
+  it("exige o hash e o tamanho, porque os bytes só serão aceitos se baterem com os dois", () => {
+    expect(parsePhotoRecordFields({ ...valid, sha256: undefined })).toMatchObject({ ok: false, rejection: { status: 400, code: "invalid_request" } });
+    expect(parsePhotoRecordFields({ ...valid, sha256: "" })).toMatchObject({ ok: false, rejection: { status: 400 } });
+    for (const byteSize of [undefined, "4096", 4096.5, Number.NaN, null]) {
+      expect(parsePhotoRecordFields({ ...valid, byteSize }), String(byteSize)).toMatchObject({ ok: false, rejection: { status: 400, code: "invalid_request" } });
+    }
+  });
+
+  it("recusa o tamanho fora da faixa, no limite exato e um byte além", () => {
+    expect(parsePhotoRecordFields({ ...valid, byteSize: PHOTO_MIN_BYTES })).toMatchObject({ ok: true });
+    expect(parsePhotoRecordFields({ ...valid, byteSize: PHOTO_MAX_BYTES })).toMatchObject({ ok: true });
+    expect(parsePhotoRecordFields({ ...valid, byteSize: PHOTO_MIN_BYTES - 1 })).toMatchObject({ ok: false, rejection: { status: 422, code: "too_small" } });
+    const huge = parsePhotoRecordFields({ ...valid, byteSize: PHOTO_MAX_BYTES + 1 });
+    expect(huge).toMatchObject({ ok: false, rejection: { status: 413, code: "too_large" } });
+    if (!huge.ok) expect(huge.rejection.message).toContain("1,4 MB");
   });
 });
 
