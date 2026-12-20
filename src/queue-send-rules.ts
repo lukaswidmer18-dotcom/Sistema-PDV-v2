@@ -6,7 +6,7 @@
  * está (tipo que o servidor ainda não trata). Este módulo decide isso; quem grava na fila e chama a rede é `queue-sender.ts`.
  */
 import { ApiError, isNetworkFailure } from "./api-client";
-import { orderQueue, type QueueRecord } from "./offline-queue";
+import { orderQueue, type QueueKind, type QueueRecord } from "./offline-queue";
 import type { RecordPatch } from "./offline-queue-store";
 import { MAX_BATCH_RECORDS, type BatchOutcome } from "./queue-batch";
 
@@ -49,15 +49,19 @@ export type Selection = {
 };
 
 /**
- * Escolhe o que mandar agora. Foto não vai aqui (sobe uma por requisição, depois dos dados). O encerramento completo espera as fotos
- * da Visita: o servidor só aceita encerrar com as fotos já registradas, e recusar seria definitivo para um registro que está certo.
+ * Encerramentos que esperam as fotos da própria Visita. O completo, porque o servidor só aceita encerrar com as fotos já registradas e
+ * recusar seria definitivo para um registro certo. O "não consegui concluir", porque depois de fechada a Visita o servidor recusa a foto
+ * (409 `visit_closed`) e essa recusa é definitiva: a foto tirada antes seria perdida, e a fachada ainda na fila geraria revisão falsa.
  */
+const HOLDS_FOR_PHOTOS: readonly QueueKind[] = ["finish", "incomplete"];
+
+/** Escolhe o que mandar agora. Foto não vai aqui (sobe uma por requisição, depois dos dados); os encerramentos de `HOLDS_FOR_PHOTOS` esperam as dela. */
 export function selectForBatch(records: readonly QueueRecord[], skip: ReadonlySet<string>): Selection {
   const waitingPhotoVisits = new Set(records.filter((record) => record.kind === "photo" && SENDABLE_STATES.includes(record.state)).map((record) => record.visitId));
   const candidates = orderQueue(records.filter((record) => record.kind !== "photo" && SENDABLE_STATES.includes(record.state) && !skip.has(record.id)));
   const invalid = candidates.filter((record) => !UUID.test(record.id));
   const valid = candidates.filter((record) => UUID.test(record.id));
-  const held = valid.filter((record) => record.kind === "finish" && waitingPhotoVisits.has(record.visitId));
+  const held = valid.filter((record) => HOLDS_FOR_PHOTOS.includes(record.kind) && waitingPhotoVisits.has(record.visitId));
   return { batch: valid.filter((record) => !held.includes(record)), invalid, held };
 }
 

@@ -7,7 +7,7 @@ import type { QueueRecord } from "./offline-queue";
 import { QueueRecordMissingError, type OfflineQueue } from "./offline-queue-store";
 import type { FlushHooks, FlushSummary } from "./photo-upload";
 import {
-  HELD_MESSAGE, LOCAL_STOP_MESSAGE, MAX_BATCH_RECORDS, backoffDelayMs, classifyFailure, heldNeedingMessage, photoStop, planResults,
+  BACKOFF_MAX_MS, HELD_MESSAGE, LOCAL_STOP_MESSAGE, MAX_BATCH_RECORDS, backoffDelayMs, classifyFailure, heldNeedingMessage, photoStop, planResults,
   readResults, selectForBatch, toWireRecord,
   type Change, type Plan, type Stop, type StopReason,
 } from "./queue-send-rules";
@@ -54,9 +54,14 @@ export class SendGate {
     waiting.forEach((resolve) => resolve());
   }
 
+  /** Em espera crescente. Uma espera guardada mais longe que o teto só pode vir de um relógio que voltou no tempo: não vale. */
+  private isWaiting(nowMs: number): boolean {
+    return nowMs < this.notBefore && this.notBefore - nowMs <= BACKOFF_MAX_MS;
+  }
+
   begin(trigger: SendTrigger, nowMs: number): boolean {
     if (this.running) return false;
-    if (AUTOMATIC.includes(trigger) && (this.paused || nowMs < this.notBefore)) return false;
+    if (AUTOMATIC.includes(trigger) && (this.paused || this.isWaiting(nowMs))) return false;
     this.running = true;
     return true;
   }
@@ -103,7 +108,21 @@ const browserLocks = (): LockApi | null => (typeof navigator === "undefined" ? n
 /** A trava do navegador (Web Locks), sem esperar: se outra aba tem o envio, este ciclo não roda. `undefined` quando o aparelho não tem a API (`null` em `locks`). */
 export function webLockFor(userId: string, locks: LockApi | null = browserLocks()): SendLock | undefined {
   if (!locks?.request) return undefined;
-  return (run) => locks.request(`primor-send:${userId}`, { ifAvailable: true }, async (lock) => (lock ? run() : null));
+  return async (run) => {
+    let started = false;
+    try {
+      return await locks.request(`primor-send:${userId}`, { ifAvailable: true }, async (lock) => {
+        if (!lock) return null;
+        started = true;
+        return run();
+      });
+    } catch (cause) {
+      if (started) throw cause;
+      // A API de trava falhou antes de o ciclo começar (SecurityError, por exemplo): sem trava o ciclo roda assim mesmo. Se outra aba também enviar,
+      // o servidor desfaz a duplicata; o pior caso é gasto de rede, não perda de dado.
+      return run();
+    }
+  };
 }
 
 export type SendDeps = {

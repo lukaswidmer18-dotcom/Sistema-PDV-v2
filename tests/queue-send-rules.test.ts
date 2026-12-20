@@ -65,9 +65,16 @@ describe("selectForBatch (o que entra no lote, em que ordem)", () => {
     expect(selectForBatch([finish, make({ kind: "photo", state: "rejected" })], new Set()).batch).toEqual([finish]);
   });
 
-  it("o encerramento como incompleta não espera foto", () => {
+  it("o encerramento como incompleta também espera a foto da Visita: depois de fechada, o servidor recusa a foto para sempre", () => {
     const incomplete = make({ kind: "incomplete" });
-    expect(selectForBatch([incomplete, make({ kind: "photo" })], new Set()).batch).toEqual([incomplete]);
+    const photo = make({ kind: "photo" });
+    expect(selectForBatch([incomplete, photo], new Set())).toMatchObject({ batch: [], held: [incomplete] });
+    expect(selectForBatch([incomplete, make({ kind: "photo", state: "rejected" })], new Set()).batch).toEqual([incomplete]);
+  });
+
+  it("a foto de outra Visita não segura o encerramento como incompleta", () => {
+    const incomplete = make({ kind: "incomplete", visitId: "v1" });
+    expect(selectForBatch([incomplete, make({ kind: "photo", visitId: "v2" })], new Set()).batch).toEqual([incomplete]);
   });
 });
 

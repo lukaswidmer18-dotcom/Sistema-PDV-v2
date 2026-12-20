@@ -413,6 +413,23 @@ describe("sendQueue: encerramento que espera as fotos", () => {
     expect(finish).toMatchObject({ state: "saved", error: HELD_MESSAGE });
   });
 
+  it("o encerramento como incompleta espera as fotos e sai no mesmo ciclo, depois delas", async () => {
+    const queue = open();
+    await queue.add({ visitId: "v1", kind: "incomplete", label: "não consegui concluir", payload: { reason: "loja fechada" } });
+    const photo = await queue.add({ visitId: "v1", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: new Uint8Array([1]).buffer });
+    const server = accept();
+    const flushPhotos: SendDeps["flushPhotos"] = async () => {
+      expect(server.calls).toHaveLength(0);
+      await queue.remove(photo.id);
+      return { sent: 1, stop: null };
+    };
+    const summary = await sendQueue("manual", deps(queue, server.request, { flushPhotos }));
+    expect(server.calls).toHaveLength(1);
+    // A foto (1) e o encerramento (1).
+    expect(summary).toMatchObject({ sent: 2, stopped: false });
+    expect((await queue.load()).records).toEqual([]);
+  });
+
   it("sem como subir fotos (sem flushPhotos) o aviso de espera também aparece", async () => {
     const queue = open();
     await withPhoto(queue);
@@ -449,6 +466,27 @@ describe("sendQueue: encerramento que espera as fotos", () => {
     const summary = await sendQueue("manual", deps(queue, accept().request, { reportFailure: (event) => failures.push(event) }));
     expect(summary).toMatchObject({ stopped: false });
     expect(failures).toEqual(["queue_write_failed"]);
+  });
+});
+
+describe("SendGate: espera crescente e o relógio do aparelho", () => {
+  const T = 10_000_000;
+  const fail = { reason: "network" as const, message: "Sem conexão." };
+
+  it("depois de uma falha, o envio automático espera; o do toque da pessoa não", () => {
+    const gate = new SendGate();
+    expect(gate.begin("manual", T)).toBe(true);
+    gate.end(fail, T);
+    expect(gate.begin("interval", T + 1_000)).toBe(false);
+    expect(gate.begin("manual", T + 1_000)).toBe(true);
+  });
+
+  it("relógio que volta para trás não prende o envio automático além da espera máxima", () => {
+    const gate = new SendGate();
+    expect(gate.begin("manual", T + 3_600_000)).toBe(true);
+    gate.end(fail, T + 3_600_000);
+    // O relógio voltou uma hora: a espera guardada ficou uma hora no futuro, muito além do teto de 5 minutos.
+    expect(gate.begin("interval", T)).toBe(true);
   });
 });
 
@@ -517,6 +555,20 @@ describe("trava entre abas (lock)", () => {
 
   it("sem Web Locks no aparelho não há trava (o gate da aba basta)", () => {
     expect(webLockFor("u1", null)).toBeUndefined();
+  });
+
+  it("API de trava que falha antes de o ciclo começar (SecurityError): o ciclo roda sem a trava, em vez de falhar a cada 60 s", async () => {
+    const broken = { request: async () => { throw new DOMException("sem acesso", "SecurityError"); } };
+    let ran = false;
+    expect(await webLockFor("u1", broken)?.(async () => { ran = true; return null; })).toBeNull();
+    expect(ran).toBe(true);
+  });
+
+  it("erro do próprio ciclo, já com a trava na mão, continua sendo erro (não roda de novo sem trava)", async () => {
+    const granted = { request: async (_name: string, _options: unknown, callback: (lock: unknown) => Promise<SendSummaryOrNull>) => callback({}) };
+    let runs = 0;
+    await expect(webLockFor("u1", granted)?.(async () => { runs += 1; throw new Error("falha do ciclo"); })).rejects.toThrow("falha do ciclo");
+    expect(runs).toBe(1);
   });
 });
 
