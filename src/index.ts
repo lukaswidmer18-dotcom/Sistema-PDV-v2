@@ -21,6 +21,7 @@ import { parseDraftItems } from "./checklist-domain";
 import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "./checklist-storage";
 import { createPhotoRoutes } from "./photo-routes";
 import { createChecklistAnswerRoutes } from "./checklist-answer-routes";
+import { createQueueBatchRoutes } from "./queue-batch-routes";
 import { loadVisitChecklistAnswers } from "./checklist-answer-storage";
 import { checklistItemErrors, isPhotoPairingError, parseStoredAnswer, type StoredChecklistItem } from "./checklist-answer-domain";
 import { R2PhotoStorage } from "./photo-r2-storage";
@@ -2123,6 +2124,23 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
   return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
 app.route("/", createChecklistAnswerRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
+/**
+ * Lote da fila do Promotor: cada registro chama a rota que já trata aquele fato, com a mesma sessão, então a validação é uma só.
+ * `x-queue-record-id` leva o UUID do registro às rotas de encerramento, que não têm identificador próprio no corpo.
+ */
+app.route("/", createQueueBatchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({
+  requireUser, roleIsPromoter,
+  dispatch: (c, request) => {
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete("content-length");
+    headers.set("content-type", "application/json");
+    headers.set("x-queue-record-id", request.recordId);
+    let executionContext: Parameters<typeof app.request>[3];
+    try { executionContext = c.executionCtx; } catch { executionContext = undefined; }
+    const init: RequestInit = { method: request.method, headers, ...(request.method === "DELETE" ? {} : { body: JSON.stringify(request.body) }) };
+    return Promise.resolve(app.request(new URL(`/api${request.path}`, c.req.url).toString(), init, c.env, executionContext));
+  },
+}));
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
