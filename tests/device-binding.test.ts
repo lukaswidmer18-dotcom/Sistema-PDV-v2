@@ -59,8 +59,8 @@ describe("decisão no login", () => {
 
 describe("sessão de Aparelho substituído", () => {
   it("lista só o envio de registros de Visitas existentes", () => {
-    for (const [method, path] of [["GET", "/api/me"], ["POST", "/api/visits/v1/form-records"], ["POST", "/api/visits/v1/photos"], ["PATCH", "/api/visits/v1/finish"], ["PATCH", "/api/visits/v1/incomplete"], ["PATCH", "/api/visits/v1/finish/"]]) expect(isSyncOnlyRoute(method, path), `${method} ${path}`).toBe(true);
-    for (const [method, path] of [["POST", "/api/visits"], ["GET", "/api/field/package"], ["POST", "/api/journeys"], ["POST", "/api/journeys/location"], ["DELETE", "/api/visits/v1/form-records/r1"], ["GET", "/api/visits/v1/photos"], ["POST", "/api/users"], ["GET", "/api/visits/v1/finish"]]) expect(isSyncOnlyRoute(method, path), `${method} ${path}`).toBe(false);
+    for (const [method, path] of [["GET", "/api/me"], ["POST", "/api/visits/v1/form-records"], ["POST", "/api/visits/v1/photos"], ["POST", "/api/visits/v1/checklist-answers"], ["DELETE", "/api/visits/v1/form-records/r1"], ["POST", "/api/queue/batch"], ["PATCH", "/api/visits/v1/finish"], ["PATCH", "/api/visits/v1/incomplete"], ["PATCH", "/api/visits/v1/finish/"]]) expect(isSyncOnlyRoute(method, path), `${method} ${path}`).toBe(true);
+    for (const [method, path] of [["POST", "/api/visits"], ["GET", "/api/field/package"], ["POST", "/api/journeys"], ["POST", "/api/journeys/location"], ["DELETE", "/api/visits/v1/photos/f1"], ["GET", "/api/queue/refusals"], ["GET", "/api/visits/v1/photos"], ["POST", "/api/users"], ["GET", "/api/visits/v1/finish"]]) expect(isSyncOnlyRoute(method, path), `${method} ${path}`).toBe(false);
   });
   it("sessão comum passa; restrita expira no prazo", () => {
     expect(syncOnlyVerdict(null, "POST", "/api/visits", NOW)).toEqual({ kind: "free" });

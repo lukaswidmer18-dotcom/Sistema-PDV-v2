@@ -96,10 +96,16 @@ export function formatSyncDeadline(until: string): string {
   return `${day}/${month}/${year}`;
 }
 
-/** Endpoints que um Aparelho substituído ainda pode chamar: só o envio de registros de Visitas que já existem. Nada novo nasce aqui. */
+/**
+ * Endpoints que um Aparelho substituído ainda pode chamar: só o envio de registros de Visitas que já existem. Nada novo nasce aqui.
+ * Vale tudo o que a fila do aparelho pode ter guardado: formulário, resposta do Checklist, remoção do próprio registro, foto, encerramentos e o lote.
+ */
 const SYNC_ONLY_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   { method: "GET", pattern: /^\/api\/me$/ },
+  { method: "POST", pattern: /^\/api\/queue\/batch$/ },
   { method: "POST", pattern: /^\/api\/visits\/[^/]+\/form-records$/ },
+  { method: "DELETE", pattern: /^\/api\/visits\/[^/]+\/form-records\/[^/]+$/ },
+  { method: "POST", pattern: /^\/api\/visits\/[^/]+\/checklist-answers$/ },
   { method: "POST", pattern: /^\/api\/visits\/[^/]+\/photos$/ },
   { method: "PATCH", pattern: /^\/api\/visits\/[^/]+\/finish$/ },
   { method: "PATCH", pattern: /^\/api\/visits\/[^/]+\/incomplete$/ },
