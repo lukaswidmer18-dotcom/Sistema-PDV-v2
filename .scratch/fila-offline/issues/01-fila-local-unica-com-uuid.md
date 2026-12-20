@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** implementado em 19/12/2026 na branch `feat/fila-local-unica`; falta o PR, a conferência em navegador real (IndexedDB) e em aparelho (ticket 17)
+**Status:** implementado e mergeado em `main` pelo PR #51 (19/12/2026); falta a conferência em navegador real (IndexedDB) e em aparelho (ticket 17)
 
 - [x] Existe um único armazenamento durável da fila, por usuário, com um registro por fato e UUID gerado no aparelho; cada registro guarda Visita, sequência, instante corrigido, instante bruto, versão do formato, conteúdo e estado.
 - [x] O instante corrigido usa a diferença medida contra o relógio do servidor no último contato; sem contato ainda, o app guarda só o bruto e marca que não há correção.
