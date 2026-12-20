@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildRecord, type QueueRecord } from "../src/offline-queue";
-import { pendingItems, pendingPhotos, toAddInput, toPendingItem } from "../src/offline-queue-view";
+import { finishedMessage, hasFactsToSendBeforeFinish, pendingItems, pendingPhotos, photosArriving, toAddInput, toPendingItem } from "../src/offline-queue-view";
 import type { PendingItem } from "../src/promoter-drafts";
 
 let n = 0;
@@ -65,9 +65,45 @@ describe("pendingPhotos", () => {
     const done = rec({ kind: "photo", state: "confirmed", order: 1 });
     const text = rec({ order: 3 });
     expect(pendingPhotos([waiting, rejected, done, text])).toEqual([
-      { id: rejected.id, visitId: "v1", label: "Foto · Checklist", rejected: true, error: "Este item aceita no máximo 1 foto." },
-      { id: waiting.id, visitId: "v1", label: "Foto · Fachada", rejected: false },
+      { id: rejected.id, visitId: "v1", label: "Foto · Checklist", rejected: true, registered: false, error: "Este item aceita no máximo 1 foto." },
+      { id: waiting.id, visitId: "v1", label: "Foto · Fachada", rejected: false, registered: false },
     ]);
+  });
+
+  it("diz se o servidor já registrou a foto (faltam só os bytes)", () => {
+    const registered = { ...rec({ kind: "photo" }), registered: true };
+    expect(pendingPhotos([registered])).toEqual([expect.objectContaining({ id: registered.id, registered: true })]);
+  });
+});
+
+describe("fotos a chegar e o encerramento da Visita", () => {
+  const photo = (extra: Partial<QueueRecord> = {}) => ({ ...rec({ kind: "photo" }), ...extra });
+  const queued = (records: QueueRecord[]) => pendingPhotos(records);
+  const item = (overrides: Partial<PendingItem> = {}): PendingItem => ({ id: "i", kind: "checklist-answer", visitId: "v1", createdAt: "2026-12-19T12:00:00.000Z", label: "Resposta", payload: {}, attempts: 0, ...overrides });
+
+  it("conta as fotos da Visita que ainda vão ao servidor, sem a recusada nem a de outra Visita", () => {
+    const photos = queued([photo(), photo({ registered: true }), photo({ state: "rejected" }), photo({ visitId: "v2" })]);
+    expect(photosArriving(photos, "v1")).toBe(2);
+    expect(photosArriving(photos, "v3")).toBe(0);
+  });
+
+  it("antes de encerrar direto pela rede, o servidor precisa já ter as respostas do Checklist e os registros das fotos", () => {
+    expect(hasFactsToSendBeforeFinish([], [], "v1")).toBe(false);
+    expect(hasFactsToSendBeforeFinish([item()], [], "v1")).toBe(true);
+    expect(hasFactsToSendBeforeFinish([item({ rejected: true }), item({ problem: true }), item({ visitId: "v2" }), item({ kind: "form-record" })], [], "v1")).toBe(false);
+    expect(hasFactsToSendBeforeFinish([], queued([photo()]), "v1")).toBe(true);
+  });
+
+  it("foto já registrada (só faltam os bytes), recusada ou de outra Visita não pede envio antes de encerrar", () => {
+    expect(hasFactsToSendBeforeFinish([], queued([photo({ registered: true }), photo({ state: "rejected" }), photo({ visitId: "v2" })]), "v1")).toBe(false);
+  });
+
+  it("a mensagem de Visita encerrada avisa quantas fotos ainda vão chegar", () => {
+    expect(finishedMessage(0)).toBe("Visita finalizada.");
+    expect(finishedMessage(1)).toBe("Visita finalizada, com 1 foto a chegar ao servidor.");
+    expect(finishedMessage(3)).toBe("Visita finalizada, com 3 fotos a chegar ao servidor.");
+    expect(finishedMessage(2, "Visita encerrada como incompleta")).toBe("Visita encerrada como incompleta, com 2 fotos a chegar ao servidor.");
+    expect(finishedMessage(0, "Visita encerrada como incompleta")).toBe("Visita encerrada como incompleta.");
   });
 });
 

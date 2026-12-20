@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  QUEUE_FORMAT_VERSION, buildRecord, countToSend, discardRecord, orderQueue, placeRecord, readRecords, stampInstant,
+  QUEUE_FORMAT_VERSION, buildRecord, countToSend, discardRecord, neverReachedServer, orderQueue, placeRecord, readRecords, stampInstant,
   type ClockOffset, type QueueRecord,
 } from "../src/offline-queue";
 
@@ -130,6 +130,73 @@ describe("discardRecord (apagar e refazer)", () => {
     const result = discardRecord([item], "nao-existe", removal);
     expect(result.records).toEqual([item]);
     expect(result.dropped).toEqual([]);
+  });
+});
+
+describe("foto já registrada no servidor, com os bytes ainda a caminho (fila-offline/02)", () => {
+  const removal = (target: QueueRecord) => make({ kind: "remove", visitId: target.visitId, payload: { targetId: target.id, targetKind: target.kind } });
+  const photo = (extra: Partial<QueueRecord> = {}): QueueRecord => ({ ...make({ kind: "photo", payload: { photoKind: "facade", sha256: "a".repeat(64), byteSize: 3 } }), ...extra });
+
+  it("a leitura do disco guarda a marca de registrada, e só ela quando for exatamente verdadeira", () => {
+    const registered = photo({ registered: true });
+    const odd = { ...photo(), registered: "sim" };
+    const { records } = readRecords([registered, odd]);
+    expect(records[0]).toMatchObject({ registered: true });
+    expect(records[1]).not.toHaveProperty("registered");
+  });
+
+  it("registrada no servidor, a foto já chegou lá: descartar não é mais 'nunca chegou ao servidor'", () => {
+    for (const state of ["saved", "rejected", "problem"] as const) expect(neverReachedServer(photo({ registered: true, state }))).toBe(false);
+  });
+
+  it("foto salva e ainda sem a marca pode ter chegado: a resposta do lote pode ter se perdido, então só a recusa do servidor prova que ela nunca chegou", () => {
+    expect(neverReachedServer(photo())).toBe(false);
+    expect(neverReachedServer(photo({ state: "problem" }))).toBe(false);
+    expect(neverReachedServer(photo({ state: "rejected" }))).toBe(true);
+    // Os outros tipos seguem como antes: salvo e sem resposta é "nunca chegou".
+    expect(neverReachedServer(make())).toBe(true);
+  });
+
+  it("descartar foto salva (o registro pode estar no servidor sem a fila saber) deixa a remoção, que o servidor trata como duplicada se a foto nunca chegou", () => {
+    const target = photo();
+    const { records, dropped } = discardRecord([target], target.id, removal);
+    expect(dropped).toEqual([target.id]);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ kind: "remove", payload: { targetId: target.id, targetKind: "photo" } });
+  });
+
+  it("foto que o servidor recusou nunca foi registrada lá: descartar só a tira da fila, sem remoção", () => {
+    const target = photo({ state: "rejected" });
+    const { records, dropped } = discardRecord([target], target.id, removal);
+    expect(records).toEqual([]);
+    expect(dropped).toEqual([target.id]);
+  });
+
+  it("descartar foto registrada cria a remoção da foto e tira o registro original (com ele, os bytes) da fila", () => {
+    const target = photo({ registered: true });
+    const { records, dropped } = discardRecord([target], target.id, removal);
+    expect(dropped).toEqual([target.id]);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ kind: "remove", state: "saved", payload: { targetId: target.id, targetKind: "photo" } });
+  });
+
+  it("foto registrada e recusada nos bytes também pede a remoção: o servidor ainda guarda o registro dela", () => {
+    const target = photo({ registered: true, state: "rejected" });
+    expect(discardRecord([target], target.id, removal).records.map((record) => record.kind)).toEqual(["remove"]);
+  });
+
+  it("foto em envio (o registro pode ter chegado) também ganha remoção e perde o registro original", () => {
+    const target = photo({ state: "sending" });
+    const { records, dropped } = discardRecord([target], target.id, removal);
+    expect(records.map((record) => record.kind)).toEqual(["remove"]);
+    expect(dropped).toEqual([target.id]);
+  });
+
+  it("a remoção vai ao final da fila e não mexe nos outros registros", () => {
+    const first = make();
+    const target = photo({ registered: true });
+    const last = make();
+    expect(discardRecord([first, target, last], target.id, removal).records.map((record) => record.kind)).toEqual(["form-record", "form-record", "remove"]);
   });
 });
 

@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api-client";
 import { MemoryQueueStorage, OfflineQueue } from "../src/offline-queue-store";
-import type { FlushHooks, FlushSummary } from "../src/photo-upload";
+import { OFFLINE_MESSAGE } from "../src/photo-upload";
 import {
-  DEVICE_STOP_MESSAGE, HELD_MESSAGE, LOCAL_STOP_MESSAGE, MAX_BATCH_RECORDS, PROBLEM_MIN_ATTEMPTS, SERVER_STOP_MESSAGE, UNSUPPORTED_MESSAGE,
+  LOCAL_STOP_MESSAGE, MAX_BATCH_RECORDS, PROBLEM_MIN_ATTEMPTS, SERVER_STOP_MESSAGE, UNSUPPORTED_MESSAGE,
   type BatchResult, type WireRecord,
 } from "../src/queue-send-rules";
 import {
-  SEND_INTERVAL_MS, SendGate, describeResend, flushVisitPhotos, sendQueue, startAutoSend, webLockFor,
+  SEND_INTERVAL_MS, SendGate, describeResend, sendQueue, startAutoSend, webLockFor,
   type RequestFn, type SendDeps, type SendLock, type SendTrigger,
 } from "../src/queue-sender";
 
@@ -18,15 +18,27 @@ const open = (storage = new MemoryQueueStorage()) => new OfflineQueue({ storage,
 const form = (visitId = "v1", label = "Validade · Leite 1 L") => ({ visitId, kind: "form-record" as const, label, payload: { kind: "validity", quantity: 2 } });
 
 type Call = { url: string; method: string; records: WireRecord[] };
+type PutCall = { url: string; method: string; contentType: string | null; size: number };
+const BYTES_URL = /^\/api\/visits\/[^/]+\/photos\/[^/]+\/bytes$/;
 /**
  * Um servidor de mentira: `answer` decide o resultado de cada registro do lote, na ordem em que chegaram. Como o de verdade, depois da
- * primeira falha passageira (tente depois) deixa os que vêm depois sem processar (`after_failure`).
+ * primeira falha passageira (tente depois) deixa os que vêm depois sem processar (`after_failure`). `bytes` responde (ou lança) a cada
+ * PUT de bytes de foto; sem ele, o servidor aceita os bytes. `log` guarda a ordem das chamadas ("batch", "bytes:<uuid>").
  */
-function fakeServer(answer: (record: WireRecord, index: number, all: WireRecord[]) => Omit<BatchResult, "id">) {
+function fakeServer(answer: (record: WireRecord, index: number, all: WireRecord[]) => Omit<BatchResult, "id">, bytes?: (put: PutCall) => unknown) {
   const calls: Call[] = [];
+  const puts: PutCall[] = [];
+  const log: string[] = [];
   const request = (async (url: string, init?: RequestInit) => {
+    if (BYTES_URL.test(url)) {
+      const put = { url, method: String(init?.method), contentType: new Headers(init?.headers).get("content-type"), size: (init?.body as ArrayBuffer).byteLength };
+      puts.push(put);
+      log.push(`bytes:${url.split("/")[5]}`);
+      return bytes ? bytes(put) : { photo: { id: "p" }, replay: false };
+    }
     const records = (JSON.parse(String(init?.body)) as { records: WireRecord[] }).records;
     calls.push({ url, method: String(init?.method), records });
+    log.push("batch");
     let failed = false;
     const results = records.map((record, index, all) => {
       const result = failed ? { outcome: "retry_later" as const, code: "after_failure" } : answer(record, index, all);
@@ -35,7 +47,7 @@ function fakeServer(answer: (record: WireRecord, index: number, all: WireRecord[
     });
     return { results };
   }) as RequestFn;
-  return { request, calls };
+  return { request, calls, puts, log };
 }
 const accept = () => fakeServer(() => ({ outcome: "accepted" }));
 
@@ -257,43 +269,6 @@ describe("sendQueue (ciclo de envio da fila)", () => {
     expect(summary).toMatchObject({ sent: 1, rejected: 1 });
   });
 
-  it("o encerramento espera as fotos da Visita subirem, depois sai no mesmo ciclo", async () => {
-    const queue = open();
-    const answer = await queue.add({ visitId: "v1", kind: "checklist-answer", label: "resposta", payload: { itemId: "i1" } });
-    const finish = await queue.add({ visitId: "v1", kind: "finish", label: "encerrar", payload: { boxesGenerated: 1 } });
-    const photo = await queue.add({ visitId: "v1", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: new Uint8Array([1]).buffer });
-    const server = accept();
-    const flushed: string[][] = [];
-    const flushPhotos: SendDeps["flushPhotos"] = async (visitIds) => { flushed.push([...visitIds]); await queue.remove(photo.id); return { sent: 1, stop: null }; };
-    const summary = await sendQueue("manual", deps(queue, server.request, { flushPhotos }));
-    expect(server.calls.map((call) => call.records.map((record) => record.id))).toEqual([[answer.id], [finish.id]]);
-    expect(flushed).toEqual([["v1"]]);
-    expect(summary).toMatchObject({ sent: 3, stopped: false });
-    expect((await queue.load()).records).toEqual([]);
-  });
-
-  it("as fotos só sobem depois dos dados e a falha delas para o envio sem apagar o encerramento", async () => {
-    const queue = open();
-    await queue.add(form());
-    await queue.add({ visitId: "v1", kind: "finish", label: "encerrar", payload: { boxesGenerated: 1 } });
-    await queue.add({ visitId: "v1", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: new Uint8Array([1]).buffer });
-    const server = accept();
-    const flushPhotos: SendDeps["flushPhotos"] = async () => ({ sent: 0, stop: { reason: "network", message: "Sem conexão." } });
-    const summary = await sendQueue("manual", deps(queue, server.request, { flushPhotos }));
-    expect(server.calls).toHaveLength(1);
-    expect(summary).toMatchObject({ sent: 1, stopped: true, stopReason: "network", message: "Sem conexão." });
-    expect((await queue.load()).records.map((record) => [record.label, record.state])).toEqual([["encerrar", "saved"], ["Foto · Fachada", "saved"]]);
-  });
-
-  it("só tem foto na fila: sobe as fotos sem chamar o lote", async () => {
-    const queue = open();
-    const photo = await queue.add({ visitId: "v1", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: new Uint8Array([1]).buffer });
-    const server = accept();
-    const flushPhotos: SendDeps["flushPhotos"] = async () => { await queue.remove(photo.id); return { sent: 1, stop: null }; };
-    expect(await sendQueue("manual", deps(queue, server.request, { flushPhotos }))).toMatchObject({ sent: 1 });
-    expect(server.calls).toEqual([]);
-  });
-
   it("resposta do lote sem o resultado de um registro: para e não mexe nele", async () => {
     const queue = open();
     await queue.add(form("v1", "a"));
@@ -376,15 +351,14 @@ describe("sendQueue: falhas locais, respostas estranhas e itens que somem", () =
   it("não manda o próximo lote nem sobe fotos quando a tela já não é a do usuário (saiu ou trocou de conta)", async () => {
     const queue = open();
     for (let index = 0; index < MAX_BATCH_RECORDS + 3; index += 1) await queue.add(form("v1", `item ${index}`));
-    await queue.add({ visitId: "v2", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: new Uint8Array([1]).buffer });
+    const registered = await queue.add({ visitId: "v2", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: new Uint8Array([1]).buffer });
+    await queue.update(registered.id, { registered: true });
     const server = accept();
     let current = true;
-    const flushed: string[][] = [];
     const request = (async (url: string, init?: RequestInit) => { const answer = await server.request(url, init); current = false; return answer; }) as RequestFn;
-    const flushPhotos: SendDeps["flushPhotos"] = async (visitIds) => { flushed.push([...visitIds]); return { sent: 0, stop: null }; };
-    const summary = await sendQueue("manual", deps(queue, request, { isCurrent: () => current, flushPhotos }));
+    const summary = await sendQueue("manual", deps(queue, request, { isCurrent: () => current }));
     expect(server.calls).toHaveLength(1);
-    expect(flushed).toEqual([]);
+    expect(server.puts).toEqual([]);
     expect(summary).toMatchObject({ sent: MAX_BATCH_RECORDS, stopped: true });
     expect((await queue.load()).records).toHaveLength(3 + 1);
   });
@@ -398,80 +372,220 @@ describe("sendQueue: falhas locais, respostas estranhas e itens que somem", () =
   });
 });
 
-describe("sendQueue: encerramento que espera as fotos", () => {
-  const withPhoto = async (queue: OfflineQueue) => {
-    await queue.add({ visitId: "v1", kind: "finish", label: "encerrar", payload: { boxesGenerated: 1 } });
-    return queue.add({ visitId: "v1", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: new Uint8Array([1]).buffer });
+describe("sendQueue: foto em duas etapas (registro no lote, bytes depois)", () => {
+  const photoPayload = { photoKind: "facade", sha256: "a".repeat(64), byteSize: 1, capturedAtClient: T0.toISOString() };
+  const addPhoto = (queue: OfflineQueue, visitId = "v1", withBytes = true) =>
+    queue.add({ visitId, kind: "photo", label: "Foto · Fachada", payload: photoPayload, ...(withBytes ? { blob: new Uint8Array([1]).buffer } : {}) });
+  const addRegistered = async (queue: OfflineQueue, visitId = "v1", withBytes = true) => {
+    const photo = await addPhoto(queue, visitId, withBytes);
+    await queue.update(photo.id, { registered: true });
+    return photo;
   };
 
-  it("o encerramento que continua esperando as fotos mostra por quê, em vez de ficar parado em silêncio", async () => {
+  it("o registro da foto segue no lote na ordem da fila, o encerramento não espera os bytes e os bytes sobem depois", async () => {
     const queue = open();
-    await withPhoto(queue);
-    const flushPhotos: SendDeps["flushPhotos"] = async () => ({ sent: 0, stop: { reason: "network", message: "Sem conexão." } });
-    await sendQueue("manual", deps(queue, accept().request, { flushPhotos }));
-    const finish = (await queue.load()).records.find((record) => record.kind === "finish");
-    expect(finish).toMatchObject({ state: "saved", error: HELD_MESSAGE });
-  });
-
-  it("o encerramento como incompleta espera as fotos e sai no mesmo ciclo, depois delas", async () => {
-    const queue = open();
-    await queue.add({ visitId: "v1", kind: "incomplete", label: "não consegui concluir", payload: { reason: "loja fechada" } });
-    const photo = await queue.add({ visitId: "v1", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: new Uint8Array([1]).buffer });
+    const answer = await queue.add({ visitId: "v1", kind: "checklist-answer", label: "resposta", payload: { itemId: "i1" } });
+    const photo = await addPhoto(queue);
+    const finish = await queue.add({ visitId: "v1", kind: "finish", label: "encerrar", payload: { boxesGenerated: 1 } });
     const server = accept();
-    const flushPhotos: SendDeps["flushPhotos"] = async () => {
-      expect(server.calls).toHaveLength(0);
-      await queue.remove(photo.id);
-      return { sent: 1, stop: null };
-    };
-    const summary = await sendQueue("manual", deps(queue, server.request, { flushPhotos }));
-    expect(server.calls).toHaveLength(1);
-    // A foto (1) e o encerramento (1).
-    expect(summary).toMatchObject({ sent: 2, stopped: false });
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(server.log).toEqual(["batch", `bytes:${photo.id}`]);
+    expect(server.calls[0].records.map((record) => record.id)).toEqual([answer.id, photo.id, finish.id]);
+    expect(server.puts).toEqual([{ url: `/api/visits/v1/photos/${photo.id}/bytes`, method: "PUT", contentType: "image/jpeg", size: 1 }]);
+    // A foto só conta como enviada quando os bytes chegam: resposta, encerramento e a foto.
+    expect(summary).toMatchObject({ sent: 3, already: 0, rejected: 0, stopped: false, message: "" });
     expect((await queue.load()).records).toEqual([]);
   });
 
-  it("sem como subir fotos (sem flushPhotos) o aviso de espera também aparece", async () => {
+  it("sem rede para os bytes: o encerramento já saiu e a foto fica registrada na fila, com o aviso, esperando", async () => {
     const queue = open();
-    await withPhoto(queue);
-    await sendQueue("manual", deps(queue, accept().request));
-    expect((await queue.load()).records.find((record) => record.kind === "finish")?.error).toBe(HELD_MESSAGE);
+    const photo = await addPhoto(queue);
+    await queue.add({ visitId: "v1", kind: "finish", label: "encerrar", payload: { boxesGenerated: 1 } });
+    const server = fakeServer(() => ({ outcome: "accepted" }), () => { throw new TypeError("Failed to fetch"); });
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(summary).toMatchObject({ sent: 1, stopped: true, stopReason: "network" });
+    expect((await queue.load()).records).toEqual([expect.objectContaining({ id: photo.id, kind: "photo", state: "saved", registered: true, attempts: 1, error: OFFLINE_MESSAGE })]);
   });
 
-  it("não regrava o aviso que já está lá", async () => {
+  it("no ciclo seguinte a foto já registrada sobe só os bytes, sem repetir o registro", async () => {
     const queue = open();
-    await withPhoto(queue);
-    await sendQueue("manual", deps(queue, accept().request));
-    const spy = vi.spyOn(queue, "update");
-    await sendQueue("manual", deps(queue, accept().request));
-    expect(spy).not.toHaveBeenCalled();
+    const photo = await addRegistered(queue);
+    const server = accept();
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(server.calls).toEqual([]);
+    expect(server.puts).toHaveLength(1);
+    expect(summary).toMatchObject({ sent: 1, stopped: false });
+    expect((await queue.load()).records).toEqual([]);
+    expect(photo.id).toBeTruthy();
   });
 
-  it("tira o aviso de espera quando as fotos já subiram e o encerramento não saiu por outro motivo", async () => {
+  it("bytes que o servidor já tinha (resposta repetida) contam como 'já estava no servidor' e a foto sai da fila", async () => {
     const queue = open();
-    const photo = await withPhoto(queue);
-    await sendQueue("manual", deps(queue, accept().request));
-    await queue.remove(photo.id);
-    const down = (async () => { throw new TypeError("Failed to fetch"); }) as RequestFn;
-    await sendQueue("manual", deps(queue, down));
-    const finish = (await queue.load()).records[0];
-    expect(finish).toMatchObject({ kind: "finish", state: "saved" });
-    expect(finish.error).toBeUndefined();
+    await addRegistered(queue);
+    const server = fakeServer(() => ({ outcome: "accepted" }), () => ({ photo: { id: "p" }, replay: true }));
+    expect(await sendQueue("manual", deps(queue, server.request))).toMatchObject({ sent: 0, already: 1, stopped: false });
+    expect((await queue.load()).records).toEqual([]);
   });
 
-  it("falha ao gravar o aviso não vira falha do ciclo", async () => {
+  it("recusa de vez nos bytes: a foto fica recusada com o motivo (e continua registrada) e as outras sobem", async () => {
     const queue = open();
-    await withPhoto(queue);
-    vi.spyOn(queue, "update").mockRejectedValue(new Error("disco cheio"));
+    const bad = await addRegistered(queue);
+    const good = await addRegistered(queue);
+    const server = fakeServer(() => ({ outcome: "accepted" }), (put) => {
+      if (put.url.includes(bad.id)) throw new ApiError("A foto é grande demais para enviar. Tire a foto de novo.", 413, [], "too_large");
+      return { photo: { id: "p" }, replay: false };
+    });
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(summary).toMatchObject({ sent: 1, rejected: 1, stopped: false });
+    expect((await queue.load()).records).toEqual([expect.objectContaining({ id: bad.id, state: "rejected", registered: true, error: "A foto é grande demais para enviar. Tire a foto de novo." })]);
+    expect(good.id).not.toBe(bad.id);
+  });
+
+  it("erro do servidor nos bytes e nenhuma subiu: o ciclo para com espera, em vez de repetir sem fim; a foto continua registrada", async () => {
+    const queue = open();
+    const photo = await addRegistered(queue);
+    const server = fakeServer(() => ({ outcome: "accepted" }), () => { throw new ApiError("Falhou", 503); });
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(summary).toMatchObject({ sent: 0, stopped: true, stopReason: "server" });
+    expect((await queue.load()).records).toEqual([expect.objectContaining({ id: photo.id, state: "saved", registered: true, attempts: 1, error: "Falhou" })]);
+  });
+
+  it("se uma foto subiu, a que o servidor mandou tentar depois não derruba o ciclo", async () => {
+    const queue = open();
+    const slow = await addRegistered(queue);
+    await addRegistered(queue);
+    const server = fakeServer(() => ({ outcome: "accepted" }), (put) => {
+      if (put.url.includes(slow.id)) throw new ApiError("Falhou", 503);
+      return { photo: { id: "p" }, replay: false };
+    });
+    expect(await sendQueue("manual", deps(queue, server.request))).toMatchObject({ sent: 1, stopped: false });
+    expect((await queue.load()).records.map((record) => record.id)).toEqual([slow.id]);
+  });
+
+  it("Aparelho barrado nos bytes pausa o envio: só a primeira foto é tentada e nenhuma vira recusada", async () => {
+    const queue = open();
+    await addRegistered(queue);
+    await addRegistered(queue);
+    const server = fakeServer(() => ({ outcome: "accepted" }), () => { throw new ApiError("Peça a Liberação.", 403, [], "device_not_authorized"); });
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(summary).toMatchObject({ stopped: true, stopReason: "device" });
+    expect(server.puts).toHaveLength(1);
+    expect((await queue.load()).records.map((record) => record.state)).toEqual(["saved", "saved"]);
+  });
+
+  it("foto registrada cujos bytes sumiram do aparelho: fica recusada com o aviso, sem chamar o servidor", async () => {
+    const queue = open();
+    const photo = await addRegistered(queue, "v1", false);
+    const server = accept();
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(server.puts).toEqual([]);
+    expect(summary).toMatchObject({ rejected: 1, stopped: false });
+    expect((await queue.load()).records).toEqual([expect.objectContaining({ id: photo.id, state: "rejected", registered: true, error: expect.stringContaining("bytes") })]);
+  });
+
+  it("registro da foto recusado no lote: fica recusada com o motivo e os bytes nem sobem", async () => {
+    const queue = open();
+    const photo = await addPhoto(queue);
+    const server = fakeServer(() => ({ outcome: "refused", code: "max_photos", message: "Este item aceita no máximo 1 foto." }));
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(server.puts).toEqual([]);
+    expect(summary).toMatchObject({ rejected: 1, sent: 0 });
+    expect((await queue.load()).records).toEqual([expect.objectContaining({ id: photo.id, state: "rejected", error: "Este item aceita no máximo 1 foto." })]);
+    expect((await queue.load()).records[0].registered).toBeUndefined();
+  });
+
+  it("falha ao gravar a fila depois que os bytes chegaram: para e avisa, sem se passar por falha de rede; o reenvio é seguro", async () => {
+    const queue = open();
+    await addRegistered(queue);
+    vi.spyOn(queue, "remove").mockRejectedValue(new Error("disco cheio"));
     const failures: string[] = [];
     const summary = await sendQueue("manual", deps(queue, accept().request, { reportFailure: (event) => failures.push(event) }));
-    expect(summary).toMatchObject({ stopped: false });
+    expect(summary).toMatchObject({ stopped: true, stopReason: "server" });
     expect(failures).toEqual(["queue_write_failed"]);
+  });
+
+  it("descartar a foto já registrada pede a remoção dela: o servidor a tira e os bytes não sobem mais", async () => {
+    const queue = open();
+    const photo = await addRegistered(queue);
+    await queue.discard(photo.id);
+    const server = accept();
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(server.puts).toEqual([]);
+    expect(server.calls[0].records).toEqual([expect.objectContaining({ kind: "remove", payload: { targetId: photo.id, targetKind: "photo" } })]);
+    expect(summary).toMatchObject({ sent: 1, stopped: false });
+    expect((await queue.load()).records).toEqual([]);
+  });
+
+  it("foto do Checklist guardada antes da fachada refeita espera: a fachada vai no primeiro lote e a foto no seguinte, no mesmo ciclo", async () => {
+    const queue = open();
+    const checklist = await queue.add({ visitId: "v1", kind: "photo", label: "Foto · Checklist", payload: { ...photoPayload, photoKind: "checklist", checklistItemId: "i1" }, blob: new Uint8Array([1]).buffer });
+    const facade = await addPhoto(queue);
+    const server = accept();
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    expect(server.calls.map((call) => call.records.map((record) => record.id))).toEqual([[facade.id], [checklist.id]]);
+    expect(server.puts).toHaveLength(2);
+    expect(summary).toMatchObject({ sent: 2, rejected: 0, stopped: false });
+    expect((await queue.load()).records).toEqual([]);
+  });
+
+  it("antes de encerrar, o envio só leva os registros: nenhum byte sobe e o que já está registrado fica para o ciclo seguinte", async () => {
+    const queue = open();
+    const answer = await queue.add({ visitId: "v1", kind: "checklist-answer", label: "resposta", payload: { itemId: "i1" } });
+    const registered = await addRegistered(queue);
+    const fresh = await addPhoto(queue);
+    const server = accept();
+    const summary = await sendQueue("before-finish", deps(queue, server.request));
+    expect(server.puts).toEqual([]);
+    expect(server.calls[0].records.map((record) => record.id)).toEqual([answer.id, fresh.id]);
+    expect(summary).toMatchObject({ sent: 1, stopped: false });
+    expect((await queue.load()).records.map((record) => [record.id, record.registered === true])).toEqual([[registered.id, true], [fresh.id, true]]);
+  });
+
+  it("antes de encerrar, fotos que só esperam os bytes não são motivo para um ciclo: devolve null sem chamar o servidor", async () => {
+    const queue = open();
+    await addRegistered(queue);
+    const server = accept();
+    expect(await sendQueue("before-finish", deps(queue, server.request))).toBeNull();
+    expect(server.log).toEqual([]);
+  });
+
+  it("antes de encerrar, o envio ignora a espera crescente e a pausa, como o toque da pessoa", () => {
+    const gate = new SendGate();
+    gate.begin("manual", 10_000_000);
+    gate.end({ reason: "session", message: "Sua sessão expirou." }, 10_000_000);
+    expect(gate.begin("visible", 10_000_001)).toBe(false);
+    expect(gate.begin("before-finish", 10_000_001)).toBe(true);
+  });
+
+  it("foto descartada no meio da passada de bytes não vira 'recusada' no resumo", async () => {
+    const queue = open();
+    const first = await addRegistered(queue);
+    const second = await addRegistered(queue);
+    // Enquanto os bytes da primeira sobem, a pessoa descarta a segunda: a passada ainda a tem na lista que leu.
+    const server = fakeServer(() => ({ outcome: "accepted" }), () => { void queue.discard(second.id); return { replay: false }; });
+    const summary = await sendQueue("manual", deps(queue, server.request));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(server.puts).toHaveLength(1);
+    expect(summary).toMatchObject({ sent: 1, rejected: 0 });
+    expect((await queue.load()).records).toEqual([expect.objectContaining({ kind: "remove", payload: { targetId: second.id, targetKind: "photo" } })]);
+    expect(first.id).toBeTruthy();
   });
 });
 
 describe("SendGate: espera crescente e o relógio do aparelho", () => {
   const T = 10_000_000;
   const fail = { reason: "network" as const, message: "Sem conexão." };
+
+  it("tirar uma foto tenta já, mesmo na espera crescente ou com a fila pausada", () => {
+    const gate = new SendGate();
+    gate.begin("manual", T);
+    gate.end(fail, T);
+    expect(gate.begin("interval", T + 1)).toBe(false);
+    expect(gate.begin("photo-taken", T + 1)).toBe(true);
+    gate.end({ reason: "session", message: "Sua sessão expirou." }, T + 2);
+    expect(gate.begin("visible", T + 3)).toBe(false);
+    expect(gate.begin("photo-taken", T + 3)).toBe(true);
+  });
 
   it("depois de uma falha, o envio automático espera; o do toque da pessoa não", () => {
     const gate = new SendGate();
@@ -573,62 +687,6 @@ describe("trava entre abas (lock)", () => {
 });
 
 type SendSummaryOrNull = Awaited<ReturnType<typeof sendQueue>>;
-
-describe("flushVisitPhotos (fotos de cada Visita para o ciclo)", () => {
-  const summary = (partial: Partial<FlushSummary>): FlushSummary => ({ sent: 0, failed: 0, stoppedBy: null, ...partial });
-  const entry = { clientId: "c" } as never;
-
-  it("soma o que subiu de todas as Visitas", async () => {
-    const flush = async (visitId: string) => summary({ sent: visitId === "v1" ? 2 : 1 });
-    expect(await flushVisitPhotos(["v1", "v2"], flush)).toEqual({ sent: 3, stop: null });
-  });
-
-  it("para na primeira falha que derruba as próximas e diz o motivo", async () => {
-    const seen: string[] = [];
-    const flush = async (visitId: string) => { seen.push(visitId); return summary({ sent: 1, stoppedBy: "offline" }); };
-    const result = await flushVisitPhotos(["v1", "v2"], flush);
-    expect(seen).toEqual(["v1"]);
-    expect(result).toMatchObject({ sent: 1, stop: { reason: "network" } });
-  });
-
-  it("Aparelho não liberado para o envio de fotos como Aparelho, não como sessão", async () => {
-    const result = await flushVisitPhotos(["v1"], async () => summary({ stoppedBy: "device" }));
-    expect(result.stop).toEqual({ reason: "device", message: DEVICE_STOP_MESSAGE });
-  });
-
-  it("foto que o servidor mandou tentar depois e nenhuma subiu: o ciclo para com espera, em vez de repetir sem fim", async () => {
-    const flush = async (_visitId: string, hooks: FlushHooks) => {
-      hooks.onFailed?.(entry, { status: "retry", reason: "server", message: "facade_required" });
-      return summary({ failed: 1 });
-    };
-    expect(await flushVisitPhotos(["v1"], flush)).toMatchObject({ sent: 0, stop: { reason: "server" } });
-  });
-
-  it("se alguma subiu, a que ficou para depois não conta como falha do ciclo", async () => {
-    const flush = async (_visitId: string, hooks: FlushHooks) => {
-      hooks.onFailed?.(entry, { status: "retry", reason: "server", message: "hash_mismatch" });
-      return summary({ sent: 1, failed: 1 });
-    };
-    expect(await flushVisitPhotos(["v1"], flush)).toEqual({ sent: 1, stop: null });
-  });
-
-  it("foto recusada de vez não segura o envio (só descartar)", async () => {
-    const flush = async (_visitId: string, hooks: FlushHooks) => {
-      hooks.onFailed?.(entry, { status: "rejected", message: "formato", code: null });
-      return summary({ failed: 1 });
-    };
-    expect(await flushVisitPhotos(["v1"], flush)).toEqual({ sent: 0, stop: null });
-  });
-
-  it("não sobe a próxima Visita se a tela já não é a do usuário", async () => {
-    const seen: string[] = [];
-    let current = true;
-    const flush = async (visitId: string) => { seen.push(visitId); current = false; return summary({ sent: 1 }); };
-    const result = await flushVisitPhotos(["v1", "v2"], flush, () => current);
-    expect(seen).toEqual(["v1"]);
-    expect(result).toMatchObject({ sent: 1, stop: { reason: "network" } });
-  });
-});
 
 describe("describeResend", () => {
   const base = { sent: 0, already: 0, rejected: 0, unsupported: 0, problems: 0, stopped: false, message: "" };

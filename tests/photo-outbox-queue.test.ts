@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { MemoryQueueStorage, OfflineQueue } from "../src/offline-queue-store";
 import { countToSend } from "../src/offline-queue";
 import { newOutboxEntry, QueueOutboxStore, type OutboxEntry } from "../src/photo-outbox";
-import { flushOutbox } from "../src/photo-upload";
 import type { VisitPhotosSnapshot } from "../src/visit-photos-model";
 
 let clock = Date.parse("2026-12-19T12:00:00.000Z");
@@ -39,35 +38,59 @@ describe("QueueOutboxStore (fotos na fila única)", () => {
     expect((await store.list("v1")).map((photo) => photo.clientId)).toEqual(["c", "a"]);
   });
 
-  it("registrar a falha de uma tentativa atualiza o registro sem regravar os bytes", async () => {
-    let blobWrites = 0;
-    class Counting extends MemoryQueueStorage { async putBlob(id: string, bytes: ArrayBuffer) { blobWrites += 1; await super.putBlob(id, bytes); } }
-    const storage = new Counting();
-    const queue = new OfflineQueue({ storage, userId: "u1" });
-    const store = new QueueOutboxStore(queue, storage);
-    const first = entry();
-    await store.put(first);
-    await store.put({ ...first, attempts: 1, lastError: "Sem conexão" });
-    expect(blobWrites).toBe(1);
-    expect((await store.list("v1"))[0]).toMatchObject({ attempts: 1, lastError: "Sem conexão", permanent: false });
-  });
-
-  it("recusa definitiva do servidor vira estado 'recusado' e continua guardada", async () => {
-    const { store, queue } = setup();
-    const first = entry();
-    await store.put(first);
-    await store.put({ ...first, attempts: 1, lastError: "Formato inválido", permanent: true });
-    expect((await store.list("v1"))[0].permanent).toBe(true);
-    expect((await queue.load()).records[0].state).toBe("rejected");
-  });
-
-  it("foto confirmada (removida) sai da fila e do aparelho", async () => {
+  it("lê da fila o que o envio gravou: tentativas, último erro e se o servidor recusou de vez", async () => {
     const { store, queue } = setup();
     await store.put(entry());
-    await store.remove("p1");
+    await queue.update("p1", { attempts: 2, error: "Sem conexão" });
+    expect((await store.list("v1"))[0]).toMatchObject({ attempts: 2, lastError: "Sem conexão", permanent: false });
+    await queue.update("p1", { state: "rejected", error: "Formato inválido" });
+    expect((await store.list("v1"))[0]).toMatchObject({ lastError: "Formato inválido", permanent: true });
+  });
+
+  it("descartar foto que o servidor recusou a tira do aparelho, com os bytes e sem pedido de remoção", async () => {
+    const { store, queue } = setup();
+    await store.put(entry());
+    await queue.update("p1", { state: "rejected", error: "Tire primeiro a foto da fachada." });
+    await store.discard("p1");
     expect(await store.list("v1")).toEqual([]);
     expect((await queue.load()).records).toEqual([]);
     expect(await queue.blob("p1")).toBeUndefined();
+  });
+
+  it("descartar foto salva tira a foto e os bytes do aparelho, e deixa o pedido de remoção: o registro pode ter chegado sem a resposta chegar", async () => {
+    const { store, queue } = setup();
+    await store.put(entry());
+    await store.discard("p1");
+    expect(await store.list("v1")).toEqual([]);
+    expect(await queue.blob("p1")).toBeUndefined();
+    expect((await queue.load()).records).toEqual([expect.objectContaining({ kind: "remove", payload: { targetId: "p1", targetKind: "photo" } })]);
+  });
+
+  it("foto recusada porque os bytes sumiram do aparelho continua na lista, sem bytes, para a pessoa descartar", async () => {
+    const { store, queue, storage } = setup();
+    await store.put(entry());
+    await queue.update("p1", { registered: true, state: "rejected", error: "Os bytes desta foto não estão mais neste aparelho. Descarte a foto e tire outra." });
+    await storage.removeBlob("p1");
+    const [read] = await store.list("v1");
+    expect(read).toMatchObject({ clientId: "p1", permanent: true, lastError: expect.stringContaining("Descarte a foto") });
+    expect(read.bytes.byteLength).toBe(0);
+  });
+
+  it("foto salva sem os bytes (que não é recusada) não entra na lista: não há o que mostrar nem enviar", async () => {
+    const { store, storage } = setup();
+    await store.put(entry());
+    await storage.removeBlob("p1");
+    expect(await store.list("v1")).toEqual([]);
+  });
+
+  it("descartar foto que o servidor já registrou tira a foto e os bytes do aparelho e deixa o pedido de remoção na fila", async () => {
+    const { store, queue } = setup();
+    await store.put(entry());
+    await queue.update("p1", { registered: true });
+    await store.discard("p1");
+    expect(await store.list("v1")).toEqual([]);
+    expect(await queue.blob("p1")).toBeUndefined();
+    expect((await queue.load()).records).toEqual([expect.objectContaining({ kind: "remove", visitId: "v1", payload: { targetId: "p1", targetKind: "photo" } })]);
   });
 
   it("guarda e devolve a última visão da Visita para abrir sem rede", async () => {
@@ -84,20 +107,6 @@ describe("QueueOutboxStore (fotos na fila única)", () => {
     const store = new QueueOutboxStore(new OfflineQueue({ storage, userId: "u1" }), storage);
     await expect(store.put(entry())).rejects.toThrow(/neste aparelho/);
     expect(await store.list("v1")).toEqual([]);
-  });
-
-  it("o envio das fotos continua funcionando em cima da fila: enviada sai, falha de rede fica", async () => {
-    const { store, queue } = setup();
-    await store.put(entry({ clientId: "ok" }));
-    await store.put(entry({ clientId: "falha", kind: "checklist", checklistItemId: "i1" }));
-    const send = (async (_url: string, init?: RequestInit) => {
-      const form = init?.body as FormData;
-      if (form.get("clientId") === "falha") throw new TypeError("Failed to fetch");
-      return { photo: { id: "srv1", kind: "facade", checklistItemId: null, capturedAt: "2026-12-19T12:00:00.000Z" } };
-    }) as never;
-    const summary = await flushOutbox(store, "v1", send);
-    expect(summary).toMatchObject({ sent: 1, failed: 1 });
-    expect((await queue.load()).records.map((record) => [record.id, record.state, record.attempts])).toEqual([["falha", "saved", 1]]);
   });
 
   it("informa se a fila é durável", () => {
@@ -119,16 +128,6 @@ describe("QueueOutboxStore (fotos na fila única)", () => {
     await queue.add({ id: "antiga", visitId: "v1", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade", checklistItemId: null, sha256: "abc", byteSize: 3, capturedAtClient: "2026-12-19T12:00:00.000Z" }, blob: new Uint8Array([1, 2, 3]).buffer });
     release();
     expect((await reading).map((photo) => photo.clientId)).toEqual(["antiga"]);
-  });
-
-  it("registrar a falha de uma foto que acabou de ser confirmada e removida não a recoloca na fila", async () => {
-    const { store, queue } = setup();
-    const first = entry();
-    await store.put(first);
-    await store.remove("p1"); // outro envio da mesma foto já foi confirmado
-    await store.put({ ...first, attempts: 1, lastError: "Visita já tem foto", permanent: true });
-    expect(await store.list("v1")).toEqual([]);
-    expect((await queue.load()).records).toEqual([]);
   });
 
   it("avisa quem olha as fotos quando a fila muda por outro caminho", async () => {

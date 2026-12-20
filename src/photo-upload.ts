@@ -1,24 +1,23 @@
 /**
- * Envio das fotos da fila local para `POST /api/visits/:id/photos`.
+ * Envio dos bytes das fotos da fila local, para `PUT /api/visits/:id/photos/:clientId/bytes`.
  *
- * Cada recusa vira uma de três saídas: enviada, tentar de novo (rede, sessão, armazenamento cheio, erro do servidor:
- * a foto continua na fila) ou recusada de vez (o servidor disse que esta foto nunca vai ser aceita: só descartar).
- * O `clientId` torna o reenvio seguro: o servidor devolve a foto original se a primeira resposta se perdeu.
+ * A foto vai em duas etapas: o registro (hash e tamanho) segue pelo lote da fila, junto dos outros fatos; os bytes sobem depois, por
+ * aqui, uma foto por requisição. Cada recusa vira uma de três saídas: enviada, tentar de novo (rede, sessão, armazenamento cheio,
+ * erro do servidor: a foto continua na fila) ou recusada de vez (o servidor disse que estes bytes nunca vão ser aceitos: só descartar).
+ * O servidor guarda os bytes uma vez só: repetir o envio devolve o resultado original (`replay`).
  */
-import { ApiError, isNetworkFailure, requestJson } from "./api-client";
-import { sortForUpload, type OutboxEntry, type OutboxStore } from "./photo-outbox";
+import { ApiError, UPLOAD_TIMEOUT_MS, isNetworkFailure, requestJson } from "./api-client";
 import { DEVICE_CODES } from "./queue-send-rules";
-import type { ServerPhoto } from "./visit-photos-model";
 
 /** `device`: o Aparelho ainda não pode enviar (Liberação, troca de senha ou segundo fator pendentes); a foto espera, não é recusada. */
 export type RetryReason = "offline" | "session" | "device" | "storage_full" | "server";
 
 export type UploadOutcome =
-  | { status: "sent"; photo: ServerPhoto; replay: boolean }
+  | { status: "sent"; replay: boolean }
   | { status: "retry"; reason: RetryReason; message: string }
   | { status: "rejected"; message: string; code: string | null };
 
-export type SendRequest = <T>(url: string, init?: RequestInit) => Promise<T>;
+export type SendRequest = <T>(url: string, init?: RequestInit & { timeoutMs?: number }) => Promise<T>;
 
 export const OFFLINE_MESSAGE = "Sem conexão com a internet. A foto está guardada neste aparelho; toque em Tentar de novo quando o sinal voltar.";
 export const SESSION_MESSAGE = "Sua sessão expirou. Entre de novo; a foto continua guardada neste aparelho.";
@@ -31,79 +30,24 @@ export function classifyUploadError(error: unknown): Exclude<UploadOutcome, { st
   // O servidor barra o Aparelho (não a foto): quando for liberado os mesmos bytes sobem, então não é recusa definitiva.
   if (error.status === 403 && code && DEVICE_CODES.has(code)) return { status: "retry", reason: "device", message: error.message };
   if (error.status === 507 || code === "storage_full") return { status: "retry", reason: "storage_full", message: error.message };
-  // A fachada ainda não chegou (ou chegou fora de ordem): a ordem de envio resolve sozinha na próxima rodada.
-  if (code === "facade_required" || code === "hash_mismatch") return { status: "retry", reason: "server", message: error.message };
+  // Bytes que chegaram diferentes do registro (cortados ou trocados no caminho): os mesmos bytes, mandados de novo, podem chegar inteiros.
+  if (code === "size_mismatch" || code === "hash_mismatch") return { status: "retry", reason: "server", message: error.message };
   if (error.status === 408 || error.status === 429 || error.status >= 500) return { status: "retry", reason: "server", message: error.message || SERVER_MESSAGE };
   if (error.status === 413) return { status: "rejected", message: error.message, code: code ?? "too_large" };
-  // Qualquer outra recusa 4xx (formato, máximo do item, Visita encerrada, duplicada...) é definitiva: os mesmos bytes dão o mesmo resultado.
+  // Qualquer outra recusa 4xx (formato, foto que o servidor não tem mais...) é definitiva: os mesmos bytes dão o mesmo resultado.
   return { status: "rejected", message: error.message, code };
 }
 
-/** Monta o multipart. O `File` leva o nome só para o servidor reconhecer a parte; o conteúdo é o JPEG já reduzido. */
-export function buildUploadForm(entry: OutboxEntry): FormData {
-  const form = new FormData();
-  form.set("kind", entry.kind);
-  if (entry.checklistItemId) form.set("checklistItemId", entry.checklistItemId);
-  form.set("clientId", entry.clientId);
-  form.set("sha256", entry.sha256);
-  form.set("capturedAt", entry.capturedAtClient);
-  form.set("photo", new File([entry.bytes], `${entry.clientId}.jpg`, { type: "image/jpeg" }));
-  return form;
-}
+export type PhotoBytes = { visitId: string; clientId: string; bytes: ArrayBuffer };
 
-export async function uploadPhoto(entry: OutboxEntry, send: SendRequest = requestJson): Promise<UploadOutcome> {
+/** Sobe os bytes (o JPEG já reduzido) de uma foto que o servidor já registrou. */
+export async function uploadPhotoBytes(photo: PhotoBytes, send: SendRequest = requestJson): Promise<UploadOutcome> {
+  const url = `/api/visits/${encodeURIComponent(photo.visitId)}/photos/${encodeURIComponent(photo.clientId)}/bytes`;
   try {
-    const response = await send<{ photo: ServerPhoto; replay?: boolean }>(`/api/visits/${entry.visitId}/photos`, { method: "POST", body: buildUploadForm(entry) });
-    return { status: "sent", photo: response.photo, replay: Boolean(response.replay) };
+    // Fotos sobem em rede móvel lenta: o limite de uma mutação comum cortaria o envio no meio.
+    const response = await send<{ replay?: boolean } | undefined>(url, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: photo.bytes, timeoutMs: UPLOAD_TIMEOUT_MS });
+    return { status: "sent", replay: Boolean(response?.replay) };
   } catch (error) {
     return classifyUploadError(error);
   }
-}
-
-export type FlushHooks = {
-  onSent?: (entry: OutboxEntry, photo: ServerPhoto) => void;
-  onProgress?: (entry: OutboxEntry, state: "uploading") => void;
-  onFailed?: (entry: OutboxEntry, outcome: Exclude<UploadOutcome, { status: "sent" }>) => void;
-};
-
-export type FlushSummary = { sent: number; failed: number; stoppedBy: RetryReason | null };
-
-/** Um envio por vez por fila e Visita: a tela da Visita e o "Reenviar" não podem mandar a mesma foto ao mesmo tempo. */
-const flushChains = new WeakMap<OutboxStore, Map<string, Promise<unknown>>>();
-
-/**
- * Envia as fotos da Visita uma a uma, fachada primeiro. Para na primeira falha que também derrubaria as próximas
- * (sem rede, sessão expirada, armazenamento cheio). Foto já marcada como recusada de vez não é reenviada.
- * Dois pedidos para a mesma Visita e a mesma fila esperam um ao outro; o segundo só lê a fila depois de o primeiro terminar.
- */
-export function flushOutbox(store: OutboxStore, visitId: string, send: SendRequest = requestJson, hooks: FlushHooks = {}): Promise<FlushSummary> {
-  let chains = flushChains.get(store);
-  if (!chains) { chains = new Map(); flushChains.set(store, chains); }
-  const run = (chains.get(visitId) ?? Promise.resolve()).then(() => flushVisit(store, visitId, send, hooks));
-  const tail = run.then(() => undefined, () => undefined);
-  chains.set(visitId, tail);
-  const known = chains;
-  void tail.then(() => { if (known.get(visitId) === tail) known.delete(visitId); });
-  return run;
-}
-
-async function flushVisit(store: OutboxStore, visitId: string, send: SendRequest, hooks: FlushHooks): Promise<FlushSummary> {
-  const entries = sortForUpload((await store.list(visitId)).filter((entry) => !entry.permanent));
-  let sent = 0;
-  let failed = 0;
-  for (const entry of entries) {
-    hooks.onProgress?.(entry, "uploading");
-    const outcome = await uploadPhoto(entry, send);
-    if (outcome.status === "sent") {
-      await store.remove(entry.clientId);
-      hooks.onSent?.(entry, outcome.photo);
-      sent += 1;
-      continue;
-    }
-    failed += 1;
-    await store.put({ ...entry, attempts: entry.attempts + 1, lastError: outcome.message, permanent: outcome.status === "rejected" });
-    hooks.onFailed?.(entry, outcome);
-    if (outcome.status === "retry" && outcome.reason !== "server") return { sent, failed, stoppedBy: outcome.reason };
-  }
-  return { sent, failed, stoppedBy: null };
 }

@@ -1,12 +1,13 @@
 /**
  * Regras do envio da fila do Promotor (spec fila-offline, tarefa 02), lado do aparelho e sem acesso a disco nem rede.
  *
- * O envio manda os registros leves em lotes (`POST /api/queue/batch`), na ordem de criação, e cada resposta do servidor diz o
+ * O envio manda os registros em lotes (`POST /api/queue/batch`), na ordem de criação, e cada resposta do servidor diz o
  * que fazer com o registro: sair da fila (aceito ou duplicado), ficar recusado com o motivo, esperar (tente depois) ou ficar como
- * está (tipo que o servidor ainda não trata). Este módulo decide isso; quem grava na fila e chama a rede é `queue-sender.ts`.
+ * está (tipo que o servidor ainda não trata). A foto vai em duas etapas: o registro dela (hash, tamanho) segue no lote, como qualquer
+ * fato, e só depois os bytes sobem, um por requisição. Este módulo decide isso; quem grava na fila e chama a rede é `queue-sender.ts`.
  */
 import { ApiError, isNetworkFailure } from "./api-client";
-import { orderQueue, type QueueKind, type QueueRecord } from "./offline-queue";
+import { orderQueue, type QueueRecord } from "./offline-queue";
 import type { RecordPatch } from "./offline-queue-store";
 import { MAX_BATCH_RECORDS, type BatchOutcome } from "./queue-batch";
 
@@ -28,7 +29,6 @@ export const SERVER_STOP_MESSAGE = "O servidor não respondeu direito agora. Ten
 export const TIMEOUT_STOP_MESSAGE = "A conexão está lenta e o servidor não respondeu a tempo. Nada se perdeu; o envio tenta de novo.";
 export const LOCAL_STOP_MESSAGE = "Não foi possível ler ou gravar a fila neste aparelho agora. O que não saiu continua guardado.";
 export const UNSUPPORTED_MESSAGE = "O servidor ainda não aceita este tipo de registro; ele continua guardado neste aparelho.";
-export const HELD_MESSAGE = "Aguardando as fotos desta Visita chegarem ao servidor; veja o motivo nas fotos.";
 const REFUSED_MESSAGE = "O servidor recusou este registro.";
 
 /** Mesmos códigos que o servidor trata como "a fila toda espera" (`PAUSE_CODES` em `queue-batch.ts`). */
@@ -44,26 +44,36 @@ export type Selection = {
   batch: QueueRecord[];
   /** Sem UUID válido: um só deles faria o servidor recusar o lote inteiro, então nunca entram. */
   invalid: QueueRecord[];
-  /** Encerramentos esperando as fotos da própria Visita chegarem ao servidor. */
-  held: QueueRecord[];
 };
 
 /**
- * Encerramentos que esperam as fotos da própria Visita. O completo, porque o servidor só aceita encerrar com as fotos já registradas e
- * recusar seria definitivo para um registro certo. O "não consegui concluir", porque depois de fechada a Visita o servidor recusa a foto
- * (409 `visit_closed`) e essa recusa é definitiva: a foto tirada antes seria perdida, e a fachada ainda na fila geraria revisão falsa.
+ * Escolhe o que mandar agora, tudo na ordem da fila. O registro da foto entra aqui como qualquer fato, e por isso o encerramento da
+ * Visita não espera os bytes: o servidor encerra pelos registros, e o registro da foto vem antes do encerramento. A foto que o servidor
+ * já registrou não volta ao lote (`selectPhotoBytes`).
  */
-const HOLDS_FOR_PHOTOS: readonly QueueKind[] = ["finish", "incomplete"];
-
-/** Escolhe o que mandar agora. Foto não vai aqui (sobe uma por requisição, depois dos dados); os encerramentos de `HOLDS_FOR_PHOTOS` esperam as dela. */
 export function selectForBatch(records: readonly QueueRecord[], skip: ReadonlySet<string>): Selection {
-  const waitingPhotoVisits = new Set(records.filter((record) => record.kind === "photo" && SENDABLE_STATES.includes(record.state)).map((record) => record.visitId));
-  const candidates = orderQueue(records.filter((record) => record.kind !== "photo" && SENDABLE_STATES.includes(record.state) && !skip.has(record.id)));
-  const invalid = candidates.filter((record) => !UUID.test(record.id));
-  const valid = candidates.filter((record) => UUID.test(record.id));
-  const held = valid.filter((record) => HOLDS_FOR_PHOTOS.includes(record.kind) && waitingPhotoVisits.has(record.visitId));
-  return { batch: valid.filter((record) => !held.includes(record)), invalid, held };
+  const candidates = holdForFacade(orderQueue(records.filter((record) => SENDABLE_STATES.includes(record.state) && !skip.has(record.id) && !(record.kind === "photo" && record.registered === true))));
+  return { batch: candidates.filter((record) => UUID.test(record.id)), invalid: candidates.filter((record) => !UUID.test(record.id)) };
 }
+
+const isFacade = (record: QueueRecord): boolean => record.kind === "photo" && record.payload.photoKind === "facade";
+
+/**
+ * O servidor recusa para sempre a foto de item do Checklist sem fachada (`facade_required`, e reenviar o mesmo UUID devolve a recusa guardada).
+ * Quem descarta a fachada e tira outra depois de já ter fotos do Checklist na fila deixa a fachada nova com ordem maior que a delas. Essas fotos
+ * esperam no aparelho enquanto a fachada da mesma Visita ainda vai ao servidor; entram no lote seguinte, com a fachada já registrada. Fachada
+ * recusada ou com problema não segura ninguém: aí o servidor julga a foto e a recusa é a verdadeira.
+ */
+function holdForFacade(ordered: readonly QueueRecord[]): QueueRecord[] {
+  const pendingFacades = new Set(ordered.filter(isFacade).map((record) => record.visitId));
+  if (pendingFacades.size === 0) return [...ordered];
+  const laterFacade = (record: QueueRecord, index: number) => ordered.slice(index + 1).some((other) => isFacade(other) && other.visitId === record.visitId);
+  return ordered.filter((record, index) => !(record.kind === "photo" && !isFacade(record) && laterFacade(record, index)));
+}
+
+/** As fotos que o servidor já registrou e esperam os bytes, na ordem da fila. Foto recusada de vez não sobe. */
+export const selectPhotoBytes = (records: readonly QueueRecord[]): QueueRecord[] =>
+  orderQueue(records.filter((record) => record.kind === "photo" && record.registered === true && SENDABLE_STATES.includes(record.state)));
 
 export const toWireRecord = (record: QueueRecord): WireRecord => ({
   id: record.id, kind: record.kind, visitId: record.visitId, formatVersion: record.formatVersion,
@@ -115,6 +125,11 @@ export function planResults(chunk: readonly QueueRecord[], results: readonly Bat
     const result = answers.get(record.id.toLowerCase());
     if (!result) { plan.stop = { reason: "server", message: SERVER_STOP_MESSAGE }; break; }
     if (result.outcome === "accepted" || result.outcome === "duplicate") {
+      if (record.kind === "photo") {
+        // O servidor tem o registro da foto; faltam os bytes. Ela sai da fila quando eles chegarem (e é lá que conta como enviada).
+        plan.changes.push({ id: record.id, patch: { registered: true, error: null, attempts: 0, firstFailedAt: null } });
+        continue;
+      }
       plan.changes.push({ id: record.id, remove: true });
       if (result.outcome === "accepted") plan.sent += 1; else plan.already += 1;
     } else if (result.outcome === "refused") {
@@ -186,6 +201,3 @@ export function readResults(response: unknown): BatchResult[] {
   }
   return results;
 }
-
-/** Encerramentos segurados à espera de fotos que ainda não dizem por quê: a espera não pode ser silenciosa. */
-export const heldNeedingMessage = (held: readonly QueueRecord[]): QueueRecord[] => held.filter((record) => record.error !== HELD_MESSAGE);

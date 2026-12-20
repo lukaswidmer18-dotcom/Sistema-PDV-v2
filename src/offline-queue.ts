@@ -47,6 +47,11 @@ export type QueueRecord = {
   error?: string;
   /** Identificador do item nas caixas antigas; impede converter o mesmo item duas vezes. */
   legacyId?: string;
+  /**
+   * Só em foto: o servidor já tem o registro dela (aceito ou duplicado em `photo-records`) e falta subir os bytes, por rota própria.
+   * Foto registrada não volta ao lote; sai da fila quando os bytes chegam. Descartá-la antes disso pede a remoção do registro.
+   */
+  registered?: boolean;
 };
 
 export type NewRecordInput = {
@@ -88,10 +93,19 @@ export function buildRecord(input: NewRecordInput): QueueRecord {
 export type Placement = { records: QueueRecord[]; dropped: string[] };
 
 const CLOSING_KINDS: readonly QueueKind[] = ["finish", "incomplete"];
-/** Só o que nunca chegou ao servidor pode ser trocado ou apagado; o que está em envio ou já confirmado fica como está. */
-export const neverReachedServer = (record: Pick<QueueRecord, "state">): boolean => record.state === "saved" || record.state === "rejected" || record.state === "problem";
+/**
+ * Só o que nunca chegou ao servidor pode ser trocado ou apagado; o que está em envio, já confirmado ou com o registro aceito (foto) fica como está.
+ * A foto é mais cautelosa: ela conta nos limites da Visita (máximo por item, uma fachada) e, se o registro chegou e a resposta do lote se perdeu,
+ * o servidor guarda uma foto que o aparelho não sabe que existe. Por isso a foto salva, mesmo sem a marca de registrada, pode ter chegado; só a
+ * recusa do servidor prova que não. Descartar uma foto assim deixa a remoção, que o servidor trata como duplicada se a foto nunca chegou.
+ */
+export const neverReachedServer = (record: Pick<QueueRecord, "kind" | "state" | "registered">): boolean => {
+  if (record.registered === true) return false;
+  if (record.kind === "photo") return record.state === "rejected";
+  return record.state === "saved" || record.state === "rejected" || record.state === "problem";
+};
 
-type Replaceable = Pick<QueueRecord, "id" | "kind" | "visitId" | "state" | "payload">;
+type Replaceable = Pick<QueueRecord, "id" | "kind" | "visitId" | "state" | "payload" | "registered">;
 
 /** O `record` novo toma o lugar do `candidate` já guardado (mesmo UUID, mesma pergunta do Checklist ou mesmo encerramento da Visita)? */
 export function supersededBy(candidate: Replaceable, record: Replaceable): boolean {
@@ -116,12 +130,18 @@ export function placeRecord(records: readonly QueueRecord[], record: QueueRecord
 
 /**
  * Apagar e refazer. Item que nunca chegou ao servidor sai da fila antes do envio; item em envio ou já confirmado fica e a
- * fila ganha um registro de remoção (criado por `removal`, que recebe o item e devolve o registro novo).
+ * fila ganha um registro de remoção (criado por `removal`, que recebe o item e devolve o registro novo). A foto é diferente: o
+ * registro dela sai da fila de qualquer jeito (com os bytes, que não devem mais subir) e só a remoção fica, para o servidor
+ * tirar o registro que já tenha aceitado (ver `neverReachedServer`: só a foto recusada sai sem remoção).
  */
 export function discardRecord(records: readonly QueueRecord[], id: string, removal: (target: QueueRecord) => QueueRecord): Placement {
   const target = records.find((record) => record.id === id);
   if (!target) return { records: [...records], dropped: [] };
   if (neverReachedServer(target)) return { records: records.filter((record) => record.id !== id), dropped: [id] };
+  if (target.kind === "photo") {
+    const placed = placeRecord(records.filter((record) => record.id !== id), removal(target));
+    return { records: placed.records, dropped: [id, ...placed.dropped] };
+  }
   return placeRecord(records, removal(target));
 }
 
@@ -139,7 +159,7 @@ const isIso = (value: unknown): value is string => typeof value === "string" && 
 /** Valida um item lido do disco. Devolve o registro (com os campos opcionais completados) ou o motivo de ele ser inválido. */
 function parseRecord(value: unknown): QueueRecord | string {
   if (!isRecord(value)) return "o item guardado não é um registro";
-  const { id, userId, visitId, sequence, order, kind, state, formatVersion, rawAt, correctedAt, label, payload, attempts, firstFailedAt, error, legacyId } = value;
+  const { id, userId, visitId, sequence, order, kind, state, formatVersion, rawAt, correctedAt, label, payload, attempts, firstFailedAt, error, legacyId, registered } = value;
   if (typeof id !== "string" || !id) return "sem identificador";
   if (typeof userId !== "string" || !userId) return "sem usuário";
   if (typeof visitId !== "string" || !visitId) return "sem Visita";
@@ -158,6 +178,7 @@ function parseRecord(value: unknown): QueueRecord | string {
     ...(isIso(firstFailedAt) ? { firstFailedAt } : {}),
     ...(typeof error === "string" && error ? { error } : {}),
     ...(typeof legacyId === "string" && legacyId ? { legacyId } : {}),
+    ...(registered === true ? { registered: true } : {}),
   };
 }
 

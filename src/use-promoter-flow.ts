@@ -10,6 +10,7 @@ import type { StartJustificationKind } from "./route-order";
 import { ApiError, errorMessage, isNetworkFailure, isRetryableLater } from "./api-client";
 import type { User } from "./app-types";
 import type { PromoterData } from "./use-promoter-data";
+import { finishedMessage, hasFactsToSendBeforeFinish, photosArriving } from "./offline-queue-view";
 
 /** `onConsentRefused`: o servidor recusou por causa do Termo de ciência; o app relê o estado do termo para mostrar a tela certa. */
 export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused: () => void) {
@@ -86,8 +87,10 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     return locationEnabled ? readPositionResult() : Promise.resolve({ ok: false, reason: "disabled" });
   }
 
-  function noPositionNotice(result: GeoResult, doneText: string) {
-    setNotice(result.ok || result.reason === "disabled" ? "" : `${doneText} ${NO_POSITION_PREFIX} ${geoFailureMessage(result.reason)}`);
+  /** Sem posição o aviso diz o que foi feito e por que a posição faltou; com posição o aviso some, a menos que `keepDone` (há mais a dizer: fotos a chegar). */
+  function noPositionNotice(result: GeoResult, doneText: string, keepDone = false) {
+    if (result.ok || result.reason === "disabled") setNotice(keepDone ? doneText : "");
+    else setNotice(`${doneText} ${NO_POSITION_PREFIX} ${geoFailureMessage(result.reason)}`);
   }
 
   async function startJourney() {
@@ -238,6 +241,11 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
 
   const allAvailableOn = allAvailable && !hasStockout && !noProducts;
 
+  /** Fotos da Visita que ainda vão ao servidor, lidas da fila agora: o envio que acabou de rodar pode ter mudado a fila depois do último render. Se a leitura falhar, vale a do último render. */
+  async function photosStillArriving(visitId: string): Promise<number> {
+    return photosArriving(await outbox.readPhotos().catch(() => outbox.photos), visitId);
+  }
+
   async function finish(event: FormEvent) {
     event.preventDefault();
     if (!active) return;
@@ -263,8 +271,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           return;
         }
         setVisitPhase("sending");
-        // Respostas do Checklist guardadas neste aparelho precisam chegar antes: o servidor confere todas ao encerrar.
-        if (outbox.items.some((entry) => entry.visitId === visit.id && entry.kind === "checklist-answer" && !entry.rejected && !entry.problem)) await outbox.resend();
+        // Respostas do Checklist e registros de fotos guardados neste aparelho precisam chegar antes: o servidor confere todos ao encerrar. Os bytes não: ficam para depois.
+        if (hasFactsToSendBeforeFinish(outbox.items, outbox.photos, visit.id)) await outbox.resend("before-finish");
         try {
           await requestJson(`/api/visits/${visit.id}/finish`, { method: "PATCH", body: JSON.stringify(payload) });
         } catch (cause) {
@@ -277,7 +285,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           return;
         }
         closeVisitLocally(visit.id, "COMPLETED", Number(boxes));
-        noPositionNotice(position, "Visita finalizada.");
+        const arriving = await photosStillArriving(visit.id);
+        noPositionNotice(position, finishedMessage(arriving), arriving > 0);
         await refreshQuietly();
         setStampedPdvId(visit.pdv_id);
         setTab("Rota");
@@ -307,6 +316,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           return;
         }
         setVisitPhase("sending");
+        // O que ainda só está neste aparelho (registros de fotos e respostas) chega antes: depois de fechada a Visita, o servidor recusa o que vier.
+        if (hasFactsToSendBeforeFinish(outbox.items, outbox.photos, visit.id)) await outbox.resend("before-finish");
         try {
           await requestJson(`/api/visits/${visit.id}/incomplete`, { method: "PATCH", body: JSON.stringify(payload) });
         } catch (cause) {
@@ -320,7 +331,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
         }
         closeVisitLocally(visit.id, "INCOMPLETE", null);
         setShowIncomplete(false);
-        noPositionNotice(position, "Visita encerrada como incompleta.");
+        const arriving = await photosStillArriving(visit.id);
+        noPositionNotice(position, finishedMessage(arriving, "Visita encerrada como incompleta"), arriving > 0);
         await refreshQuietly();
         setTab("Rota");
       } finally {

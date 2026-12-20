@@ -127,8 +127,8 @@ function browserLock(name: string): CrossTabLock | undefined {
 }
 
 export type QueueSnapshot = { records: QueueRecord[]; corrupt: CorruptEntry[] };
-/** `firstFailedAt: null` apaga a primeira falha (o item volta a ter a conta limpa). */
-export type RecordPatch = { state?: QueueState; attempts?: number; firstFailedAt?: string | null; error?: string | null };
+/** `firstFailedAt: null` apaga a primeira falha (o item volta a ter a conta limpa). `registered` é só de foto: o servidor já tem o registro. */
+export type RecordPatch = { state?: QueueState; attempts?: number; firstFailedAt?: string | null; error?: string | null; registered?: boolean };
 
 /** Uma tarefa por vez por armazenamento: vários registros criados juntos não podem se atropelar na leitura-e-troca. */
 const locks = new WeakMap<QueueStorage, Promise<unknown>>();
@@ -262,10 +262,12 @@ export class OfflineQueue {
       const { records } = readRecords([await this.storage.get(id)]);
       const current = records[0];
       if (!current) throw new QueueRecordMissingError();
-      const { error: _previous, firstFailedAt: previousFirstFailedAt, ...rest } = current;
+      const { error: _previous, firstFailedAt: previousFirstFailedAt, registered: previousRegistered, ...rest } = current;
       const firstFailedAt = patch.firstFailedAt === undefined ? previousFirstFailedAt : patch.firstFailedAt ?? undefined;
+      const registered = patch.registered === undefined ? previousRegistered : patch.registered;
       const next: QueueRecord = {
         ...rest,
+        ...(registered ? { registered: true } : {}),
         ...(patch.state ? { state: patch.state } : {}),
         ...(patch.attempts !== undefined ? { attempts: patch.attempts } : {}),
         ...(firstFailedAt ? { firstFailedAt } : {}),

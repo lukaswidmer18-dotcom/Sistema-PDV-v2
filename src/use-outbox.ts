@@ -7,9 +7,8 @@ import { OfflineQueue, type QueueStorage } from "./offline-queue-store";
 import { pendingItems, pendingPhotos, toAddInput, type EnqueueInput, type QueuedPhoto } from "./offline-queue-view";
 import { openLegacyPhotoSource } from "./legacy-photo-outbox";
 import { QueueOutboxStore, type OutboxStore } from "./photo-outbox";
-import { flushOutbox } from "./photo-upload";
 import { browserStorage, type PendingItem } from "./promoter-drafts";
-import { SendGate, flushVisitPhotos, logQueueProblem, sendQueue, webLockFor, type PhotoFlush, type SendSummary, type SendTrigger } from "./queue-sender";
+import { SendGate, logQueueProblem, sendQueue, webLockFor, type SendSummary, type SendTrigger } from "./queue-sender";
 import { readClockOffset } from "./server-clock";
 
 export type { EnqueueInput, SendSummary, SendTrigger };
@@ -28,7 +27,7 @@ export type Outbox = {
   persistent: boolean;
   /** Aviso em português quando algo guardado não pôde ser lido ou convertido; vazio quando está tudo certo. */
   problem: string;
-  /** Fila de fotos (os bytes ficam à parte, ligados ao registro da fila única). */
+  /** Fila de fotos: guarda, lê e descarta (os bytes ficam à parte, ligados ao registro da fila única). Quem envia é `resend`. */
   photoStore: OutboxStore;
   /** Guarda um fato na fila. Devolve false se o aparelho não confirmou a gravação: nada foi guardado. */
   enqueue: (input: EnqueueInput) => Promise<boolean>;
@@ -37,10 +36,13 @@ export type Outbox = {
   /** Devolve à fila um item "com problema", com as tentativas zeradas, para o envio tentar de novo. Devolve false se não conseguiu gravar. */
   retry: (id: string) => Promise<boolean>;
   /**
-   * Um ciclo de envio da fila, em ordem de criação, dados leves antes das fotos. Sem gatilho é o toque da pessoa e tenta já; "visible" e
-   * "interval" respeitam a espera crescente e a pausa. Devolve null se já havia um ciclo, se a espera não deixa ou se não há nada a enviar.
+   * Um ciclo de envio da fila, em ordem de criação (o registro da foto entre os outros), e depois os bytes das fotos já registradas. Sem
+   * gatilho é o toque da pessoa e tenta já; "visible" e "interval" respeitam a espera crescente e a pausa. Devolve null se já havia um
+   * ciclo, se a espera não deixa ou se não há nada a enviar.
    */
   resend: (trigger?: SendTrigger) => Promise<SendSummary | null>;
+  /** As fotos ainda não confirmadas, lidas da fila agora (e não do último render): para quem acabou de esperar um envio e precisa do que ficou. */
+  readPhotos: () => Promise<QueuedPhoto[]>;
 };
 
 type Startup = { failed: number; corrupt: number };
@@ -163,11 +165,6 @@ export function useOutbox(userId: string): Outbox {
 
   const isCurrent = useCallback(() => mounted.current && activeQueue.current === queue, [queue]);
 
-  const flushPhotos = useCallback(
-    (visitIds: readonly string[]): Promise<PhotoFlush> => flushVisitPhotos(visitIds, (visitId, hooks) => flushOutbox(photoStore, visitId, requestJson, hooks), isCurrent),
-    [photoStore, isCurrent],
-  );
-
   const resend = useCallback(async (trigger: SendTrigger = "manual"): Promise<SendSummary | null> => {
     await loaded.current;
     // Quem pediu o envio (toque, encerrar Visita) espera o ciclo que já estiver rodando: ele pode ter lido a fila antes do que a pessoa acabou
@@ -182,7 +179,7 @@ export function useOutbox(userId: string): Outbox {
       // Um ciclo por vez e a espera crescente são do `gate`: abrir, evento online e toque quase juntos não mandam tudo duas vezes.
       try {
         summary = await sendQueue(trigger, {
-          queue, request: requestJson, gate, lock, isCurrent, flushPhotos, reportProblem: logQueueProblem,
+          queue, request: requestJson, gate, lock, isCurrent, reportProblem: logQueueProblem,
           onStart: () => { started = true; if (mounted.current) setResending(true); },
         });
       } finally {
@@ -190,7 +187,12 @@ export function useOutbox(userId: string): Outbox {
       }
       if (summary || !waits || !gate.isRunning || attempt >= MAX_WAIT_ROUNDS - 1) return summary;
     }
-  }, [queue, gate, lock, isCurrent, flushPhotos]);
+  }, [queue, gate, lock, isCurrent]);
 
-  return { items, photos, count, ready, resending, persistent: queue.persistent, problem, photoStore, enqueue, discard, retry, resend };
+  const readPhotos = useCallback(async (): Promise<QueuedPhoto[]> => {
+    await loaded.current;
+    return pendingPhotos((await queue.load()).records);
+  }, [queue]);
+
+  return { items, photos, count, ready, resending, persistent: queue.persistent, problem, photoStore, enqueue, discard, retry, resend, readPhotos };
 }
