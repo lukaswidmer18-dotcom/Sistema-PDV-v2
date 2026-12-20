@@ -6,7 +6,7 @@
 import { Camera, RefreshCw, Trash2 } from "lucide-react";
 import { useArrivals } from "./use-motion-cues";
 import type { LocalPhoto, VisitPhotosApi } from "./use-visit-photos";
-import type { AnswerStepProgress, ServerPhoto, StepProgress } from "./visit-photos-model";
+import { waitingBlockMessage, type AnswerStepProgress, type ServerPhoto, type StepProgress } from "./visit-photos-model";
 
 /** O que as peças precisam do resto da tela: a API de fotos e as ações que pedem confirmação. */
 export type PhotoUi = {
@@ -62,8 +62,9 @@ export function CaptureButton({ step, ui, label }: { step: StepProgress; ui: Pho
 export function answerPhotoStatus(step: AnswerStepProgress): string {
   const photo = step.photo;
   if (!photo) return "";
-  if (photo.complete) return "Foto da resposta: enviada.";
-  if (photo.waiting > 0) return "Foto da resposta: aguardando envio.";
+  if (photo.confirmed >= photo.min) return "Foto da resposta: enviada.";
+  if (photo.queued > 0) return "Foto da resposta: aguardando envio.";
+  if (photo.waiting > 0) return "Foto da resposta: recusada pelo servidor. Descarte e tire outra.";
   return step.answered ? "Foto da resposta: falta tirar a foto." : "Esta resposta exige foto. Responda e tire a foto.";
 }
 
@@ -71,7 +72,7 @@ export function answerPhotoStatus(step: AnswerStepProgress): string {
 export function AnswerPhoto({ step, photos, ui }: { step: AnswerStepProgress; photos: StepPhotos; ui: PhotoUi }) {
   const photo = step.photo;
   if (!photo || !step.supported) return null;
-  const blocked = !photo.locked && !photo.canAdd ? (photo.waiting > 0 ? "Aguarde o envio da foto." : "Já tem a foto desta resposta. Remova-a para tirar outra.") : "";
+  const blocked = !photo.locked && !photo.canAdd ? (photo.waiting > 0 ? waitingBlockMessage(photo) : "Já tem a foto desta resposta. Remova-a para tirar outra.") : "";
   return <div className="vs-answer-photo">
     <p className="vs-answer-photo-status" role="status">{answerPhotoStatus(step)}</p>
     <PhotoThumbs step={photo} photos={photos} ui={ui} />

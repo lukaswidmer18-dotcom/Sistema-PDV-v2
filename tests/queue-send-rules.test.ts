@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../src/api-client";
 import { buildRecord, type QueueKind, type QueueRecord } from "../src/offline-queue";
 import {
-  BACKOFF_MAX_MS, DEVICE_CODES, HELD_MESSAGE, PROBLEM_MIN_ATTEMPTS, UNSUPPORTED_MESSAGE, backoffDelayMs, classifyFailure, heldNeedingMessage, photoStop, planResults,
-  readResults, selectForBatch, toWireRecord,
+  BACKOFF_MAX_MS, DEVICE_CODES, PROBLEM_MIN_ATTEMPTS, UNSUPPORTED_MESSAGE, backoffDelayMs, classifyFailure, photoStop, planResults,
+  readResults, selectForBatch, selectPhotoBytes, toWireRecord,
 } from "../src/queue-send-rules";
 
 const NOW = new Date("2026-12-20T12:00:00.000Z");
@@ -25,9 +25,66 @@ describe("selectForBatch (o que entra no lote, em que ordem)", () => {
     expect(selectForBatch([late, early], new Set()).batch.map((record) => record.id)).toEqual([early.id, late.id]);
   });
 
-  it("não manda foto (sobe pelo envio de fotos), recusado, com problema nem confirmado", () => {
-    const records = [make({ kind: "photo" }), make({ state: "rejected" }), make({ state: "problem" }), make({ state: "confirmed" }), make()];
+  it("não manda recusado, com problema nem confirmado", () => {
+    const records = [make({ kind: "photo", state: "rejected" }), make({ state: "rejected" }), make({ state: "problem" }), make({ state: "confirmed" }), make()];
     expect(selectForBatch(records, new Set()).batch).toEqual([records[4]]);
+  });
+
+  it("o registro da foto vai no lote, na ordem da fila com os outros registros; os bytes sobem depois, por rota própria", () => {
+    const form = make({ order: 1 });
+    const photo = make({ kind: "photo", order: 2 });
+    const answer = make({ kind: "checklist-answer", order: 3 });
+    expect(selectForBatch([answer, photo, form], new Set()).batch.map((record) => record.id)).toEqual([form.id, photo.id, answer.id]);
+  });
+
+  describe("a fachada vai antes das outras fotos da mesma Visita", () => {
+    const facade = (order: number, extra: Partial<QueueRecord> = {}) => make({ kind: "photo", order, payload: { photoKind: "facade" }, ...extra });
+    const checklistPhoto = (order: number, extra: Partial<QueueRecord> = {}) => make({ kind: "photo", order, payload: { photoKind: "checklist", checklistItemId: "i1" }, ...extra });
+    const ids = (records: readonly QueueRecord[], skip = new Set<string>()) => selectForBatch(records, skip).batch.map((record) => record.id);
+
+    it("foto do Checklist que ficou antes da fachada espera: a fachada refeita (depois de descartar a primeira) vai primeiro", () => {
+      const early = checklistPhoto(2);
+      const retaken = facade(3);
+      const form = make({ order: 4 });
+      expect(ids([early, retaken, form])).toEqual([retaken.id, form.id]);
+    });
+
+    it("no ciclo seguinte, com a fachada já registrada, a foto do Checklist entra", () => {
+      const early = checklistPhoto(2);
+      const retaken = facade(3, { registered: true });
+      expect(ids([early, retaken])).toEqual([early.id]);
+    });
+
+    it("fachada antes da foto do Checklist: a ordem da fila já basta", () => {
+      const first = facade(1);
+      const second = checklistPhoto(2);
+      expect(ids([second, first])).toEqual([first.id, second.id]);
+    });
+
+    it("só vale dentro da mesma Visita: a fachada de outra Visita não segura a foto", () => {
+      const mine = checklistPhoto(2);
+      const other = facade(3, { visitId: "v2" });
+      expect(ids([mine, other])).toEqual([mine.id, other.id]);
+    });
+
+    it("fachada recusada ou com problema não segura mais ninguém: o servidor julga a foto do Checklist", () => {
+      const early = checklistPhoto(2);
+      expect(ids([early, facade(3, { state: "rejected" })])).toEqual([early.id]);
+      expect(ids([early, facade(3, { state: "problem" })])).toEqual([early.id]);
+    });
+
+    it("os outros registros não esperam a fachada", () => {
+      const answer = make({ kind: "checklist-answer", order: 1 });
+      const early = checklistPhoto(2);
+      const retaken = facade(3);
+      expect(ids([answer, early, retaken])).toEqual([answer.id, retaken.id]);
+    });
+  });
+
+  it("foto que o servidor já registrou não volta ao lote: só faltam os bytes", () => {
+    const registered = make({ kind: "photo", registered: true });
+    const next = make({ kind: "photo" });
+    expect(selectForBatch([registered, next], new Set()).batch).toEqual([next]);
   });
 
   it("repete o que ficou em 'enviando' porque o app fechou no meio de um envio", () => {
@@ -49,32 +106,24 @@ describe("selectForBatch (o que entra no lote, em que ordem)", () => {
     expect(selection.invalid).toEqual([odd]);
   });
 
-  it("segura o encerramento da Visita enquanto houver foto dela na fila, e segue com o resto", () => {
-    const answer = make({ kind: "checklist-answer" });
-    const finish = make({ kind: "finish" });
-    const photo = make({ kind: "photo" });
-    const otherVisit = make({ visitId: "v2" });
-    const selection = selectForBatch([answer, finish, photo, otherVisit], new Set());
-    expect(selection.batch).toEqual([answer, otherVisit]);
-    expect(selection.held).toEqual([finish]);
+  it("o encerramento da Visita não espera mais as fotos dela: o registro da foto vem antes dele na fila e os bytes chegam depois", () => {
+    const photo = make({ kind: "photo", order: 1 });
+    const finish = make({ kind: "finish", order: 2 });
+    const incomplete = make({ kind: "incomplete", visitId: "v2", order: 3 });
+    const photoOfOther = make({ kind: "photo", visitId: "v2", order: 0, registered: true });
+    expect(selectForBatch([finish, photo, incomplete, photoOfOther], new Set()).batch.map((record) => record.id)).toEqual([photo.id, finish.id, incomplete.id]);
   });
+});
 
-  it("o encerramento sai assim que a foto da Visita deixa a fila; foto recusada não o prende", () => {
-    const finish = make({ kind: "finish" });
-    expect(selectForBatch([finish], new Set()).batch).toEqual([finish]);
-    expect(selectForBatch([finish, make({ kind: "photo", state: "rejected" })], new Set()).batch).toEqual([finish]);
-  });
-
-  it("o encerramento como incompleta também espera a foto da Visita: depois de fechada, o servidor recusa a foto para sempre", () => {
-    const incomplete = make({ kind: "incomplete" });
-    const photo = make({ kind: "photo" });
-    expect(selectForBatch([incomplete, photo], new Set())).toMatchObject({ batch: [], held: [incomplete] });
-    expect(selectForBatch([incomplete, make({ kind: "photo", state: "rejected" })], new Set()).batch).toEqual([incomplete]);
-  });
-
-  it("a foto de outra Visita não segura o encerramento como incompleta", () => {
-    const incomplete = make({ kind: "incomplete", visitId: "v1" });
-    expect(selectForBatch([incomplete, make({ kind: "photo", visitId: "v2" })], new Set()).batch).toEqual([incomplete]);
+describe("selectPhotoBytes (as fotos registradas que esperam os bytes)", () => {
+  it("só as fotos com registro aceito, na ordem da fila, prontas para tentar", () => {
+    const second = make({ kind: "photo", registered: true, order: 5 });
+    const first = make({ kind: "photo", registered: true, order: 2, state: "sending" });
+    const notRegistered = make({ kind: "photo", order: 1 });
+    const rejected = make({ kind: "photo", registered: true, state: "rejected", order: 3 });
+    const confirmed = make({ kind: "photo", registered: true, state: "confirmed", order: 4 });
+    const text = make({ registered: true, order: 0 });
+    expect(selectPhotoBytes([second, notRegistered, rejected, confirmed, text, first]).map((record) => record.id)).toEqual([first.id, second.id]);
   });
 });
 
@@ -95,6 +144,24 @@ describe("planResults (o que cada resposta faz com a fila)", () => {
     const result = plan([a, b], [{ id: a.id, outcome: "accepted" }, { id: b.id, outcome: "duplicate" }]);
     expect(result.changes).toEqual([{ id: a.id, remove: true }, { id: b.id, remove: true }]);
     expect(result).toMatchObject({ sent: 1, already: 1, rejected: 0, stop: null });
+  });
+
+  it("foto aceita ou duplicada fica na fila como registrada, de tentativas zeradas, esperando os bytes; só os bytes a tiram", () => {
+    const photo = make({ kind: "photo", attempts: 3, firstFailedAt: "2026-12-20T09:00:00.000Z", error: "Sem conexão" });
+    const again = make({ kind: "photo" });
+    const patch = { registered: true, error: null, attempts: 0, firstFailedAt: null };
+    const result = plan([photo, again], [{ id: photo.id, outcome: "accepted" }, { id: again.id, outcome: "duplicate" }]);
+    expect(result.changes).toEqual([{ id: photo.id, patch }, { id: again.id, patch }]);
+    expect(result).toMatchObject({ sent: 0, already: 0, rejected: 0, stop: null });
+  });
+
+  it("foto recusada no registro vira 'recusada' com o motivo e a fila segue", () => {
+    const [photo, next] = [make({ kind: "photo" }), make()];
+    const result = plan([photo, next], [
+      { id: photo.id, outcome: "refused", code: "max_photos", message: "Este item aceita no máximo 1 foto." }, { id: next.id, outcome: "accepted" },
+    ]);
+    expect(result.changes).toEqual([{ id: photo.id, patch: { state: "rejected", error: "Este item aceita no máximo 1 foto." } }, { id: next.id, remove: true }]);
+    expect(result).toMatchObject({ sent: 1, rejected: 1 });
   });
 
   it("recusa vira 'recusado' com o motivo e o que falta, e não impede os seguintes", () => {
@@ -220,14 +287,6 @@ describe("readResults (a resposta do lote vem do servidor, não se confia no for
     expect(readResults(null)).toEqual([]);
     expect(readResults({})).toEqual([]);
     expect(readResults({ results: "nao" })).toEqual([]);
-  });
-});
-
-describe("heldNeedingMessage (encerramento esperando fotos sem dizer por quê)", () => {
-  it("devolve os encerramentos segurados que ainda não explicam a espera", () => {
-    const silent = make({ kind: "finish" });
-    const explained = make({ kind: "finish", error: HELD_MESSAGE });
-    expect(heldNeedingMessage([silent, explained])).toEqual([silent]);
   });
 });
 

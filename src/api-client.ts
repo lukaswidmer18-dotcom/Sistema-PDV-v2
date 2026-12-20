@@ -12,7 +12,7 @@ export const SERVER_UNAVAILABLE_MESSAGE = "O servidor está indisponível no mom
 const DEFAULT_ERROR_MESSAGE = "Não foi possível concluir a operação";
 const GET_TIMEOUT_MS = 30_000;
 const MUTATION_TIMEOUT_MS = 20_000;
-const UPLOAD_TIMEOUT_MS = 90_000; // fotos sobem em rede móvel lenta; o limite de mutação cortaria o envio no meio
+export const UPLOAD_TIMEOUT_MS = 90_000; // fotos sobem em rede móvel lenta; o limite de mutação cortaria o envio no meio
 // Endpoints em que 401 significa "credencial errada" ou "ainda sem sessão", não "sessão vencida no meio do uso".
 const SESSION_EXEMPT_PREFIXES = ["/api/login", "/api/me", "/api/logout", "/api/master/", "/api/public/", "/api/setup-status"];
 
@@ -116,8 +116,10 @@ type RequestOptions = RequestInit & { timeoutMs?: number };
 export async function requestJson<T>(url: string, init?: RequestOptions): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const isForm = typeof FormData !== "undefined" && init?.body instanceof FormData;
-  // Com FormData o navegador define o Content-Type com o boundary; só o JSON leva o cabeçalho padrão.
-  const headers = new Headers({ ...(isForm ? {} : { "Content-Type": "application/json" }), ...Object.fromEntries(new Headers(init?.headers).entries()) });
+  const callerHeaders = new Headers(init?.headers);
+  // Com FormData o navegador define o Content-Type com o boundary; só o JSON leva o cabeçalho padrão, e só se o chamador não pediu outro
+  // (os bytes de uma foto vão como image/jpeg: somar os dois valores no mesmo cabeçalho seria um tipo que ninguém pediu).
+  const headers = new Headers({ ...(isForm || callerHeaders.has("Content-Type") ? {} : { "Content-Type": "application/json" }), ...Object.fromEntries(callerHeaders.entries()) });
   const { timeoutMs: requestedTimeout, ...fetchInit } = init ?? {};
   const timeoutMs = requestedTimeout ?? (isForm ? UPLOAD_TIMEOUT_MS : method === "GET" ? GET_TIMEOUT_MS : MUTATION_TIMEOUT_MS);
   const run = async () => {

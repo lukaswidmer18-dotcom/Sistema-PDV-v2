@@ -79,10 +79,22 @@ describe("progresso do app com a foto que a resposta exige", () => {
     expect(buildProgress(snapshot([view("a", 1)], [], [facade, photo("p1", "a")]), []).missing).toEqual(["Item a: sem resposta"]);
   });
 
-  it("foto esperando envio não repete o aviso do item: só conta como foto ainda não enviada", () => {
+  it("foto esperando envio já vale para a resposta: não repete o aviso do item nem segura o encerramento", () => {
     const progress = buildProgress(snapshot([view("a", 1)], [answered("a")]), [waiting("a")]);
-    expect(progress.answerItems[0]!.photo).toMatchObject({ waiting: 1, canAdd: false });
-    expect(progress.missing).toEqual(["1 foto ainda não foi enviada"]);
+    expect(progress.answerItems[0]!.photo).toMatchObject({ confirmed: 0, queued: 1, waiting: 1, complete: true, canAdd: false });
+    expect(progress.missing).toEqual([]);
+    expect(progress.ready).toBe(true);
+  });
+
+  it("foto recusada não vale para a resposta: o aviso volta junto com o da recusa", () => {
+    const progress = buildProgress(snapshot([view("a", 1)], [answered("a")]), [waiting("a", "rejected")]);
+    expect(progress.answerItems[0]!.photo).toMatchObject({ queued: 0, waiting: 1, complete: false });
+    expect(progress.missing).toEqual(["1 foto recusada pelo servidor: descarte e tire outra"]);
+  });
+
+  it("foto na fila sem resposta é foto solta, como a confirmada", () => {
+    const optional = view("o", 1, { required: 0, answer_type: "text" });
+    expect(buildProgress(snapshot([optional]), [waiting("o")]).missing).toEqual([`Item o: ${PHOTO_WITHOUT_ANSWER_MESSAGE}`]);
   });
 
   it("a resposta guardada no aparelho conta como respondida e então a foto é cobrada", () => {
@@ -107,6 +119,7 @@ describe("progresso do app com a foto que a resposta exige", () => {
     expect(status([view("a", 1)], [], [facade])).toBe("Esta resposta exige foto. Responda e tire a foto.");
     expect(status([view("a", 1)], [answered("a")], [facade])).toBe("Foto da resposta: falta tirar a foto.");
     expect(status([view("a", 1)], [answered("a")], [facade], [waiting("a")])).toBe("Foto da resposta: aguardando envio.");
+    expect(status([view("a", 1)], [answered("a")], [facade], [waiting("a", "rejected")])).toBe("Foto da resposta: recusada pelo servidor. Descarte e tire outra.");
     expect(status([view("a", 1)], [answered("a")], [facade, photo("p1", "a")])).toBe("Foto da resposta: enviada.");
     expect(answerPhotoStatus(buildProgress(snapshot([view("a", 1, { photo_required: 0 })]), []).answerItems[0]!)).toBe("");
   });

@@ -1,10 +1,10 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "../../src/api-client";
 import { countToSend } from "../../src/offline-queue";
 import { MemoryQueueStorage, OfflineQueue } from "../../src/offline-queue-store";
 import { pendingItems } from "../../src/offline-queue-view";
 import { SendGate, sendQueue, type RequestFn } from "../../src/queue-sender";
-import { createWorld, type TestWorld } from "../photo-fixture";
+import { createWorld, makeJpeg, sha256, type TestWorld } from "../photo-fixture";
 import { contract, pendingFeature } from "./contract";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
@@ -125,10 +125,18 @@ contract("e", "o ciclo de envio do app contra o servidor: esvazia, não duplica 
   });
   const rows = (sql: string) => (world.sqlite.prepare(sql).get() as { n: number }).n;
   const validity = { kind: "validity", productId: "prod-1", expirationDate: "2027-01-10", quantity: 3, extras: {} };
-  /** O app falando com o Worker de verdade; com `loseResponse` o servidor processa e a resposta nunca chega (rede caiu no meio). */
-  const viaServer = (user: string, loseResponse = false): RequestFn => (async (url: string, init?: RequestInit) => {
-    const response = await world.request(user, String(init?.method ?? "GET"), url.replace(/^\/api/, ""), init?.body ? JSON.parse(String(init.body)) : undefined);
-    if (loseResponse) throw new ApiError("Sem conexão", { kind: "network" });
+  const BYTES_ROUTE = /^\/api\/visits\/([^/]+)\/photos\/([^/]+)\/bytes$/;
+  /**
+   * O app falando com o Worker de verdade. Com `loseResponse` o servidor processa e a resposta nunca chega (rede caiu no meio); com
+   * `noSignal` a chamada nem chega ao servidor. `only` limita os dois às chamadas cujo endereço casa (por exemplo, só os bytes das fotos).
+   */
+  const viaServer = (user: string, loseResponse = false, only: RegExp = /./, noSignal = false): RequestFn => (async (url: string, init?: RequestInit) => {
+    if (noSignal && only.test(url)) throw new TypeError("Failed to fetch");
+    const bytesRoute = BYTES_ROUTE.exec(url);
+    const response = bytesRoute
+      ? await world.putBytes(user, bytesRoute[1], bytesRoute[2], new Uint8Array(init?.body as ArrayBuffer), { "content-type": new Headers(init?.headers).get("content-type") ?? "" })
+      : await world.request(user, String(init?.method ?? "GET"), url.replace(/^\/api/, ""), init?.body ? JSON.parse(String(init.body)) : undefined);
+    if (loseResponse && only.test(url)) throw new ApiError("Sem conexão", { kind: "network" });
     const body = await response.json().catch(() => ({})) as Record<string, unknown>;
     if (!response.ok) throw new ApiError(String(body.error ?? "Erro"), { status: response.status, kind: response.status === 401 ? "auth" : response.status >= 500 ? "server" : "client", payload: body });
     return body;
@@ -151,6 +159,84 @@ contract("e", "o ciclo de envio do app contra o servidor: esvazia, não duplica 
     expect((await queue.load()).records).toEqual([]);
     expect(rows("SELECT COUNT(*) AS n FROM visit_validities")).toBe(1);
     expect(rows("SELECT COUNT(*) AS n FROM visit_events")).toBe(events);
+  });
+
+  describe("foto em duas etapas: o registro vai no lote, os bytes sobem depois", () => {
+    const BYTES = /\/bytes$/;
+    const photoStates = () => (world.sqlite.prepare("SELECT upload_state AS state FROM visit_photos ORDER BY rowid").all() as Array<{ state: string }>).map((row) => row.state);
+    const visitStatus = (visitId: string) => (world.sqlite.prepare("SELECT status FROM visits WHERE id=?").get(visitId) as { status: string }).status;
+    const addPhoto = async (queue: OfflineQueue, visitId: string) => {
+      const bytes = makeJpeg(4096, 7);
+      const id = crypto.randomUUID();
+      const payload = { photoKind: "facade", checklistItemId: null, sha256: sha256(bytes), byteSize: bytes.length, capturedAtClient: new Date().toISOString() };
+      await queue.add({ id, visitId, kind: "photo", label: "Foto · Fachada", payload, blob: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer });
+      return { id, bytes };
+    };
+
+    it("sem sinal para os bytes: a Visita encerra com a foto a chegar e, quando o sinal volta, os bytes chegam e o servidor confere o hash", async () => {
+      const visit = await world.startVisit("p1");
+      const queue = open(new MemoryQueueStorage());
+      const photo = await addPhoto(queue, visit.id);
+      await queue.add({ visitId: visit.id, kind: "finish", label: "Encerramento", payload: { boxesGenerated: 0, noProductsFound: true } });
+
+      const first = await sendQueue("manual", { queue, request: viaServer("p1", false, BYTES, true), gate: new SendGate() });
+      expect(first).toMatchObject({ sent: 1, stopped: true, stopReason: "network" });
+      expect(visitStatus(visit.id)).toBe("COMPLETED");
+      expect(photoStates()).toEqual(["WAITING"]);
+      expect((await queue.load()).records).toEqual([expect.objectContaining({ id: photo.id, registered: true, state: "saved" })]);
+
+      const second = await sendQueue("online", { queue, request: viaServer("p1"), gate: new SendGate() });
+      expect(second).toMatchObject({ sent: 1, already: 0, rejected: 0, stopped: false });
+      expect(photoStates()).toEqual(["RECEIVED"]);
+      expect((await queue.load()).records).toEqual([]);
+      const stored = await world.putBytes("p1", visit.id, photo.id, photo.bytes);
+      expect((await stored.json() as { replay: boolean }).replay).toBe(true);
+    });
+
+    it("a resposta dos bytes se perde: repetir não duplica a foto e a fila esvazia", async () => {
+      const visit = await world.startVisit("p1");
+      const queue = open(new MemoryQueueStorage());
+      await addPhoto(queue, visit.id);
+      expect(await sendQueue("manual", { queue, request: viaServer("p1", true, BYTES), gate: new SendGate() })).toMatchObject({ stopped: true, stopReason: "network" });
+      expect(photoStates()).toEqual(["RECEIVED"]);
+      expect((await queue.load()).records).toHaveLength(1);
+      expect(await sendQueue("online", { queue, request: viaServer("p1"), gate: new SendGate() })).toMatchObject({ sent: 0, already: 1, stopped: false });
+      expect(photoStates()).toEqual(["RECEIVED"]);
+      expect((await queue.load()).records).toEqual([]);
+    });
+
+    it("descartar a foto já registrada (bytes ainda no aparelho) pede a remoção ao servidor, e os bytes nunca sobem", async () => {
+      const visit = await world.startVisit("p1");
+      const queue = open(new MemoryQueueStorage());
+      const photo = await addPhoto(queue, visit.id);
+      await sendQueue("manual", { queue, request: viaServer("p1", false, BYTES, true), gate: new SendGate() });
+      expect(photoStates()).toEqual(["WAITING"]);
+
+      await queue.discard(photo.id);
+      expect(await sendQueue("manual", { queue, request: viaServer("p1"), gate: new SendGate() })).toMatchObject({ sent: 1, stopped: false });
+      const active = world.sqlite.prepare("SELECT COUNT(*) AS n FROM visit_photos WHERE upload_state IN ('WAITING','RECEIVED')").get() as { n: number };
+      expect(active.n).toBe(0);
+      expect(photoStates()).not.toContain("RECEIVED");
+      expect((await queue.load()).records).toEqual([]);
+    });
+
+    it("o registro chegou e a resposta do lote se perdeu: descartar a foto ainda assim tira a foto do servidor, e a fachada refeita é aceita", async () => {
+      const visit = await world.startVisit("p1");
+      const queue = open(new MemoryQueueStorage());
+      const lost = await addPhoto(queue, visit.id);
+      expect(await sendQueue("manual", { queue, request: viaServer("p1", true, /queue\/batch/), gate: new SendGate() })).toMatchObject({ stopped: true, stopReason: "network" });
+      // O servidor guarda a foto como WAITING; o aparelho não sabe e ainda a tem como salva, sem a marca de registrada.
+      expect(photoStates()).toEqual(["WAITING"]);
+      expect((await queue.load()).records).toEqual([expect.objectContaining({ id: lost.id, state: "saved" })]);
+
+      await queue.discard(lost.id);
+      const retaken = await addPhoto(queue, visit.id);
+      const summary = await sendQueue("online", { queue, request: viaServer("p1"), gate: new SendGate() });
+      expect(summary).toMatchObject({ rejected: 0, stopped: false });
+      const active = world.sqlite.prepare("SELECT client_id AS clientId, upload_state AS state FROM visit_photos WHERE upload_state IN ('WAITING','RECEIVED')").all() as Array<{ clientId: string; state: string }>;
+      expect(active).toEqual([{ clientId: retaken.id, state: "RECEIVED" }]);
+      expect((await queue.load()).records).toEqual([]);
+    });
   });
 
   it("um registro recusado no meio fica visível com o motivo e os outros seguem, com a cópia guardada para o Admin", async () => {

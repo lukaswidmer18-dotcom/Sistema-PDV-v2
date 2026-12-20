@@ -1,9 +1,10 @@
 /**
  * Central de etapas da Visita (Promotor): a foto da fachada vem primeiro e libera os itens do checklist.
- * Cada foto é tirada na câmera, reduzida no aparelho, guardada na fila local e enviada; só a foto confirmada pelo servidor
- * conta para encerrar a Visita. A tela avisa o app (`onReadinessChange`) se já pode encerrar e o que falta.
+ * Cada foto é tirada na câmera, reduzida no aparelho, guardada na fila local e enviada em duas etapas (o registro e, depois, os bytes).
+ * A foto guardada no aparelho já conta para encerrar a Visita: o servidor encerra pelos registros e os bytes chegam depois. A tela
+ * avisa o app (`onReadinessChange`) se já pode encerrar e o que falta.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ChangeEvent } from "react";
 import { Camera, CheckCircle2, CloudOff, LockKeyhole, RefreshCw } from "lucide-react";
 import { useSystemConfirm } from "./system-dialog";
@@ -13,7 +14,7 @@ import { AnswerCard } from "./visit-answer-cards";
 import type { Outbox } from "./use-outbox";
 import { useVisitPhotos, type LocalPhoto } from "./use-visit-photos";
 import { CaptureButton, PhotoThumbs, type PhotoUi, type StepPhotos } from "./visit-photo-attachment";
-import { progressLabel, queuedAnswersFor, type ServerPhoto, type StepProgress } from "./visit-photos-model";
+import { progressLabel, queuedAnswersFor, waitingBlockMessage, type ServerPhoto, type StepProgress } from "./visit-photos-model";
 import "./visit-checklist.css";
 
 export type PhotoGate = { ready: boolean; missing: string[] };
@@ -37,7 +38,7 @@ type StepCardProps = { step: StepProgress; photos: StepPhotos; ui: PhotoUi };
 function StepCard({ step, photos, ui }: StepCardProps) {
   const { api } = ui;
   const justDone = useRisingEdge(step.complete);
-  const blockedReason = step.locked ? "" : !step.canAdd ? (step.waiting > 0 ? "Aguarde o envio da foto." : "Máximo de fotos atingido. Remova uma para tirar outra.") : "";
+  const blockedReason = step.locked ? "" : !step.canAdd ? (step.waiting > 0 ? waitingBlockMessage(step) : "Máximo de fotos atingido. Remova uma para tirar outra.") : "";
   return <article className={`vs-step${step.complete ? " is-complete" : ""}${justDone ? " is-just-done" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
     <header className="vs-step-head">
       <span className="vs-step-icon" aria-hidden="true">{step.locked ? <LockKeyhole size={18} /> : step.complete ? <CheckCircle2 size={18} /> : <Camera size={18} />}</span>
@@ -53,7 +54,9 @@ function StepCard({ step, photos, ui }: StepCardProps) {
 
 export function VisitChecklist({ visitId, online, outbox, onReadinessChange }: Props) {
   const queued = useMemo(() => queuedAnswersFor(outbox.items, visitId), [outbox.items, visitId]);
-  const api = useVisitPhotos(visitId, online, outbox.photoStore, queued);
+  const resend = outbox.resend;
+  const sendPhotos = useCallback(() => resend("photo-taken"), [resend]);
+  const api = useVisitPhotos(visitId, online, outbox.photoStore, queued, sendPhotos);
   const answers = useChecklistAnswers({ visitId, online, outbox, applyAnswer: api.applyAnswer, reload: api.reload });
   const { confirm, dialog } = useSystemConfirm();
   // Resposta guardada que o servidor acabou de receber (a caixa de saída esvaziou): recarrega para a tela mostrar a confirmada.

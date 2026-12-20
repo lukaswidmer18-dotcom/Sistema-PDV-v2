@@ -63,6 +63,13 @@ describe("erros da API", () => {
     expect(new Headers(fetchMock.mock.calls[1][1].headers).get("Content-Type")).toBe("application/json");
   });
 
+  it("respeita o Content-Type que o chamador pediu (bytes de foto), sem somar o JSON padrão", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ ok: true })));
+    vi.stubGlobal("fetch", fetchMock);
+    await requestJson("/api/visits/1/photos/2/bytes", { method: "PUT", body: new ArrayBuffer(2), headers: { "Content-Type": "image/jpeg" } });
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("Content-Type")).toBe("image/jpeg");
+  });
+
   it("describeApiError usa o texto padrão para erros que não são da API", () => {
     expect(describeApiError("estranho", "Não foi possível")).toBe("Não foi possível");
     expect(describeApiError(new Error("simples"), "Não foi possível")).toBe("simples");

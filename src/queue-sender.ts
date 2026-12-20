@@ -1,20 +1,26 @@
 /**
- * Ciclo de envio da fila do Promotor (spec fila-offline, tarefa 02): lê a fila, manda os registros leves em lotes na ordem de
- * criação, depois as fotos, e devolve cada resposta do servidor para a fila (sai, fica recusado com o motivo, espera). As regras de
- * cada decisão estão em `queue-send-rules.ts`; aqui só se junta fila, rede e o controle de "um ciclo por vez, com espera crescente".
+ * Ciclo de envio da fila do Promotor (spec fila-offline, tarefa 02): lê a fila, manda os registros em lotes na ordem de criação (o
+ * registro da foto entre eles) e depois sobe os bytes das fotos que o servidor já registrou, uma por requisição. Devolve cada
+ * resposta do servidor para a fila (sai, fica recusado com o motivo, espera). As regras de cada decisão estão em `queue-send-rules.ts`;
+ * aqui só se junta fila, rede e o controle de "um ciclo por vez, com espera crescente".
  */
 import type { QueueRecord } from "./offline-queue";
 import { QueueRecordMissingError, type OfflineQueue } from "./offline-queue-store";
-import type { FlushHooks, FlushSummary } from "./photo-upload";
+import { uploadPhotoBytes } from "./photo-upload";
 import {
-  BACKOFF_MAX_MS, HELD_MESSAGE, LOCAL_STOP_MESSAGE, MAX_BATCH_RECORDS, backoffDelayMs, classifyFailure, heldNeedingMessage, photoStop, planResults,
-  readResults, selectForBatch, toWireRecord,
+  BACKOFF_MAX_MS, LOCAL_STOP_MESSAGE, MAX_BATCH_RECORDS, backoffDelayMs, classifyFailure, photoStop, planResults,
+  readResults, selectForBatch, selectPhotoBytes, toWireRecord,
   type Change, type Plan, type Stop, type StopReason,
 } from "./queue-send-rules";
 
-export type RequestFn = <T>(url: string, init?: RequestInit) => Promise<T>;
+export type RequestFn = <T>(url: string, init?: RequestInit & { timeoutMs?: number }) => Promise<T>;
 
-export type SendTrigger = "open" | "online" | "visible" | "interval" | "visit-finished" | "manual";
+/**
+ * `photo-taken`: a pessoa acabou de tirar uma foto (ou tocou em "Tentar de novo" nas fotos): tenta já, sem esperar a espera crescente.
+ * `before-finish`: a pessoa vai encerrar a Visita pela rede e o servidor precisa antes dos registros (respostas e fotos); só eles vão, os bytes
+ * das fotos ficam para o ciclo seguinte, para o encerramento não esperar um JPEG de até 90 s por foto.
+ */
+export type SendTrigger = "open" | "online" | "visible" | "interval" | "visit-finished" | "photo-taken" | "before-finish" | "manual";
 /** Com o app aberto e rede, o envio automático tenta a cada 60 s (spec fila-offline). */
 export const SEND_INTERVAL_MS = 60_000;
 /** Gatilhos que repetem sozinhos: respeitam a espera crescente e a pausa. Abrir, voltar a rede, encerrar Visita e o toque da pessoa tentam já. */
@@ -25,6 +31,7 @@ const MAX_BATCHES_PER_CYCLE = 40;
 /** A tela deixou de ser a do usuário (saiu da conta, trocou de conta): o ciclo para sem culpar ninguém; a fila continua guardada. */
 const ABANDONED: Stop = { reason: "network", message: "" };
 const INVALID_ID_MESSAGE = "Este registro tem um identificador que o envio não aceita. Descarte-o e refaça o registro.";
+const NO_BYTES_MESSAGE = "Os bytes desta foto não estão mais neste aparelho. Descarte a foto e tire outra.";
 const QUEUE_WRITE_MESSAGE = "Não foi possível atualizar a fila neste aparelho. O que não saiu continua guardado.";
 
 /**
@@ -93,8 +100,6 @@ export function logQueueFailure(event: string, cause: unknown): void {
   console.error(JSON.stringify({ event, name, message }));
 }
 
-export type PhotoFlush = { sent: number; stop: Stop | null };
-
 /**
  * Trava entre abas do mesmo usuário: roda o ciclo só se nenhuma outra aba estiver enviando, e devolve `null` quando outra aba tem o envio.
  * Sem ela duas abas mandariam a mesma fila ao mesmo tempo (o servidor desfaria a duplicata, mas gastaria rede e viraria "tente depois").
@@ -130,8 +135,6 @@ export type SendDeps = {
   request: RequestFn;
   gate: SendGate;
   now?: () => Date;
-  /** Sobe as fotos das Visitas dadas, uma por requisição. Sem isto o ciclo não mexe em foto. */
-  flushPhotos?: (visitIds: readonly string[]) => Promise<PhotoFlush>;
   reportProblem?: (report: ProblemReport) => void;
   /** Falha de leitura ou gravação da fila neste aparelho. Por padrão vai ao `console.error` (só nome e mensagem do erro). */
   reportFailure?: (event: string, cause: unknown) => void;
@@ -143,7 +146,7 @@ export type SendDeps = {
 };
 
 export type SendSummary = {
-  /** Registros e fotos que o servidor aceitou neste ciclo. */
+  /** Registros que o servidor aceitou neste ciclo e fotos cujos bytes chegaram (o registro da foto, sozinho, ainda não conta). */
   sent: number;
   /** Já estavam no servidor (reenvio de um UUID conhecido). */
   already: number;
@@ -236,33 +239,53 @@ async function lightPass(deps: SendDeps, tally: Tally): Promise<Stop | null> {
 }
 
 /**
- * Encerramentos que continuam esperando as fotos da Visita ganham o motivo na própria linha (a espera não pode ser silenciosa); os que já
- * não esperam perdem o aviso. Falhar aqui só vai ao log: não é motivo para parar o envio.
+ * Sobe os bytes das fotos que o servidor já registrou, uma por requisição, na ordem da fila. Para na primeira falha que também derrubaria
+ * as próximas (sem rede, sessão, Aparelho, armazenamento cheio). Se nenhuma subiu e alguma ficou para depois por erro do servidor, também
+ * para, para a espera crescente valer; foto recusada de vez não segura o envio (só descartar).
  */
-async function markHeld(deps: SendDeps): Promise<void> {
-  try {
-    const { records } = await deps.queue.load();
-    const selection = selectForBatch(records, deps.gate.skipped);
-    const waiting = heldNeedingMessage(selection.held).map((record) => ({ id: record.id, patch: { error: HELD_MESSAGE } }));
-    const released = selection.batch.filter((record) => record.error === HELD_MESSAGE).map((record) => ({ id: record.id, patch: { error: null } }));
-    await applyChanges(deps, [...waiting, ...released]);
-  } catch (cause) {
-    failureReporter(deps)("queue_send_local_failure", cause);
+async function bytesPass(deps: SendDeps, tally: Tally): Promise<Stop | null> {
+  const { queue, request } = deps;
+  const isCurrent = deps.isCurrent ?? (() => true);
+  const { records } = await queue.load();
+  let uploaded = 0;
+  let retries = 0;
+  for (const record of selectPhotoBytes(records)) {
+    if (!isCurrent()) return ABANDONED;
+    const bytes = await queue.blob(record.id);
+    if (!bytes) {
+      // A lista foi lida antes: a pessoa pode ter descartado esta foto no meio da passada. Só o que ainda está na fila perdeu os bytes.
+      if (!(await queue.load()).records.some((current) => current.id === record.id)) continue;
+      tally.rejected += 1;
+      if (!(await applyChanges(deps, [{ id: record.id, patch: { state: "rejected", error: NO_BYTES_MESSAGE } }]))) return { reason: "server", message: QUEUE_WRITE_MESSAGE };
+      continue;
+    }
+    const outcome = await uploadPhotoBytes({ visitId: record.visitId, clientId: record.id, bytes }, request);
+    if (outcome.status === "sent") {
+      uploaded += 1;
+      if (outcome.replay) tally.already += 1; else tally.sent += 1;
+      if (!(await applyChanges(deps, [{ id: record.id, remove: true }]))) return { reason: "server", message: QUEUE_WRITE_MESSAGE };
+      continue;
+    }
+    const rejected = outcome.status === "rejected";
+    if (rejected) tally.rejected += 1; else retries += 1;
+    const patch = { attempts: record.attempts + 1, error: outcome.message, ...(rejected ? { state: "rejected" as const } : {}) };
+    if (!(await applyChanges(deps, [{ id: record.id, patch }]))) return { reason: "server", message: QUEUE_WRITE_MESSAGE };
+    if (outcome.status === "retry" && outcome.reason !== "server") return photoStop(outcome.reason);
   }
+  return uploaded === 0 && retries > 0 ? photoStop("server") : null;
 }
-
-const isWaitingPhoto = (record: QueueRecord): boolean => record.kind === "photo" && (record.state === "saved" || record.state === "sending");
 
 /**
  * Um ciclo de envio. Devolve `null` quando outro ciclo está rodando, quando a espera ou a pausa não deixam este gatilho tentar, ou
- * quando não há nada a enviar. Os dados leves vão antes das fotos; se as fotos de uma Visita subiram, o que esperava por elas sai em seguida.
+ * quando não há nada a enviar. Os registros vão em lotes, na ordem da fila (o registro da foto entre eles); os bytes das fotos que o
+ * servidor já registrou sobem depois.
  */
 export async function sendQueue(trigger: SendTrigger, deps: SendDeps): Promise<SendSummary | null> {
   const now = deps.now ?? (() => new Date());
   if (!deps.gate.begin(trigger, now().getTime())) return null;
   let entered = false;
   try {
-    const cycle = () => { entered = true; return runCycle(deps, now); };
+    const cycle = () => { entered = true; return runCycle(deps, now, trigger === "before-finish"); };
     return deps.lock ? await deps.lock(cycle) : await cycle();
   } finally {
     // Outra aba tem a trava: o ciclo nem começou, então quem o abriu fecha o gate.
@@ -270,29 +293,21 @@ export async function sendQueue(trigger: SendTrigger, deps: SendDeps): Promise<S
   }
 }
 
-async function runCycle(deps: SendDeps, now: () => Date): Promise<SendSummary | null> {
+async function runCycle(deps: SendDeps, now: () => Date, recordsOnly: boolean): Promise<SendSummary | null> {
   const tally: Tally = { sent: 0, already: 0, rejected: 0, unsupported: 0, problems: 0 };
   let stop: Stop | null = null;
   let idle = false;
   try {
     const { records } = await deps.queue.load();
     const selection = selectForBatch(records, deps.gate.skipped);
-    const photoVisits = [...new Set(records.filter(isWaitingPhoto).map((record) => record.visitId))];
-    idle = selection.batch.length === 0 && selection.invalid.length === 0 && photoVisits.length === 0;
+    idle = selection.batch.length === 0 && selection.invalid.length === 0 && (recordsOnly || selectPhotoBytes(records).length === 0);
     if (idle) return null;
     deps.onStart?.();
 
     stop = await lightPass(deps, tally);
-    if (!stop && deps.flushPhotos && photoVisits.length > 0 && (deps.isCurrent?.() ?? true)) {
-      const photos = await deps.flushPhotos(photoVisits);
-      tally.sent += photos.sent;
-      stop = photos.stop;
-      // As fotos que subiram liberam o encerramento da Visita, que esperava por elas.
-      if (!stop && photos.sent > 0) stop = await lightPass(deps, tally);
-    }
-    await markHeld(deps);
+    if (!stop && !recordsOnly && (deps.isCurrent?.() ?? true)) stop = await bytesPass(deps, tally);
   } catch (cause) {
-    // A chamada de rede já foi classificada em `lightPass`; o que chega aqui é do aparelho (ler a fila, os bytes das fotos) e não é "sem conexão".
+    // A chamada de rede já foi classificada em `lightPass` e `bytesPass`; o que chega aqui é do aparelho (ler a fila, os bytes das fotos) e não é "sem conexão".
     failureReporter(deps)("queue_send_local_failure", cause);
     stop = { reason: "server", message: LOCAL_STOP_MESSAGE };
   } finally {
@@ -300,28 +315,6 @@ async function runCycle(deps: SendDeps, now: () => Date): Promise<SendSummary | 
     if (idle) deps.gate.release(); else deps.gate.end(stop, now().getTime());
   }
   return { ...tally, stopped: stop !== null, stopReason: stop?.reason ?? null, message: stop?.message ?? "" };
-}
-
-/**
- * Sobe as fotos de cada Visita, uma por requisição, e diz ao ciclo se deve parar. Para na primeira falha que derrubaria as próximas (sem
- * rede, sessão, Aparelho, armazenamento cheio). Se nenhuma foto subiu e alguma ficou para depois por erro do servidor, também para, para a
- * espera crescente valer; foto recusada de vez não segura o envio (só descartar).
- */
-export async function flushVisitPhotos(
-  visitIds: readonly string[],
-  flush: (visitId: string, hooks: FlushHooks) => Promise<FlushSummary>,
-  isCurrent: () => boolean = () => true,
-): Promise<PhotoFlush> {
-  let sent = 0;
-  let retries = 0;
-  const hooks: FlushHooks = { onFailed: (_entry, outcome) => { if (outcome.status === "retry") retries += 1; } };
-  for (const visitId of visitIds) {
-    if (!isCurrent()) return { sent, stop: ABANDONED };
-    const flushed = await flush(visitId, hooks);
-    sent += flushed.sent;
-    if (flushed.stoppedBy) return { sent, stop: photoStop(flushed.stoppedBy) };
-  }
-  return { sent, stop: sent === 0 && retries > 0 ? photoStop("server") : null };
 }
 
 export type AutoSendEnv = {

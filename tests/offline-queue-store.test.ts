@@ -157,11 +157,46 @@ describe("OfflineQueue: fotos", () => {
     expect(storage.rawRecords()).toEqual([]);
   });
 
-  it("descartar foto ainda não enviada apaga também os bytes", async () => {
+  it("descartar foto ainda não enviada apaga também os bytes e deixa a remoção, porque o registro pode ter chegado sem a fila saber", async () => {
     const queue = open(new MemoryQueueStorage());
     const record = await queue.add({ ...photo, blob: bytes(9, 9) });
     await queue.discard(record.id);
     expect(await queue.blob(record.id)).toBeUndefined();
+    const { records } = await queue.load();
+    expect(records.map((entry) => entry.kind)).toEqual(["remove"]);
+    expect(records[0].payload).toMatchObject({ targetId: record.id, targetKind: "photo" });
+  });
+
+  it("descartar foto que o servidor recusou só a tira da fila", async () => {
+    const queue = open(new MemoryQueueStorage());
+    const record = await queue.add({ ...photo, blob: bytes(9, 9) });
+    await queue.update(record.id, { state: "rejected", error: "Tire primeiro a foto da fachada." });
+    await queue.discard(record.id);
+    expect(await queue.blob(record.id)).toBeUndefined();
+    expect((await queue.load()).records).toEqual([]);
+  });
+
+  it("marcar a foto como registrada no servidor muda só o registro e sobrevive a reabrir o app", async () => {
+    const storage = new MemoryQueueStorage();
+    const queue = open(storage);
+    const record = await queue.add({ ...photo, blob: bytes(1, 2, 3) });
+    await queue.update(record.id, { registered: true, error: null, attempts: 0 });
+    const [reopened] = (await open(storage).load()).records;
+    expect(reopened).toMatchObject({ id: record.id, registered: true, state: "saved" });
+    expect(Array.from(new Uint8Array((await queue.blob(record.id))!))).toEqual([1, 2, 3]);
+    await queue.update(record.id, { error: "Sem conexão" });
+    expect((await queue.load()).records[0]).toMatchObject({ registered: true, error: "Sem conexão" });
+  });
+
+  it("descartar foto já registrada no servidor: some o registro e os bytes, e a fila ganha a remoção da foto", async () => {
+    const queue = open(new MemoryQueueStorage());
+    const record = await queue.add({ ...photo, blob: bytes(7, 7) });
+    await queue.update(record.id, { registered: true });
+    await queue.discard(record.id);
+    const { records } = await queue.load();
+    expect(await queue.blob(record.id)).toBeUndefined();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ kind: "remove", state: "saved", visitId: "v1", payload: { targetId: record.id, targetKind: "photo" } });
   });
 
   it("se os bytes gravados não conferem, a foto não entra na fila", async () => {
