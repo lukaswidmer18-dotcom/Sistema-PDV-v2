@@ -19,6 +19,8 @@ export type PendingItem = {
   error?: string;
   /** O servidor recusou de forma definitiva: não adianta reenviar sozinho, a pessoa decide descartar. */
   rejected?: boolean;
+  /** O servidor falhou com erro vezes demais neste item: ele saiu do caminho da fila, continua guardado e a pessoa pode descartá-lo. */
+  problem?: boolean;
 };
 
 export type FormDraft = {
@@ -90,20 +92,7 @@ export function sanitizePending(value: unknown): PendingItem | null {
   };
 }
 
-export const removePending = (items: readonly PendingItem[], id: string): PendingItem[] => items.filter((item) => item.id !== id);
 export const closingPendingForVisit = (items: readonly PendingItem[], visitId: string): PendingItem | undefined => items.find((item) => item.visitId === visitId && (item.kind === "finish" || item.kind === "incomplete"));
-
-export function recordAttempt(items: readonly PendingItem[], id: string, result: { error: string; rejected?: boolean }): PendingItem[] {
-  return items.map((item) => item.id === id ? { ...item, attempts: item.attempts + 1, error: result.error, ...(result.rejected ? { rejected: true } : {}) } : item);
-}
-
-/** Registros e respostas primeiro (do mais antigo ao mais novo) e o encerramento por último, senão o servidor recusa registros de Visita já encerrada. */
-export function orderForSending(items: readonly PendingItem[]): PendingItem[] {
-  const sendable = items.filter((item) => !item.rejected);
-  const byAge = (a: PendingItem, b: PendingItem) => a.createdAt.localeCompare(b.createdAt);
-  const isRecord = (item: PendingItem) => item.kind === "form-record" || item.kind === "checklist-answer";
-  return [...sendable.filter(isRecord).sort(byAge), ...sendable.filter((item) => !isRecord(item)).sort(byAge)];
-}
 
 function readDrafts(storage: StorageLike, userId: string): DraftsDocument {
   const value = readJson(storage, draftsKey(userId));

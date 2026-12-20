@@ -38,6 +38,7 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
     showPending,
     pendingNotice,
     resendPending,
+    retryPending,
     discardPending,
     dialog,
     consent,
@@ -155,6 +156,7 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
           online={online}
           notice={pendingNotice}
           onResend={() => void resendPending()}
+          onRetry={(item) => void retryPending(item)}
           onDiscard={(item) => void discardPending(item)}
           onClose={() => setShowPending(false)}
         />

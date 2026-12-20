@@ -2,10 +2,9 @@ import { useState } from "react";
 import { CloudUpload, LogOut } from "lucide-react";
 import type { User } from "./app-types";
 import { formatSyncDeadline } from "./device-binding";
-import { readFieldPackage } from "./field-package";
 import { groupDeviceCode, WAITING_RELEASE_TEXT } from "./first-access-flow";
 import { StepShell, NoticesPanel } from "./first-access-screens";
-import { flushOutbox } from "./photo-upload";
+import { describeResend } from "./queue-sender";
 import { useOutbox } from "./use-outbox";
 
 /**
@@ -37,16 +36,6 @@ export function WaitingReleaseScreen({ deviceCode, retrying, notice, error, onRe
   );
 }
 
-/** Visitas conhecidas neste aparelho: as da fila (registros e fotos) e as do pacote de Rota salvo. */
-async function knownVisitIds(userId: string, queued: readonly { visitId: string }[]): Promise<string[]> {
-  const ids = new Set(queued.map((item) => item.visitId));
-  try {
-    const saved = await readFieldPackage(userId, 0); // 0: aceita o pacote mesmo vencido, só para achar os ids das Visitas
-    for (const visit of saved?.visits ?? []) ids.add(visit.id);
-  } catch { /* sem pacote salvo: só as Visitas da fila */ }
-  return [...ids];
-}
-
 /**
  * Tela "só envio": este Aparelho foi substituído e, até o prazo, só envia o que ficou pendente. Nada novo nasce aqui;
  * depois do prazo o login mostra o bloqueio ("aguardando liberação").
@@ -59,11 +48,9 @@ export function SyncOnlyScreen({ user, until, onLogout }: { user: User; until: s
     setBusy(true);
     setMessage("");
     try {
+      // O ciclo de envio já sobe as fotos de todas as Visitas que estão na fila.
       const summary = await outbox.resend();
-      let photos = 0;
-      for (const visitId of await knownVisitIds(user.id, [...outbox.items, ...outbox.photos])) photos += (await flushOutbox(outbox.photoStore, visitId)).sent;
-      const sent = (summary?.sent ?? 0) + photos;
-      setMessage(summary?.stopped ? `${summary.message || "O envio parou."} O que não saiu continua guardado neste aparelho.` : sent > 0 ? "Pendências enviadas." : "Não havia nada pendente para enviar.");
+      setMessage((summary && describeResend(summary)) || "Não havia nada pendente para enviar.");
     } catch {
       setMessage("Não foi possível enviar agora. O que ficou pendente continua guardado neste aparelho.");
     } finally {

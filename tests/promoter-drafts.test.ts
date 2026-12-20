@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  closingPendingForVisit, clearFinishDraft, clearFormDraft, createMemoryStorage, draftsKey, emptyFormDraft, isFormDraftEmpty, orderForSending, outboxKey,
-  pruneDrafts, readFinishDraft, readFormDraft, recordAttempt, removePending, sanitizePending, saveFinishDraft, saveFormDraft,
+  closingPendingForVisit, clearFinishDraft, clearFormDraft, createMemoryStorage, draftsKey, emptyFormDraft, isFormDraftEmpty, outboxKey,
+  pruneDrafts, readFinishDraft, readFormDraft, sanitizePending, saveFinishDraft, saveFormDraft,
   type PendingItem, type StorageLike,
 } from "../src/promoter-drafts";
 
@@ -31,27 +31,6 @@ describe("caixa de saída antiga: formato e leitura de itens", () => {
     expect(closingPendingForVisit([item(), finish, incomplete], "v1")?.id).toBe("f");
     expect(closingPendingForVisit([item(), finish, incomplete], "v2")?.id).toBe("i");
     expect(closingPendingForVisit([item()], "v1")).toBeUndefined();
-  });
-
-  it("não altera a lista original ao remover ou registrar tentativa", () => {
-    const original = [item(), item({ id: "r2" })];
-    const without = removePending(original, "r1");
-    const retried = recordAttempt(original, "r2", { error: "Sem conexão" });
-    expect(original).toHaveLength(2);
-    expect(without.map((entry) => entry.id)).toEqual(["r2"]);
-    expect(retried[1]).toMatchObject({ attempts: 1, error: "Sem conexão" });
-    expect(original[1].attempts).toBe(0);
-    expect(recordAttempt(original, "r1", { error: "x", rejected: true })[0].rejected).toBe(true);
-  });
-
-  it("envia os registros antes do encerramento e deixa de fora os recusados", () => {
-    const ordered = orderForSending([
-      item({ id: "fim", kind: "finish", createdAt: "2026-12-12T09:00:00.000Z" }),
-      item({ id: "b", createdAt: "2026-12-12T10:05:00.000Z" }),
-      item({ id: "a", createdAt: "2026-12-12T10:00:00.000Z" }),
-      item({ id: "recusado", rejected: true }),
-    ]);
-    expect(ordered.map((entry) => entry.id)).toEqual(["a", "b", "fim"]);
   });
 });
 

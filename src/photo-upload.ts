@@ -7,9 +7,11 @@
  */
 import { ApiError, isNetworkFailure, requestJson } from "./api-client";
 import { sortForUpload, type OutboxEntry, type OutboxStore } from "./photo-outbox";
+import { DEVICE_CODES } from "./queue-send-rules";
 import type { ServerPhoto } from "./visit-photos-model";
 
-export type RetryReason = "offline" | "session" | "storage_full" | "server";
+/** `device`: o Aparelho ainda não pode enviar (Liberação, troca de senha ou segundo fator pendentes); a foto espera, não é recusada. */
+export type RetryReason = "offline" | "session" | "device" | "storage_full" | "server";
 
 export type UploadOutcome =
   | { status: "sent"; photo: ServerPhoto; replay: boolean }
@@ -26,6 +28,8 @@ export function classifyUploadError(error: unknown): Exclude<UploadOutcome, { st
   if (isNetworkFailure(error) || !(error instanceof ApiError)) return { status: "retry", reason: "offline", message: OFFLINE_MESSAGE };
   const code = error.code ?? null;
   if (error.status === 401) return { status: "retry", reason: "session", message: SESSION_MESSAGE };
+  // O servidor barra o Aparelho (não a foto): quando for liberado os mesmos bytes sobem, então não é recusa definitiva.
+  if (error.status === 403 && code && DEVICE_CODES.has(code)) return { status: "retry", reason: "device", message: error.message };
   if (error.status === 507 || code === "storage_full") return { status: "retry", reason: "storage_full", message: error.message };
   // A fachada ainda não chegou (ou chegou fora de ordem): a ordem de envio resolve sozinha na próxima rodada.
   if (code === "facade_required" || code === "hash_mismatch") return { status: "retry", reason: "server", message: error.message };

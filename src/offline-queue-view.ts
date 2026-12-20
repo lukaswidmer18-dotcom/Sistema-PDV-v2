@@ -1,9 +1,8 @@
 /**
- * Ponte entre a fila única e o envio de hoje (tarefa 01 da spec fila-offline): as telas e o reenvio de `pending-sync.ts`
- * ainda falam em `PendingItem`; aqui o registro da fila vira esse item e o resultado do reenvio volta para a fila.
- * Some quando o envio novo (tarefa 02) passar a ler a fila direto.
+ * Ponte entre a fila única e as telas do Promotor (tarefa 01 da spec fila-offline): as telas ainda falam em `PendingItem`; aqui o
+ * registro da fila vira esse item. O envio (`queue-sender.ts`) lê a fila direto e não passa por aqui.
  */
-import { orderQueue, type QueueKind, type QueueRecord, type QueueState } from "./offline-queue";
+import { orderQueue, type QueueKind, type QueueRecord } from "./offline-queue";
 import type { AddInput } from "./offline-queue-store";
 import type { PendingItem, PendingKind } from "./promoter-drafts";
 
@@ -16,6 +15,7 @@ export function toPendingItem(record: QueueRecord): PendingItem | null {
     payload: record.payload, attempts: record.attempts,
     ...(record.error ? { error: record.error } : {}),
     ...(record.state === "rejected" ? { rejected: true } : {}),
+    ...(record.state === "problem" ? { problem: true } : {}),
   };
 }
 
@@ -48,19 +48,4 @@ export function toAddInput(input: EnqueueInput): AddInput {
     ...(input.id ? { id: input.id } : {}), visitId: input.visitId, kind: input.kind, label: input.label, payload: input.payload,
     ...(input.error ? { error: input.error } : {}),
   };
-}
-
-export type ResendChanges = { remove: string[]; update: { id: string; state: QueueState; attempts: number; error: string }[] };
-
-/** O que o reenvio mudou: o que sumiu do resultado foi enviado; o que ganhou tentativa, motivo ou recusa é atualizado. */
-export function diffResend(before: readonly PendingItem[], after: readonly PendingItem[]): ResendChanges {
-  const remaining = new Map(after.map((item) => [item.id, item]));
-  const changes: ResendChanges = { remove: [], update: [] };
-  for (const item of before) {
-    const next = remaining.get(item.id);
-    if (!next) { changes.remove.push(item.id); continue; }
-    if (next.attempts === item.attempts && next.error === item.error && Boolean(next.rejected) === Boolean(item.rejected)) continue;
-    changes.update.push({ id: item.id, state: next.rejected ? "rejected" : "saved", attempts: next.attempts, error: next.error ?? "" });
-  }
-  return changes;
 }

@@ -29,6 +29,24 @@ describe("classifyUploadError", () => {
     expect(classifyUploadError(new ApiError("Sessão", 401))).toEqual({ status: "retry", reason: "session", message: SESSION_MESSAGE });
   });
 
+  it("Aparelho barrado (403 com código de Aparelho) espera a Liberação com a foto guardada, em vez de recusar de vez", () => {
+    for (const code of ["device_sync_only", "device_not_authorized", "password_change_required", "mfa_setup_required"]) {
+      expect(classifyUploadError(new ApiError("Peça a Liberação.", 403, [], code))).toEqual({ status: "retry", reason: "device", message: "Peça a Liberação." });
+    }
+    // Um 403 que não é do Aparelho continua sendo recusa definitiva.
+    expect(classifyUploadError(new ApiError("Sem acesso", 403, [], "forbidden"))).toMatchObject({ status: "rejected", code: "forbidden" });
+  });
+
+  it("para o envio de todas as fotos quando o Aparelho está barrado, e nenhuma vira recusada", async () => {
+    const store = new MemoryOutboxStore();
+    await store.put(entry("a", { createdAt: "2026-12-12T12:00:01.000Z" }));
+    await store.put(entry("b", { createdAt: "2026-12-12T12:00:02.000Z" }));
+    const send = vi.fn(async () => { throw new ApiError("Peça a Liberação.", 403, [], "device_not_authorized"); });
+    expect(await flushOutbox(store, VISIT, send as unknown as SendRequest)).toEqual({ sent: 0, failed: 1, stoppedBy: "device" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await store.list(VISIT)).map((item) => item.permanent)).toEqual([false, false]);
+  });
+
   it("trata armazenamento cheio (507) e erro do servidor como tentar de novo", () => {
     expect(classifyUploadError(new ApiError("Cheio", 507, [], "storage_full"))).toMatchObject({ status: "retry", reason: "storage_full", message: "Cheio" });
     expect(classifyUploadError(new ApiError("Falhou", 503))).toMatchObject({ status: "retry", reason: "server" });

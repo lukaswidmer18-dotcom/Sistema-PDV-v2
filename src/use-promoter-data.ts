@@ -14,7 +14,7 @@ import { useBackLayer, useBeforeUnloadGuard, useRootBackGuard } from "./use-back
 import { browserStorage, pruneDrafts } from "./promoter-drafts";
 import { requestJson } from "./app-helpers";
 import { errorMessage, isAuthError, isNetworkFailure } from "./api-client";
-import { describeResend } from "./pending-sync";
+import { describeResend, startAutoSend, type SendTrigger } from "./queue-sender";
 import type { User } from "./app-types";
 
 export function usePromoterData(user: User, onLogout: () => void, offlineStart: boolean) {
@@ -84,7 +84,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const { confirm, dialog } = useSystemConfirm();
 
-  const actions = useRef({ resendPending: async () => {} });
+  const actions = useRef({ resendPending: async (_trigger?: SendTrigger) => {} });
 
   // Voltar (Android) fecha a aba aberta e volta à central (Rota); com Visita em andamento nunca sai do app.
   useBackLayer(tab !== "Rota", () => {
@@ -177,10 +177,10 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     }
   }
 
-  async function resendPending() {
+  async function resendPending(trigger?: SendTrigger) {
     let summary: Awaited<ReturnType<typeof outbox.resend>>;
     try {
-      summary = await outbox.resend();
+      summary = await outbox.resend(trigger);
     } catch {
       setPendingNotice("Não foi possível ler os envios guardados neste aparelho. Tente de novo.");
       return;
@@ -201,15 +201,16 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
   useEffect(() => {
     void checkPersistentStorage();
     setLoading(true);
+    // O envio da fila não depende de a Rota ter carregado: falhar em carregar não pode deixar o que está guardado sem tentar.
     load()
-      .then(() => actions.current.resendPending())
       .catch((cause) => setLoadError(errorMessage(cause, "Erro ao carregar sua Rota")))
+      .then(() => actions.current.resendPending("open"))
       .finally(() => setLoading(false));
     const onlineHandler = () => {
       setOnline(true);
       load()
-        .then(() => actions.current.resendPending())
-        .catch((cause) => setLoadError(errorMessage(cause, "Erro ao atualizar sua Rota")));
+        .catch((cause) => setLoadError(errorMessage(cause, "Erro ao atualizar sua Rota")))
+        .then(() => actions.current.resendPending("online"));
     };
     const offlineHandler = () => setOnline(false);
     window.addEventListener("online", onlineHandler);
@@ -219,6 +220,14 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
       window.removeEventListener("offline", offlineHandler);
     };
   }, [user.id]);
+
+  // Envio automático (fila-offline/02): ao voltar a ficar visível e a cada 60 s com o app aberto e rede. Os dois respeitam a espera
+  // crescente e a pausa do envio; só um ciclo roda por vez.
+  useEffect(() => startAutoSend({
+    send: (trigger) => { void actions.current.resendPending(trigger); },
+    isOnline: () => navigator.onLine,
+    document,
+  }), [user.id]);
 
   /** Ao abrir o app já pede ao navegador que não apague a fila; o resultado, inclusive a negativa, aparece em Perfil. */
   async function checkPersistentStorage() {
@@ -231,10 +240,21 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     setCacheNotice(status === "granted" ? "O navegador marcou os dados do Primor como persistentes." : describePersistentStorage(status));
   }
 
-  async function discardPending(item: { id: string; label: string }) {
+  /** Devolve um item "com problema" à fila, com as tentativas zeradas, e já tenta enviar. */
+  async function retryPending(item: { id: string; label: string }) {
+    if (!(await outbox.retry(item.id))) {
+      setPendingNotice("Não foi possível devolver este envio à fila neste aparelho. Tente de novo.");
+      return;
+    }
+    await resendPending("manual");
+  }
+
+  async function discardPending(item: { id: string; label: string; problem?: boolean }) {
     const accepted = await confirm({
       title: "Descartar este envio?",
-      description: `${item.label}: o servidor não o aceitou e ele não será enviado. Confira a Visita e refaça o registro se precisar.`,
+      description: item.problem
+        ? `${item.label}: este envio ficou com problema e não será mais enviado. O servidor pode já ter recebido parte dele; confira a Visita antes de refazer o registro.`
+        : `${item.label}: este envio não será mais enviado ao servidor. Confira a Visita e refaça o registro se precisar.`,
       confirmLabel: "Descartar",
       destructive: true,
     });
@@ -300,6 +320,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     refreshQuietly,
     refreshNow,
     resendPending,
+    retryPending,
     requestPersistentStorage,
     discardPending,
     requestLogout,

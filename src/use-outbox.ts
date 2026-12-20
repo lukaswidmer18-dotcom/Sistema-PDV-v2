@@ -4,15 +4,15 @@ import { countToSend, type QueueRecord } from "./offline-queue";
 import { getQueueStorage } from "./offline-queue-idb";
 import { migrateLegacyQueues, settleWithin } from "./offline-queue-migration";
 import { OfflineQueue, type QueueStorage } from "./offline-queue-store";
-import { diffResend, pendingItems, pendingPhotos, toAddInput, type EnqueueInput, type QueuedPhoto } from "./offline-queue-view";
+import { pendingItems, pendingPhotos, toAddInput, type EnqueueInput, type QueuedPhoto } from "./offline-queue-view";
 import { openLegacyPhotoSource } from "./legacy-photo-outbox";
 import { QueueOutboxStore, type OutboxStore } from "./photo-outbox";
-import { resendAll, type ResendSummary } from "./pending-sync";
 import { flushOutbox } from "./photo-upload";
 import { browserStorage, type PendingItem } from "./promoter-drafts";
+import { SendGate, flushVisitPhotos, logQueueProblem, sendQueue, webLockFor, type PhotoFlush, type SendSummary, type SendTrigger } from "./queue-sender";
 import { readClockOffset } from "./server-clock";
 
-export type { EnqueueInput };
+export type { EnqueueInput, SendSummary, SendTrigger };
 
 export type Outbox = {
   /** Os registros de texto ainda não confirmados (formulários, respostas do Checklist, encerramentos), na ordem da fila. */
@@ -34,8 +34,13 @@ export type Outbox = {
   enqueue: (input: EnqueueInput) => Promise<boolean>;
   /** Apagar e refazer: tira da fila o que não foi enviado; o que já foi enviado ganha um registro de remoção. Devolve false se não conseguiu gravar. */
   discard: (id: string) => Promise<boolean>;
-  /** Tenta enviar tudo em ordem; devolve null se já havia um reenvio em andamento ou não há nada a enviar. */
-  resend: () => Promise<ResendSummary | null>;
+  /** Devolve à fila um item "com problema", com as tentativas zeradas, para o envio tentar de novo. Devolve false se não conseguiu gravar. */
+  retry: (id: string) => Promise<boolean>;
+  /**
+   * Um ciclo de envio da fila, em ordem de criação, dados leves antes das fotos. Sem gatilho é o toque da pessoa e tenta já; "visible" e
+   * "interval" respeitam a espera crescente e a pausa. Devolve null se já havia um ciclo, se a espera não deixa ou se não há nada a enviar.
+   */
+  resend: (trigger?: SendTrigger) => Promise<SendSummary | null>;
 };
 
 type Startup = { failed: number; corrupt: number };
@@ -87,15 +92,22 @@ export function useOutbox(userId: string): Outbox {
   const [ready, setReady] = useState(false);
   const [problem, setProblem] = useState("");
   const [resending, setResending] = useState(false);
-  const resendingRef = useRef(false);
+  // Um controle de envio por fila (por usuário): guardado em ref, e não em memo, porque o React pode descartar um memo e o controle tem estado (espera, pausa).
+  const gateRef = useRef<{ queue: OfflineQueue; gate: SendGate } | null>(null);
+  if (!gateRef.current || gateRef.current.queue !== queue) gateRef.current = { queue, gate: new SendGate() };
+  const gate = gateRef.current.gate;
+  const lock = useMemo(() => webLockFor(userId), [userId]);
   const loaded = useRef<Promise<void>>(Promise.resolve());
   const mounted = useRef(true);
+  const activeQueue = useRef(queue);
   const latestRead = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+
+  useEffect(() => { activeQueue.current = queue; }, [queue]);
 
   /** Relê a fila do disco. Leituras que terminam fora de ordem não sobrescrevem a mais nova. Devolve quantos itens vieram corrompidos. */
   const refresh = useCallback(async (): Promise<number> => {
@@ -140,42 +152,36 @@ export function useOutbox(userId: string): Outbox {
     return true;
   }, [queue, refresh]);
 
-  const resend = useCallback(async (): Promise<ResendSummary | null> => {
-    // A guarda é marcada antes de qualquer espera: dois pedidos quase juntos (abrir, evento online, toque) não mandam tudo duas vezes.
-    if (resendingRef.current) return null;
-    resendingRef.current = true;
-    try {
-      await loaded.current;
-      const { records: current } = await queue.load();
-      const before = pendingItems(current);
-      // O chip conta as fotos: "Reenviar" também as envia, Visita por Visita. Foto recusada espera decisão da pessoa.
-      const photoVisits = [...new Set(current.filter((record) => record.kind === "photo" && record.state === "saved").map((record) => record.visitId))];
-      if (before.length === 0 && photoVisits.length === 0) return null;
-      setResending(true);
-      try {
-        const summary = await resendAll(before, requestJson);
-        const changes = diffResend(before, summary.items);
-        // Item a item: o que entrou, saiu ou foi trocado enquanto o reenvio rodava não é afetado. Se não deu para tirar da fila
-        // um item já enviado, ele sai no próximo reenvio: o servidor reconhece o mesmo UUID e não duplica.
-        for (const id of changes.remove) await queue.remove(id).catch(() => undefined);
-        for (const change of changes.update) await queue.update(change.id, { state: change.state, attempts: change.attempts, error: change.error }).catch(() => undefined);
-        // Fotos só depois dos dados: o servidor valida o encerramento pelos registros, não pelos bytes.
-        let photosSent = 0;
-        if (!summary.stopped) {
-          for (const visitId of photoVisits) {
-            const flushed = await flushOutbox(photoStore, visitId);
-            photosSent += flushed.sent;
-            if (flushed.stoppedBy) break;
-          }
-        }
-        return { ...summary, sent: summary.sent + photosSent };
-      } finally {
-        setResending(false);
-      }
-    } finally {
-      resendingRef.current = false;
-    }
-  }, [queue, photoStore]);
+  const retry = useCallback(async (id: string): Promise<boolean> => {
+    await loaded.current;
+    try { await queue.update(id, { state: "saved", attempts: 0, firstFailedAt: null, error: null }); } catch { return false; }
+    await refresh().catch(() => undefined);
+    return true;
+  }, [queue, refresh]);
 
-  return { items, photos, count, ready, resending, persistent: queue.persistent, problem, photoStore, enqueue, discard, resend };
+  const isCurrent = useCallback(() => mounted.current && activeQueue.current === queue, [queue]);
+
+  const flushPhotos = useCallback(
+    (visitIds: readonly string[]): Promise<PhotoFlush> => flushVisitPhotos(visitIds, (visitId, hooks) => flushOutbox(photoStore, visitId, requestJson, hooks), isCurrent),
+    [photoStore, isCurrent],
+  );
+
+  const resend = useCallback(async (trigger: SendTrigger = "manual"): Promise<SendSummary | null> => {
+    await loaded.current;
+    // Quem pediu o envio (toque, encerrar Visita) espera o ciclo que já estiver rodando: ele pode ter lido a fila antes do que a pessoa acabou
+    // de guardar, e o encerramento não pode correr na frente dele. Os gatilhos automáticos não esperam, só pulam.
+    if (trigger !== "interval" && trigger !== "visible") await gate.whenIdle();
+    let started = false;
+    // Um ciclo por vez e a espera crescente são do `gate`: abrir, evento online e toque quase juntos não mandam tudo duas vezes.
+    try {
+      return await sendQueue(trigger, {
+        queue, request: requestJson, gate, lock, isCurrent, flushPhotos, reportProblem: logQueueProblem,
+        onStart: () => { started = true; if (mounted.current) setResending(true); },
+      });
+    } finally {
+      if (started && mounted.current) setResending(false);
+    }
+  }, [queue, gate, lock, isCurrent, flushPhotos]);
+
+  return { items, photos, count, ready, resending, persistent: queue.persistent, problem, photoStore, enqueue, discard, retry, resend };
 }

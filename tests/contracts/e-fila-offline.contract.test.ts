@@ -2,28 +2,33 @@ import { beforeEach, expect, it } from "vitest";
 import { ApiError } from "../../src/api-client";
 import { countToSend } from "../../src/offline-queue";
 import { MemoryQueueStorage, OfflineQueue } from "../../src/offline-queue-store";
-import { diffResend, pendingItems } from "../../src/offline-queue-view";
-import { resendAll, type RequestFn } from "../../src/pending-sync";
+import { pendingItems } from "../../src/offline-queue-view";
+import { SendGate, sendQueue, type RequestFn } from "../../src/queue-sender";
 import { createWorld, type TestWorld } from "../photo-fixture";
 import { contract, pendingFeature } from "./contract";
 
+const U1 = "11111111-1111-4111-8111-111111111111";
+const U3 = "33333333-3333-4333-8333-333333333333";
 const open = (storage: MemoryQueueStorage) => new OfflineQueue({ storage, userId: "promotor-1" });
 const validity = (clientId: string) => ({ id: clientId, visitId: "v1", kind: "form-record" as const, label: "Validade · Leite 1 L", payload: { kind: "validity", clientId } });
 
-/** Um reenvio como o app faz: envia a fila, devolve o resultado para o disco e relê o que ficou. */
+/** Um ciclo de envio como o app faz (o toque em "Reenviar agora", sem espera): manda a fila pelo lote e relê o que ficou. */
 async function resend(queue: OfflineQueue, request: RequestFn) {
-  const before = pendingItems((await queue.load()).records);
-  const summary = await resendAll(before, request);
-  const changes = diffResend(before, summary.items);
-  for (const id of changes.remove) await queue.remove(id);
-  for (const change of changes.update) await queue.update(change.id, { state: change.state, attempts: change.attempts, error: change.error });
+  const summary = await sendQueue("manual", { queue, request, gate: new SendGate() });
   return { summary, records: (await queue.load()).records };
 }
+
+/** O servidor de mentira responde o lote com o mesmo resultado para todos os registros. */
+const batchAnswering = (answer: { outcome: string; code?: string; message?: string }, sent: string[] = []) => (async (_url: string, init?: RequestInit) => {
+  const { records } = JSON.parse(String(init?.body)) as { records: { id: string }[] };
+  sent.push(...records.map((record) => record.id));
+  return { results: records.map((record) => ({ id: record.id, ...answer })) };
+}) as RequestFn;
 
 contract("e", "a fila offline nunca descarta registro", () => {
   it("registro que o servidor recusa por erro passageiro continua na fila e é reenviado", async () => {
     const queue = open(new MemoryQueueStorage());
-    await queue.add(validity("uuid-1"));
+    await queue.add(validity(U1));
     const failures = [
       new TypeError("Failed to fetch"),
       new ApiError("Sem conexão. Seus dados continuam na tela; tente de novo.", { kind: "network" }),
@@ -32,29 +37,29 @@ contract("e", "a fila offline nunca descarta registro", () => {
     ];
     for (const failure of failures) {
       const { records } = await resend(queue, (async () => { throw failure; }) as RequestFn);
-      expect(records.map((record) => [record.id, record.state])).toEqual([["uuid-1", "saved"]]);
+      expect(records.map((record) => [record.id, record.state])).toEqual([[U1, "saved"]]);
     }
     const sentIds: string[] = [];
-    const { records } = await resend(queue, (async (_url: string, init?: RequestInit) => { sentIds.push(JSON.parse(String(init?.body)).clientId); return {}; }) as RequestFn);
-    expect(sentIds).toEqual(["uuid-1"]);
+    const { records } = await resend(queue, batchAnswering({ outcome: "accepted" }, sentIds));
+    expect(sentIds).toEqual([U1]);
     expect(records).toEqual([]);
   });
 
   it("registro recusado em definitivo fica visível para o Promotor, nunca some em silêncio", async () => {
     const queue = open(new MemoryQueueStorage());
-    await queue.add(validity("uuid-1"));
+    await queue.add(validity(U1));
     const reason = "Preencha o Lote do Produto.";
-    const { records } = await resend(queue, (async () => { throw new ApiError(reason, { kind: "client", status: 422 }); }) as RequestFn);
-    expect(records.map((record) => [record.id, record.state, record.error])).toEqual([["uuid-1", "rejected", reason]]);
+    const { records } = await resend(queue, batchAnswering({ outcome: "refused", code: "invalid_record", message: reason }));
+    expect(records.map((record) => [record.id, record.state, record.error])).toEqual([[U1, "rejected", reason]]);
     expect(countToSend(records)).toBe(1);
-    expect(pendingItems(records)).toEqual([expect.objectContaining({ id: "uuid-1", rejected: true, error: reason })]);
+    expect(pendingItems(records)).toEqual([expect.objectContaining({ id: U1, rejected: true, error: reason })]);
   });
 
   it("fechar e reabrir o app não perde registro da fila, nem a ordem", async () => {
     const storage = new MemoryQueueStorage();
     const session = open(storage);
-    const ids = [(await session.add(validity("uuid-1"))).id, (await session.add({ visitId: "v1", kind: "finish", label: "Encerramento", payload: {} })).id, (await session.add(validity("uuid-3"))).id];
-    await session.update("uuid-3", { state: "rejected", error: "Visita já encerrada" });
+    const ids = [(await session.add(validity(U1))).id, (await session.add({ visitId: "v1", kind: "finish", label: "Encerramento", payload: {} })).id, (await session.add(validity(U3))).id];
+    await session.update(U3, { state: "rejected", error: "Visita já encerrada" });
 
     // O app fecha: tudo o que existia na memória some; só o armazenamento durável sobra.
     const reopened = await open(storage).load();
@@ -108,5 +113,71 @@ contract("e", "o servidor recebe a fila sem duplicar, sem cruzar Empresas e sem 
     expect((await send("p1", [refused]))[0]).toMatchObject({ outcome: "refused" });
     const listed = await world.json<{ items: Array<{ id: string; reason: string; record: { payload: { productId: string } } }> }>(await world.request("a1", "GET", "/queue/refusals"));
     expect(listed.items).toEqual([expect.objectContaining({ id: refused.id, reason: expect.stringMatching(/.+/), record: expect.objectContaining({ payload: expect.objectContaining({ productId: "nao-vinculado" }) }) })]);
+  });
+});
+
+contract("e", "o ciclo de envio do app contra o servidor: esvazia, não duplica e não trava no recusado", () => {
+  let world: TestWorld;
+  beforeEach(async () => {
+    world = await createWorld();
+    world.sqlite.exec(`INSERT INTO products(id,company_id,name,brand,sku) VALUES ('prod-1','c1','Leite 1 L','Marca','SKU1');
+      INSERT INTO product_pdvs(product_id,pdv_id) VALUES ('prod-1','${world.pdvId}')`);
+  });
+  const rows = (sql: string) => (world.sqlite.prepare(sql).get() as { n: number }).n;
+  const validity = { kind: "validity", productId: "prod-1", expirationDate: "2027-01-10", quantity: 3, extras: {} };
+  /** O app falando com o Worker de verdade; com `loseResponse` o servidor processa e a resposta nunca chega (rede caiu no meio). */
+  const viaServer = (user: string, loseResponse = false): RequestFn => (async (url: string, init?: RequestInit) => {
+    const response = await world.request(user, String(init?.method ?? "GET"), url.replace(/^\/api/, ""), init?.body ? JSON.parse(String(init.body)) : undefined);
+    if (loseResponse) throw new ApiError("Sem conexão", { kind: "network" });
+    const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (!response.ok) throw new ApiError(String(body.error ?? "Erro"), { status: response.status, kind: response.status === 401 ? "auth" : response.status >= 500 ? "server" : "client", payload: body });
+    return body;
+  }) as RequestFn;
+
+  it("registros feitos sem sinal chegam sozinhos quando o sinal volta; repetir depois de perder a resposta não duplica", async () => {
+    const visit = await world.startVisit("p1");
+    const queue = open(new MemoryQueueStorage());
+    await queue.add({ visitId: visit.id, kind: "form-record", label: "Validade · Leite 1 L", payload: validity });
+    await queue.add({ visitId: visit.id, kind: "finish", label: "Encerramento", payload: { boxesGenerated: 1, noProductsFound: false } });
+
+    // O Worker recebe e grava, mas a resposta se perde: o app não sabe e mantém tudo na fila.
+    expect(await sendQueue("manual", { queue, request: viaServer("p1", true), gate: new SendGate() })).toMatchObject({ stopped: true, stopReason: "network" });
+    expect((await queue.load()).records).toHaveLength(2);
+    const events = rows("SELECT COUNT(*) AS n FROM visit_events");
+
+    // O sinal volta: o mesmo UUID volta como duplicado, a fila esvazia e nada é gravado de novo.
+    const summary = await sendQueue("online", { queue, request: viaServer("p1"), gate: new SendGate() });
+    expect(summary).toMatchObject({ sent: 0, already: 2, rejected: 0, stopped: false });
+    expect((await queue.load()).records).toEqual([]);
+    expect(rows("SELECT COUNT(*) AS n FROM visit_validities")).toBe(1);
+    expect(rows("SELECT COUNT(*) AS n FROM visit_events")).toBe(events);
+  });
+
+  it("um registro recusado no meio fica visível com o motivo e os outros seguem, com a cópia guardada para o Admin", async () => {
+    const visit = await world.startVisit("p1");
+    const queue = open(new MemoryQueueStorage());
+    await queue.add({ visitId: visit.id, kind: "form-record", label: "Validade · Leite 1 L", payload: validity });
+    const bad = await queue.add({ visitId: visit.id, kind: "form-record", label: "Validade · Produto de outro PDV", payload: { ...validity, productId: "nao-vinculado" } });
+    await queue.add({ visitId: visit.id, kind: "finish", label: "Encerramento", payload: { boxesGenerated: 1, noProductsFound: false } });
+
+    const summary = await sendQueue("manual", { queue, request: viaServer("p1"), gate: new SendGate() });
+    const { records } = await queue.load();
+    expect(summary).toMatchObject({ sent: 2, rejected: 1, stopped: false });
+    expect(records.map((record) => [record.id, record.state])).toEqual([[bad.id, "rejected"]]);
+    expect(records[0].error).toMatch(/.+/);
+    expect(pendingItems(records)).toEqual([expect.objectContaining({ id: bad.id, rejected: true })]);
+    expect(rows("SELECT COUNT(*) AS n FROM queue_refusals WHERE company_id='c1'")).toBe(1);
+  });
+
+  it("sessão vencida pausa a fila inteira sem apagar nada; com a sessão de volta tudo sai", async () => {
+    const visit = await world.startVisit("p1");
+    const queue = open(new MemoryQueueStorage());
+    await queue.add({ visitId: visit.id, kind: "form-record", label: "Validade · Leite 1 L", payload: validity });
+    const gate = new SendGate();
+    expect(await sendQueue("manual", { queue, request: viaServer("ninguem"), gate })).toMatchObject({ stopped: true, stopReason: "session" });
+    expect((await queue.load()).records).toHaveLength(1);
+    expect(await sendQueue("interval", { queue, request: viaServer("p1"), gate })).toBeNull();
+    expect(await sendQueue("manual", { queue, request: viaServer("p1"), gate })).toMatchObject({ sent: 1, stopped: false });
+    expect((await queue.load()).records).toEqual([]);
   });
 });
