@@ -127,7 +127,9 @@ export function outcomeFor(record: BatchRecord, result: DispatchResult): BatchOu
   const later = (laterCode: string): BatchOutcome => ({ id, outcome: "retry_later", code: laterCode, ...(message ? { message } : {}) });
   if (status === 401) return later("session");
   if (status === 403 && code && PAUSE_CODES.has(code)) return later(code);
-  if (status === 408 || status === 429 || status >= 500) return later("server");
+  // "Servidor ocupado" (tempo esgotado, muitas requisições) não é defeito do registro: o app espera sem contar tentativa contra ele.
+  if (status === 408 || status === 429) return later("busy");
+  if (status >= 500) return later("server");
   if (code === "concurrent_submit") return later(code);
   // Remover o que já foi removido: o efeito pedido já aconteceu.
   if (record.kind === "remove" && code === "record_not_found") return { id, outcome: "duplicate" };
@@ -142,6 +144,14 @@ const AFTER_FAILURE = "Aguardando o registro anterior, que ainda não pôde ser 
 const UNSUPPORTED = "Este tipo de registro ainda não é aceito pelo envio em lote.";
 const FAILED_CALL = "Não foi possível processar este registro agora.";
 const NOT_SAVED = "Não foi possível guardar a recusa agora; o envio será repetido.";
+/** Código de "tente depois" que não culpa o registro: a falha foi de guardar a cópia da recusa, e o app espera sem contar tentativa dele. */
+export const REFUSAL_NOT_SAVED = "refusal_not_saved";
+
+/** O que o log recebe quando um registro não pôde ser processado: só o UUID e a causa, nunca o conteúdo do registro. */
+export type BatchLogEntry = { event: "queue_batch_dispatch_failed" | "queue_batch_refusal_not_saved"; recordId: string; name: string; message: string };
+const logToConsole = (entry: BatchLogEntry): void => console.error(JSON.stringify(entry));
+const describeCause = (cause: unknown): { name: string; message: string } =>
+  cause instanceof Error ? { name: cause.name, message: cause.message.slice(0, 300) } : { name: "desconhecido", message: "erro desconhecido" };
 
 export type RefusalCopy = { record: BatchRecord; outcome: BatchOutcome };
 
@@ -154,6 +164,7 @@ export type RefusalCopy = { record: BatchRecord; outcome: BatchOutcome };
  */
 export async function processBatch(
   records: readonly BatchRecord[], dispatch: Dispatch, known: ReadonlyMap<string, BatchOutcome> = new Map(), save?: (copy: RefusalCopy) => Promise<void>,
+  log: (entry: BatchLogEntry) => void = logToConsole,
 ): Promise<BatchOutcome[]> {
   const outcomes: BatchOutcome[] = [];
   let stopped = false;
@@ -161,10 +172,13 @@ export async function processBatch(
     const original = known.get(record.id);
     if (original) { outcomes.push(original); continue; }
     if (stopped) { outcomes.push({ id: record.id, outcome: "retry_later", code: "after_failure", message: AFTER_FAILURE }); continue; }
-    let outcome = await attempt(record, dispatch);
+    let outcome = await attempt(record, dispatch, log);
     if (outcome.outcome === "refused" && save) {
       try { await save({ record, outcome }); }
-      catch { outcome = { id: record.id, outcome: "retry_later", code: "server", message: NOT_SAVED }; }
+      catch (cause) {
+        log({ event: "queue_batch_refusal_not_saved", recordId: record.id, ...describeCause(cause) });
+        outcome = { id: record.id, outcome: "retry_later", code: REFUSAL_NOT_SAVED, message: NOT_SAVED };
+      }
     }
     if (outcome.outcome === "retry_later") stopped = true;
     outcomes.push(outcome);
@@ -172,13 +186,14 @@ export async function processBatch(
   return outcomes;
 }
 
-async function attempt(record: BatchRecord, dispatch: Dispatch): Promise<BatchOutcome> {
+async function attempt(record: BatchRecord, dispatch: Dispatch, log: (entry: BatchLogEntry) => void): Promise<BatchOutcome> {
   if (record.problem) return { id: record.id, outcome: "refused", code: "invalid_record", message: record.problem };
   const request = requestFor(record);
   if (!request) return { id: record.id, outcome: "unsupported", code: "unsupported_record", message: UNSUPPORTED };
   try {
     return outcomeFor(record, await dispatch(request));
-  } catch {
+  } catch (cause) {
+    log({ event: "queue_batch_dispatch_failed", recordId: record.id, ...describeCause(cause) });
     return { id: record.id, outcome: "retry_later", code: "server", message: FAILED_CALL };
   }
 }
