@@ -28,8 +28,16 @@ export function PromoterModal({ eyebrow, title, onClose, busy = false, children 
     (first ?? card)?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !latest.current.busy) { event.stopPropagation(); latest.current.onClose(); return; }
-      if (event.key !== "Tab" || !card || !card.contains(document.activeElement)) return;
+      if (event.key !== "Tab" || !card) return;
       const focusable = [...card.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      // O botão que estava com o foco pode ter saído da tela (item descartado ou reenviado): o foco cai no <body> e o Tab não pode escapar da janela.
+      if (!card.contains(document.activeElement)) {
+        // Foco em outro lugar (janela empilhada, por exemplo) não é com esta janela; só o foco perdido, que cai no <body>, volta para ela.
+        if (document.activeElement && document.activeElement !== document.body) return;
+        event.preventDefault();
+        (event.shiftKey ? focusable[focusable.length - 1] : focusable[0] ?? card).focus();
+        return;
+      }
       if (focusable.length === 0) { event.preventDefault(); return; }
       const firstItem = focusable[0];
       const lastItem = focusable[focusable.length - 1];
@@ -147,8 +155,10 @@ export function PendingSheet({ items, photos, warning, resending, online, notice
     {total ? <ul className="pending-list">{items.map((item) => <li key={item.id} className={item.rejected || item.problem ? "rejected" : ""}>
       {item.rejected || item.problem ? <AlertTriangle size={18} aria-hidden="true" /> : <CloudUpload size={18} aria-hidden="true" />}
       <div><strong>{item.label}</strong><span>{kindLabel(item)} · {item.rejected ? "recusado pelo servidor" : item.problem ? "com problema, fora da fila" : "a enviar"}</span>{item.error ? <small>{item.error}</small> : null}</div>
-      {item.problem ? <button className="ghost-button" type="button" onClick={() => onRetry(item)} disabled={resending || !online}><RefreshCw size={16} aria-hidden="true" />Tentar de novo</button> : null}
-      {item.rejected || item.problem ? <button className="ghost-button" type="button" onClick={() => onDiscard(item)}><Trash2 size={16} aria-hidden="true" />Descartar</button> : null}
+      {item.rejected || item.problem ? <div className="pending-actions">
+        {item.problem ? <button className="ghost-button" type="button" aria-label={`Tentar de novo: ${item.label}`} onClick={() => onRetry(item)} disabled={resending || !online}><RefreshCw size={16} aria-hidden="true" />Tentar de novo</button> : null}
+        <button className="ghost-button" type="button" aria-label={`Descartar: ${item.label}`} onClick={() => onDiscard(item)}><Trash2 size={16} aria-hidden="true" />Descartar</button>
+      </div> : null}
     </li>)}{photos.map((photo) => <li key={photo.id} className={photo.rejected ? "rejected" : ""}>
       {photo.rejected ? <AlertTriangle size={18} aria-hidden="true" /> : <CloudUpload size={18} aria-hidden="true" />}
       <div><strong>{photo.label}</strong><span>Foto · {photo.rejected ? "recusada pelo servidor" : "a enviar"}</span>{photo.error ? <small>{photo.error}</small> : null}</div>

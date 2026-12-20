@@ -8,7 +8,7 @@ import { LUNCH_OPEN_NOTE, lunchPanel } from "./lunch-panel";
 import { HELD_MESSAGE } from "./queue-send-rules";
 import type { PromoterView } from "./use-promoter-app";
 
-const CLOSING_PROBLEM_TEXT = "O envio deste encerramento ficou com problema e saiu da fila. Em Ver envios, tente de novo ou avise o escritório.";
+const CLOSING_PROBLEM_TEXT = "O envio deste encerramento parou e continua guardado neste aparelho. Em Ver envios, tente de novo ou avise o escritório.";
 
 const VisitForms = lazy(() => import("./visit-forms").then((module) => ({ default: module.VisitForms })));
 

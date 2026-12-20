@@ -332,7 +332,7 @@ export function describeResend(summary: Pick<SendSummary, "sent" | "already" | "
   if (summary.already > 0) parts.push(summary.already === 1 ? "1 envio já estava no servidor e foi dispensado." : `${summary.already} envios já estavam no servidor e foram dispensados.`);
   if (summary.rejected > 0) parts.push(summary.rejected === 1 ? "1 envio foi recusado pelo servidor; veja o motivo e descarte." : `${summary.rejected} envios foram recusados pelo servidor; veja o motivo e descarte.`);
   if (summary.unsupported > 0) parts.push(summary.unsupported === 1 ? "1 registro é de um tipo que o servidor ainda não aceita e continua guardado." : `${summary.unsupported} registros são de um tipo que o servidor ainda não aceita e continuam guardados.`);
-  if (summary.problems > 0) parts.push(summary.problems === 1 ? "1 envio ficou com problema e saiu da fila; avise o escritório." : `${summary.problems} envios ficaram com problema e saíram da fila; avise o escritório.`);
+  if (summary.problems > 0) parts.push(summary.problems === 1 ? "1 envio parou de ser enviado e continua guardado neste aparelho; veja em Ver envios e avise o escritório." : `${summary.problems} envios pararam de ser enviados e continuam guardados neste aparelho; veja em Ver envios e avise o escritório.`);
   if (summary.stopped && summary.message) parts.push(`${summary.message} O restante continua guardado.`);
   return parts.join(" ");
 }

@@ -85,6 +85,8 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
   const { confirm, dialog } = useSystemConfirm();
 
   const actions = useRef({ resendPending: async (_trigger?: SendTrigger) => {} });
+  /** Falso depois que este usuário saiu da tela: um ciclo de envio que ainda termina não pode mexer na Rota nem nos rascunhos de quem entrar em seguida. */
+  const alive = useRef(true);
 
   // Voltar (Android) fecha a aba aberta e volta à central (Rota); com Visita em andamento nunca sai do app.
   useBackLayer(tab !== "Rota", () => {
@@ -185,12 +187,15 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
       setPendingNotice("Não foi possível ler os envios guardados neste aparelho. Tente de novo.");
       return;
     }
-    if (!summary) return;
+    if (!summary || !alive.current) return;
     const message = describeResend(summary);
     setPendingNotice(message);
     if (summary.sent > 0 || summary.already > 0) {
       setNotice(message);
       await refreshQuietly();
+    } else if (summary.problems > 0 || summary.rejected > 0) {
+      // Item parado não aparece sozinho: o chip segue "N a enviar". Avisa na tela, uma vez, quando o ciclo o tira do caminho.
+      setNotice(message);
     }
   }
 
@@ -199,13 +204,15 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
   });
 
   useEffect(() => {
+    alive.current = true;
     void checkPersistentStorage();
     setLoading(true);
     // O envio da fila não depende de a Rota ter carregado: falhar em carregar não pode deixar o que está guardado sem tentar.
+    // A tela sai de "carregando" quando a Rota termina (ou falha), sem esperar o ciclo de envio, que com fotos pode levar minutos.
     load()
       .catch((cause) => setLoadError(errorMessage(cause, "Erro ao carregar sua Rota")))
-      .then(() => actions.current.resendPending("open"))
-      .finally(() => setLoading(false));
+      .finally(() => setLoading(false))
+      .then(() => actions.current.resendPending("open"));
     const onlineHandler = () => {
       setOnline(true);
       load()
@@ -216,6 +223,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     window.addEventListener("online", onlineHandler);
     window.addEventListener("offline", offlineHandler);
     return () => {
+      alive.current = false;
       window.removeEventListener("online", onlineHandler);
       window.removeEventListener("offline", offlineHandler);
     };

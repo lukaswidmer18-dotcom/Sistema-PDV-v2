@@ -47,6 +47,8 @@ type Startup = { failed: number; corrupt: number };
 const startups = new Map<string, Promise<Startup>>();
 /** Passado este prazo a tela segue com o que já está na fila; a conversão continua sozinha e repete na próxima abertura se não terminar. */
 const STARTUP_TIMEOUT_MS = 20_000;
+/** Quantas vezes um pedido de envio da pessoa espera por ciclos de outros pedidos antes de devolver `null`. */
+const MAX_WAIT_ROUNDS = 3;
 
 /**
  * Converte as caixas antigas uma vez por usuário a cada carga da página. A fila de fotos espera por isto, e a tela de
@@ -170,16 +172,23 @@ export function useOutbox(userId: string): Outbox {
     await loaded.current;
     // Quem pediu o envio (toque, encerrar Visita) espera o ciclo que já estiver rodando: ele pode ter lido a fila antes do que a pessoa acabou
     // de guardar, e o encerramento não pode correr na frente dele. Os gatilhos automáticos não esperam, só pulam.
-    if (trigger !== "interval" && trigger !== "visible") await gate.whenIdle();
-    let started = false;
-    // Um ciclo por vez e a espera crescente são do `gate`: abrir, evento online e toque quase juntos não mandam tudo duas vezes.
-    try {
-      return await sendQueue(trigger, {
-        queue, request: requestJson, gate, lock, isCurrent, flushPhotos, reportProblem: logQueueProblem,
-        onStart: () => { started = true; if (mounted.current) setResending(true); },
-      });
-    } finally {
-      if (started && mounted.current) setResending(false);
+    const waits = trigger !== "interval" && trigger !== "visible";
+    // Vários pedidos esperando o mesmo ciclo acordam juntos e só um começa o seguinte. Quem perdeu vê o ciclo do outro rodando e espera de novo,
+    // em vez de seguir (por exemplo, enviar o encerramento) na frente dele. O limite evita esperar para sempre se os ciclos não pararem.
+    for (let attempt = 0; ; attempt += 1) {
+      if (waits) await gate.whenIdle();
+      let started = false;
+      let summary: SendSummary | null;
+      // Um ciclo por vez e a espera crescente são do `gate`: abrir, evento online e toque quase juntos não mandam tudo duas vezes.
+      try {
+        summary = await sendQueue(trigger, {
+          queue, request: requestJson, gate, lock, isCurrent, flushPhotos, reportProblem: logQueueProblem,
+          onStart: () => { started = true; if (mounted.current) setResending(true); },
+        });
+      } finally {
+        if (started && mounted.current) setResending(false);
+      }
+      if (summary || !waits || !gate.isRunning || attempt >= MAX_WAIT_ROUNDS - 1) return summary;
     }
   }, [queue, gate, lock, isCurrent, flushPhotos]);
 

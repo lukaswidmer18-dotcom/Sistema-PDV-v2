@@ -655,10 +655,12 @@ button.status-pill:focus-visible { outline: 3px solid var(--pdv-focus); outline-
 .route-address svg { flex: none; margin-top: 3px; }
 .route-card .status-chip + .primary-button, .route-card .status-chip { margin-right: 8px; }
 .pending-list { display: grid; gap: 10px; margin: 16px 0; padding: 0; list-style: none; }
-.pending-list li { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); }
+.pending-list li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; padding: 12px; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); }
 .pending-list li.rejected { background: var(--pdv-danger-bg); }
 .pending-list li > svg { flex: none; margin-top: 2px; }
 .pending-list li > div { display: grid; flex: 1; gap: 2px; min-width: 0; }
+/* Botões do item numa linha própria: dois botões lado a lado espremem o texto em telas de 360 px. */
+.pending-list li > .pending-actions { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 8px; }
 .pending-list li span, .pending-list li small { color: var(--pdv-ink-soft); font-size: .82rem; overflow-wrap: anywhere; }
 .session-banner { position: fixed; top: 0; right: 0; left: 0; z-index: 30; margin: 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; border-bottom: 2px solid var(--pdv-danger-text); color: var(--pdv-danger-text); background: var(--pdv-danger-bg); font-weight: 700; text-align: center; }
 

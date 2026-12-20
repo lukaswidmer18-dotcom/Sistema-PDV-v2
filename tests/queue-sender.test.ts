@@ -594,8 +594,8 @@ describe("describeResend", () => {
   });
 
   it("avisa do item que ficou com problema e saiu do caminho da fila", () => {
-    expect(describeResend({ ...base, problems: 1 })).toBe("1 envio ficou com problema e saiu da fila; avise o escritório.");
-    expect(describeResend({ ...base, problems: 2 })).toBe("2 envios ficaram com problema e saíram da fila; avise o escritório.");
+    expect(describeResend({ ...base, problems: 1 })).toBe("1 envio parou de ser enviado e continua guardado neste aparelho; veja em Ver envios e avise o escritório.");
+    expect(describeResend({ ...base, problems: 2 })).toBe("2 envios pararam de ser enviados e continuam guardados neste aparelho; veja em Ver envios e avise o escritório.");
   });
 
   it("explica que o restante ficou guardado quando o envio parou", () => {

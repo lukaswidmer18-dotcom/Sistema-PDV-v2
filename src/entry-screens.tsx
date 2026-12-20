@@ -49,8 +49,12 @@ export function SyncOnlyScreen({ user, until, onLogout }: { user: User; until: s
     setMessage("");
     try {
       // O ciclo de envio já sobe as fotos de todas as Visitas que estão na fila.
+      const pending = outbox.count;
       const summary = await outbox.resend();
-      setMessage((summary && describeResend(summary)) || "Não havia nada pendente para enviar.");
+      // `null` também vale quando só sobraram itens recusados, parados ou de tipo que o servidor ainda não aceita: eles continuam guardados.
+      setMessage((summary && describeResend(summary)) || (pending > 0
+        ? `Nada pôde ser enviado agora. ${pending === 1 ? "1 registro continua guardado" : `${pending} registros continuam guardados`} neste aparelho.`
+        : "Não havia nada pendente para enviar."));
     } catch {
       setMessage("Não foi possível enviar agora. O que ficou pendente continua guardado neste aparelho.");
     } finally {
