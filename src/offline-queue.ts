@@ -10,8 +10,11 @@ export const QUEUE_FORMAT_VERSION = 1;
 export const QUEUE_KINDS = ["form-record", "checklist-answer", "photo", "finish", "incomplete", "remove"] as const;
 export type QueueKind = (typeof QUEUE_KINDS)[number];
 
-export const QUEUE_STATES = ["saved", "sending", "confirmed", "rejected"] as const;
-/** Salvo no aparelho, enviando, confirmado pelo servidor ou recusado de forma definitiva. */
+export const QUEUE_STATES = ["saved", "sending", "confirmed", "rejected", "problem"] as const;
+/**
+ * Salvo no aparelho, enviando, confirmado pelo servidor, recusado de forma definitiva ou "com problema" (o servidor falhou com erro
+ * 500 vezes demais neste item: ele sai do caminho da fila, continua guardado e a pessoa pode descartá-lo).
+ */
 export type QueueState = (typeof QUEUE_STATES)[number];
 
 /** Diferença medida contra o relógio do servidor no último contato (servidor menos aparelho). */
@@ -38,6 +41,8 @@ export type QueueRecord = {
   /** Conteúdo do fato. Para foto: só metadados e hash; os bytes ficam em armazenamento próprio ligado ao registro. */
   payload: Record<string, unknown>;
   attempts: number;
+  /** Instante (do aparelho) da primeira falha do servidor neste item; com as tentativas, decide quando ele vira "com problema". */
+  firstFailedAt?: string;
   /** Último motivo de falha em português. */
   error?: string;
   /** Identificador do item nas caixas antigas; impede converter o mesmo item duas vezes. */
@@ -84,7 +89,7 @@ export type Placement = { records: QueueRecord[]; dropped: string[] };
 
 const CLOSING_KINDS: readonly QueueKind[] = ["finish", "incomplete"];
 /** Só o que nunca chegou ao servidor pode ser trocado ou apagado; o que está em envio ou já confirmado fica como está. */
-export const neverReachedServer = (record: Pick<QueueRecord, "state">): boolean => record.state === "saved" || record.state === "rejected";
+export const neverReachedServer = (record: Pick<QueueRecord, "state">): boolean => record.state === "saved" || record.state === "rejected" || record.state === "problem";
 
 type Replaceable = Pick<QueueRecord, "id" | "kind" | "visitId" | "state" | "payload">;
 
@@ -134,7 +139,7 @@ const isIso = (value: unknown): value is string => typeof value === "string" && 
 /** Valida um item lido do disco. Devolve o registro (com os campos opcionais completados) ou o motivo de ele ser inválido. */
 function parseRecord(value: unknown): QueueRecord | string {
   if (!isRecord(value)) return "o item guardado não é um registro";
-  const { id, userId, visitId, sequence, order, kind, state, formatVersion, rawAt, correctedAt, label, payload, attempts, error, legacyId } = value;
+  const { id, userId, visitId, sequence, order, kind, state, formatVersion, rawAt, correctedAt, label, payload, attempts, firstFailedAt, error, legacyId } = value;
   if (typeof id !== "string" || !id) return "sem identificador";
   if (typeof userId !== "string" || !userId) return "sem usuário";
   if (typeof visitId !== "string" || !visitId) return "sem Visita";
@@ -150,6 +155,7 @@ function parseRecord(value: unknown): QueueRecord | string {
     label: typeof label === "string" && label ? label : "Envio guardado",
     payload,
     attempts: isCount(attempts) ? attempts : 0,
+    ...(isIso(firstFailedAt) ? { firstFailedAt } : {}),
     ...(typeof error === "string" && error ? { error } : {}),
     ...(typeof legacyId === "string" && legacyId ? { legacyId } : {}),
   };

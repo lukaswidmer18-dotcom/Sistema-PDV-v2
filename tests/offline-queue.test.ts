@@ -167,3 +167,24 @@ describe("readRecords (leitura corrompida)", () => {
     expect(result.corrupt[0].id).toBe("abc");
   });
 });
+
+describe("estado 'com problema' e primeira falha (fila-offline/02)", () => {
+  it("lê o item com problema e o instante da primeira falha", () => {
+    const stuck = { ...make(), state: "problem", attempts: 10, firstFailedAt: "2026-12-18T09:00:00.000Z", error: "O servidor teve um problema." };
+    const result = readRecords([stuck]);
+    expect(result.corrupt).toEqual([]);
+    expect(result.records[0]).toMatchObject({ state: "problem", attempts: 10, firstFailedAt: "2026-12-18T09:00:00.000Z" });
+  });
+
+  it("ignora um instante de primeira falha inválido em vez de perder o item", () => {
+    const result = readRecords([{ ...make(), firstFailedAt: "ontem" }]);
+    expect(result.corrupt).toEqual([]);
+    expect(result.records[0]).not.toHaveProperty("firstFailedAt");
+  });
+
+  it("o item com problema continua no chip 'N a enviar' e pode ser descartado sem remoção no servidor", () => {
+    const stuck: QueueRecord = { ...make(), state: "problem" };
+    expect(countToSend([stuck])).toBe(1);
+    expect(discardRecord([stuck], stuck.id, () => { throw new Error("não deve criar remoção"); })).toEqual({ records: [], dropped: [stuck.id] });
+  });
+});
