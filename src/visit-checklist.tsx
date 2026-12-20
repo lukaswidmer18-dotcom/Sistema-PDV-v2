@@ -8,6 +8,7 @@ import type { ChangeEvent } from "react";
 import { Camera, CheckCircle2, CloudOff, LockKeyhole, RefreshCw } from "lucide-react";
 import { useSystemConfirm } from "./system-dialog";
 import { useChecklistAnswers } from "./use-checklist-answers";
+import { useRisingEdge } from "./use-motion-cues";
 import { AnswerCard } from "./visit-answer-cards";
 import type { Outbox } from "./use-outbox";
 import { useVisitPhotos, type LocalPhoto } from "./use-visit-photos";
@@ -35,8 +36,9 @@ type StepCardProps = { step: StepProgress; photos: StepPhotos; ui: PhotoUi };
 
 function StepCard({ step, photos, ui }: StepCardProps) {
   const { api } = ui;
+  const justDone = useRisingEdge(step.complete);
   const blockedReason = step.locked ? "" : !step.canAdd ? (step.waiting > 0 ? "Aguarde o envio da foto." : "Máximo de fotos atingido. Remova uma para tirar outra.") : "";
-  return <article className={`vs-step${step.complete ? " is-complete" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
+  return <article className={`vs-step${step.complete ? " is-complete" : ""}${justDone ? " is-just-done" : ""}${step.locked ? " is-locked" : ""}`} aria-label={step.label}>
     <header className="vs-step-head">
       <span className="vs-step-icon" aria-hidden="true">{step.locked ? <LockKeyhole size={18} /> : step.complete ? <CheckCircle2 size={18} /> : <Camera size={18} />}</span>
       <div><h4>{step.label}</h4><p>{stepHint(step)}</p></div>

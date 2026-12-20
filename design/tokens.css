@@ -97,6 +97,8 @@
   --pdv-motion-ease: ease-out;
   --pdv-motion-shift: 6px;   /* deslocamento de entrada, no eixo da sombra */
   --pdv-motion-delay-loading: 150ms;
+  --pdv-motion-stamp: calc(var(--pdv-motion-press) + var(--pdv-motion-settle));   /* carimbo: cai em 80 ms e volta em 120 ms */
+  --pdv-motion-shake: 200ms;                                                      /* sacudida de campo com erro: 4 posições de 50 ms */
 }
 
 /* Tema escuro: não é o claro invertido. Fundo azul-marinho profundo, cartão um degrau acima.

@@ -50,9 +50,9 @@ Seis traços do teste são parte da identidade, não enfeite: a **pastilha escur
 
 ## Movimento
 
-> Aprovado em 16/12/2026: movimento **seco e tátil**, como o "cai sobre a sombra". Implementação em `src/motion.css`; tokens `--pdv-motion-*` em `tokens.css`.
+> Aprovado em 16/12/2026: movimento **seco e tátil**, como o "cai sobre a sombra". Implementação em `src/motion.css`; tokens `--pdv-motion-*` em `tokens.css`. Em 19/12/2026 entraram os carimbos de confirmação e a sacudida de campo com erro.
 
-A peça é rígida e tem sombra dura: ela só se desloca no eixo da sombra (baixo e à direita) e para. Sem fade longo, sem ressalto (bounce), sem desfoque, sem escalonar itens de lista. Só `transform` e `box-shadow` se movem; nunca largura, altura, rolagem ou listas longas (a Rota chega a 300 PDVs).
+A peça é rígida e tem sombra dura: ela só se desloca no eixo da sombra (baixo e à direita) e para. A única exceção é o campo com erro, que sacode de lado. Sem fade longo, sem ressalto (bounce), sem desfoque, sem escalonar itens de lista. Só `transform` e `box-shadow` se movem; nunca largura, altura, rolagem ou listas longas (a Rota chega a 300 PDVs).
 
 | Situação | Movimento | Tempo |
 |---|---|---|
@@ -63,9 +63,14 @@ A peça é rígida e tem sombra dura: ela só se desloca no eixo da sombra (baix
 | Aba e item ativo | Assenta no lugar com o deslocamento da sombra pequena (3 px) | 80 ms |
 | Carregando (blocos de esqueleto) | Bloco tracejado, o mesmo traço do desabilitado, que pisca em dois degraus. Sem varredura de brilho | 1 s por ciclo |
 | Tela de carregamento | Só aparece depois de 150 ms (carga rápida não pisca). A tecla do P bate sobre a própria sombra em loop | 1,2 s por ciclo |
+| Foto que chegou ao servidor | A miniatura carimba (cai 3 px sobre a sombra e volta), uma vez. As que já estavam na tela ao abrir não animam | 200 ms (`--pdv-motion-stamp`) |
+| Etapa concluída | A marca de check carimba (3 px), só na passagem de pendente para concluída; etapa que já abre concluída não anima | 200 ms |
+| "N a enviar" muda | O número carimba (3 px) a cada mudança da contagem | 200 ms |
+| Visita encerrada | O cartão da Rota daquele PDV carimba (6 px), uma vez, quando o servidor confirma. Encerramento guardado no aparelho não carimba | 200 ms |
+| Campo com erro | Sacode de lado em 4 posições secas de 6 px, sem suavização. Só em campos marcados `.field-shake` (motivo da Justificativa, código de duas etapas, texto da resposta acima do limite); campo que valida a cada tecla não sacode | 200 ms (`--pdv-motion-shake`) |
 | "Reduzir movimento" ligado | Nada anima; o estado final continua (o botão ainda "cai", só que de uma vez) | 0 |
 
-Fora desta rodada: sacudida curta em campo com erro. Falta confirmar em aparelho real a sensação do toque e a leitura do esqueleto ao sol.
+Fora desta rodada: pulso do pino "ao vivo" no mapa e bloco do número que bate na Nota e no Ranking. Falta confirmar em aparelho real a sensação do toque e a leitura do esqueleto ao sol.
 
 ## Tema claro e escuro
 
