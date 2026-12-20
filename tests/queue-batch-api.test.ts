@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { REFUSAL_FULL_COPIES_PER_DAY } from "../src/queue-refusals";
 import { createWorld, type TestWorld } from "./photo-fixture";
 
 let world: TestWorld;
@@ -251,15 +252,163 @@ describe("recusas guardadas para o Admin", () => {
     expect(second.items).toHaveLength(1);
     for (const query of ["?page=0", "?page=x", "?page=-1"]) expect((await listRefusals("a1", query)).status).toBe(400);
   });
+
+  it("não guarda localização: a cópia da recusa não passa pela conferência de consentimento da rota, então as coordenadas ficam de fora", async () => {
+    const visit = await world.startVisit("p1");
+    const closing = record(visit.id, "finish", { boxesGenerated: 2, noProductsFound: false, latitude: -23.5505, longitude: -46.6333, accuracy: 12, observation: "Loja cheia" });
+    expect((await run([closing]))[0]).toMatchObject({ outcome: "refused" });
+    const row = world.sqlite.prepare("SELECT record_json FROM queue_refusals WHERE id=?").get(closing.id) as { record_json: string };
+    expect(row.record_json).not.toMatch(/latitude|longitude|accuracy|23\.5505|46\.6333/);
+    expect(JSON.parse(row.record_json).payload).toEqual({ boxesGenerated: 2, noProductsFound: false, observation: "Loja cheia" });
+    expect(JSON.stringify(await world.json<RefusalList>(await listRefusals("a1")))).not.toMatch(/latitude|longitude|23\.5505/);
+  });
+
+  it("o mesmo UUID recusado por dois Promotores da Empresa guarda uma cópia para cada um", async () => {
+    const visit = await world.startVisit("p1");
+    const shared = record(visit.id, "form-record", validity("prod-x"));
+    expect((await run([shared], "p1"))[0]).toMatchObject({ outcome: "refused" });
+    expect((await run([shared], "p2"))[0]).toMatchObject({ outcome: "refused" });
+    expect(world.sqlite.prepare("SELECT promoter_id FROM queue_refusals WHERE id=? ORDER BY promoter_id").all(shared.id)).toEqual([{ promoter_id: "p1" }, { promoter_id: "p2" }]);
+  });
+
+  it("passada a cota diária de cópias completas, o Promotor continua tendo cópia, mas sem o conteúdo: um aparelho não enche o banco da Empresa", async () => {
+    const insert = world.sqlite.prepare("INSERT INTO queue_refusals(id,company_id,promoter_id,visit_id,kind,code,reason,record_json,format_version,raw_at) VALUES (?,?,?,?,?,?,?,?,?,?)");
+    for (let index = 0; index < REFUSAL_FULL_COPIES_PER_DAY; index += 1) insert.run(uuid(), "c1", "p1", "v", "finish", "invalid_record", "x", "{}", 1, "2026-12-20T12:00:00.000Z");
+    const visit = await world.startVisit("p1");
+    const bad = record(visit.id, "form-record", validity("prod-x"));
+    expect((await run([bad]))[0]).toMatchObject({ outcome: "refused", code: "product_not_linked" });
+    const stored = JSON.parse((world.sqlite.prepare("SELECT record_json FROM queue_refusals WHERE id=?").get(bad.id) as { record_json: string }).record_json);
+    expect(stored).toMatchObject({ id: bad.id, kind: "form-record", visitId: visit.id, payload: {}, payloadOmitted: true });
+    const other = record(visit.id, "form-record", validity("prod-x"));
+    await run([other], "p2");
+    expect(JSON.parse((world.sqlite.prepare("SELECT record_json FROM queue_refusals WHERE id=?").get(other.id) as { record_json: string }).record_json)).toMatchObject({ payload: { productId: "prod-x" } });
+  });
+
+  it("recusa que não pôde ser guardada vira 'tente depois' e para a fila ali: o registro seguinte não é processado antes dela", async () => {
+    const visit = await world.startVisit("p1");
+    world.sqlite.exec("CREATE TRIGGER queue_refusals_full BEFORE INSERT ON queue_refusals BEGIN SELECT RAISE(ABORT, 'banco cheio'); END");
+    const bad = record(visit.id, "form-record", validity("prod-x"));
+    const next = record(visit.id, "form-record", validity("prod-1"));
+    const results = await run([bad, next]);
+    expect(results[0]).toMatchObject({ id: bad.id, outcome: "retry_later", code: "server" });
+    expect(results[1]).toMatchObject({ id: next.id, outcome: "retry_later", code: "after_failure" });
+    expect(count("SELECT COUNT(*) AS n FROM visit_validities WHERE visit_id=?", visit.id)).toBe(0);
+  });
 });
 
 describe("POST /queue/batch: o que o lote ainda não aceita", () => {
-  it("foto é recusada como tipo não aceito, sem derrubar o resto do lote", async () => {
+  it("foto vem como 'não suportado': não é recusa, não guarda cópia e não derruba o resto do lote", async () => {
     const visit = await world.startVisit("p1");
     const photo = record(visit.id, "photo", { photoKind: "facade" });
     const good = record(visit.id, "form-record", validity());
     const results = await run([photo, good]);
-    expect(results[0]).toMatchObject({ outcome: "refused", code: "unsupported_record" });
+    expect(results[0]).toMatchObject({ id: photo.id, outcome: "unsupported", code: "unsupported_record" });
     expect(results[1]).toEqual({ id: good.id, outcome: "accepted" });
+    expect(count("SELECT COUNT(*) AS n FROM queue_refusals")).toBe(0);
+  });
+
+  it("tipo desconhecido (app mais novo que o servidor) também é 'não suportado', nunca 400 nem recusa", async () => {
+    const visit = await world.startVisit("p1");
+    const future = record(visit.id, "journey-start", { x: 1 });
+    expect((await run([future, record(visit.id, "form-record", validity())])).map((entry) => entry.outcome)).toEqual(["unsupported", "accepted"]);
+    expect(count("SELECT COUNT(*) AS n FROM queue_refusals")).toBe(0);
+  });
+
+  it("depois que o servidor passar a aceitar o tipo, o mesmo UUID é processado: nada ficou guardado como recusa", async () => {
+    const visit = await world.startVisit("p1");
+    const photo = record(visit.id, "photo", { photoKind: "facade" });
+    await run([photo]);
+    expect(count("SELECT COUNT(*) AS n FROM queue_refusals WHERE id=?", photo.id)).toBe(0);
+  });
+});
+
+describe("POST /queue/batch: registro malformado não derruba o lote", () => {
+  const stampless = (entry: Record<string, unknown>) => world.request("p1", "POST", "/queue/batch", { records: [entry] });
+
+  it("com UUID válido, o defeito vira recusa só daquele registro (cópia mínima guardada) e os outros seguem", async () => {
+    const visit = await world.startVisit("p1");
+    const broken = { id: uuid(), kind: "form-record", visitId: visit.id, formatVersion: 0, rawAt: "ontem", correctedAt: null, payload: { texto: "x".repeat(70_000) } };
+    const good = stamp(record(visit.id, "form-record", validity()));
+    const response = await world.request("p1", "POST", "/queue/batch", { records: [broken, good] });
+    expect(response.status).toBe(200);
+    const { results } = await world.json<Results>(response);
+    expect(results[0]).toMatchObject({ id: broken.id, outcome: "refused", code: "invalid_record" });
+    expect(results[1]).toEqual({ id: good.id, outcome: "accepted" });
+    const row = world.sqlite.prepare("SELECT visit_id,kind,record_json FROM queue_refusals WHERE id=?").get(broken.id) as { visit_id: string; kind: string; record_json: string };
+    expect(row).toMatchObject({ visit_id: visit.id, kind: "form-record" });
+    expect(row.record_json.length).toBeLessThan(2_000);
+    expect(JSON.parse(row.record_json)).toMatchObject({ payload: {}, payloadOmitted: true });
+  });
+
+  it("valores livres não entram na cópia: Visita e instantes fora do formato são trocados por valores seguros", async () => {
+    const hostile = { id: uuid(), kind: "<img src=x onerror=alert(1)>", visitId: "<script>alert(1)</script>".repeat(50_000), formatVersion: 1, rawAt: "<script>alert(1)</script> 2026-12-20", correctedAt: "x".repeat(1_500_000), payload: {} };
+    const [result] = (await world.json<Results>(await stampless(hostile))).results;
+    expect(result).toMatchObject({ id: hostile.id, outcome: "refused", code: "invalid_record" });
+    const row = world.sqlite.prepare("SELECT visit_id,kind,raw_at,corrected_at,record_json FROM queue_refusals WHERE id=?").get(hostile.id) as Record<string, string | null>;
+    expect(`${row.visit_id}${row.kind}${row.raw_at}${row.corrected_at}${row.record_json}`).not.toMatch(/script|onerror|x{20}/);
+    expect(row.raw_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("sem UUID válido não há como responder por registro: o lote todo é recusado, assim como UUID repetido, lista vazia e lista grande demais", async () => {
+    const visit = await world.startVisit("p1");
+    const ok = stamp(record(visit.id, "form-record", validity()));
+    for (const records of [[{ ...ok, id: "nao-uuid" }], [ok, ok], [], Array.from({ length: 26 }, () => ({ ...ok, id: uuid() }))]) {
+      expect((await world.request("p1", "POST", "/queue/batch", { records })).status).toBe(400);
+    }
+  });
+
+  it("UUID em maiúsculas é o mesmo registro: guardado em minúsculas, reenviado vira duplicado", async () => {
+    const visit = await world.startVisit("p1");
+    const item = record(visit.id, "form-record", validity());
+    expect((await run([{ ...item, id: item.id.toUpperCase() }]))[0]).toMatchObject({ id: item.id, outcome: "accepted" });
+    expect(await run([item])).toEqual([{ id: item.id, outcome: "duplicate" }]);
+  });
+});
+
+describe("POST /queue/batch: reenviar o lote inteiro depois que a Visita fechou (resposta perdida)", () => {
+  it("formulário, remoção e encerramento já aplicados voltam como duplicado; nada é recusado nem guardado", async () => {
+    const visit = await world.startVisit("p1");
+    const kept = record(visit.id, "form-record", validity("prod-1"));
+    const dropped = record(visit.id, "form-record", validity("prod-2"));
+    const removal = record(visit.id, "remove", { targetId: dropped.id, targetKind: "form-record" });
+    const closing = record(visit.id, "finish", { boxesGenerated: 1, noProductsFound: false });
+    const batch = [kept, dropped, removal, closing];
+    expect((await run(batch)).map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted", "accepted"]);
+    const events = count("SELECT COUNT(*) AS n FROM visit_events WHERE visit_id=?", visit.id);
+
+    expect((await run(batch)).map((entry) => entry.outcome)).toEqual(["duplicate", "duplicate", "duplicate", "duplicate"]);
+    expect(count("SELECT COUNT(*) AS n FROM queue_refusals")).toBe(0);
+    expect(count("SELECT COUNT(*) AS n FROM visit_events WHERE visit_id=?", visit.id)).toBe(events);
+    expect(count("SELECT COUNT(*) AS n FROM visit_validities WHERE visit_id=?", visit.id)).toBe(1);
+  });
+
+  it("com a Visita ainda aberta, repetir 'criar e remover' não ressuscita o registro nem acrescenta eventos", async () => {
+    const visit = await world.startVisit("p1");
+    const added = record(visit.id, "form-record", validity());
+    const removal = record(visit.id, "remove", { targetId: added.id, targetKind: "form-record" });
+    await run([added, removal]);
+    const events = count("SELECT COUNT(*) AS n FROM visit_events WHERE visit_id=?", visit.id);
+    expect((await run([added, removal])).map((entry) => entry.outcome)).toEqual(["duplicate", "duplicate"]);
+    expect(count("SELECT COUNT(*) AS n FROM visit_validities WHERE visit_id=?", visit.id)).toBe(0);
+    expect(count("SELECT COUNT(*) AS n FROM visit_events WHERE visit_id=?", visit.id)).toBe(events);
+  });
+
+  it("o UUID da remoção só vale para o dono: outro Promotor não a herda", async () => {
+    const visit = await world.startVisit("p1");
+    const added = record(visit.id, "form-record", validity());
+    const removal = record(visit.id, "remove", { targetId: added.id, targetKind: "form-record" });
+    await run([added, removal]);
+    expect((await run([removal], "p2"))[0]).toMatchObject({ outcome: "refused" });
+  });
+});
+
+describe("POST /form-records: dois envios do mesmo UUID ao mesmo tempo", () => {
+  it("um grava e o outro devolve duplicado; nunca 'produto já registrado' para um registro que o servidor já tem", async () => {
+    const visit = await world.startVisit("p1");
+    const clientId = uuid();
+    const body = { kind: "stockout", productId: "prod-1", clientId };
+    const responses = await Promise.all([world.request("p1", "POST", `/visits/${visit.id}/form-records`, body), world.request("p1", "POST", `/visits/${visit.id}/form-records`, body)]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 201]);
+    expect(count("SELECT COUNT(*) AS n FROM visit_stockouts WHERE visit_id=?", visit.id)).toBe(1);
   });
 });

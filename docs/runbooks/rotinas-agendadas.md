@@ -31,6 +31,7 @@ O corte é calculado por Jornada ou Visita: o dia local gravado (`local_date`) m
 | Jornadas ou Visitas encerradas por Empresa | 100 (lê até 500 abertas, as mais antigas primeiro) | `SCHEDULED_LIMITS.closeBatch`, `closeScan` |
 | Anexos PDF descartados por Empresa | 20 | `pdfBatch` |
 | Fotos expiradas por Empresa | 25 | `photoBatch` |
+| Cópias de recusas da fila apagadas por Empresa (mais de 90 dias) | 500 | `refusalBatch`, `REFUSAL_RETENTION_DAYS` |
 | Linhas de coordenada e registro de acesso por tabela | 200 | `RETENTION_PURGE_BATCH` |
 
 Cada etapa devolve contadores: `closed`, `remaining` (vencidas que ficaram para a próxima), `skipped`; ou `purged`, `failed`, `more` (há mais para apagar). Todas as escritas têm guarda (`ended_at IS NULL`, `status='IN_PROGRESS'`, `upload_state='RECEIVED'`, `pdf_purged_at IS NULL`), então duas execuções seguidas, ou simultâneas, não duplicam nem desfazem nada. Um atraso grande de retenção (mais vencidos que o lote) se recupera nas horas seguintes.

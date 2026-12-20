@@ -11,7 +11,7 @@ import { decideDegustation, degustationRequestExists, degustationUsage, findDegu
 import { verifyTurnstile } from "./turnstile";
 import { allowLoginFromIp, clearLoginFailures, recordLoginFailure, type LoginScope } from "./login-throttle";
 import { guardLoginAttempt } from "./login-guard";
-import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord } from "./form-record-storage";
+import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord, wasFormRecordRemoved } from "./form-record-storage";
 import { HTTPException } from "hono/http-exception";
 import { canAssignRole, canResetPasswordFor } from "./access-policy";
 import { d1Timestamp, passwordChangePending, temporaryPasswordExpired } from "./password-policy";
@@ -1696,7 +1696,12 @@ app.post("/visits/:id/form-records", async (c) => {
     .bind(c.req.param("id"),actor.company_id,actor.id).first<{id:string;pdv_id:string;status:string}>();
   if(!visit)return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   // Reenvio do mesmo envio (rede lenta, sessão renovada): devolve o registro que já existe em vez de duplicar.
-  if(clientId){const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,clientId);if(existing)return c.json({id:existing.id,eventId:existing.eventId,duplicate:true});}
+  if(clientId){
+    const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,clientId);
+    if(existing)return c.json({id:existing.id,eventId:existing.eventId,duplicate:true});
+    // Criado e depois removido: o reenvio da criação não pode recriar o registro (nem virar "Visita encerrada" se a Visita já fechou).
+    if(await wasFormRecordRemoved(db,actor.company_id,visit.id,clientId))return c.json({id:clientId,duplicate:true,removed:true});
+  }
   if(visit.status!=="IN_PROGRESS")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   const product=await db.prepare("SELECT 1 AS ok FROM product_pdvs pp JOIN products p ON p.id=pp.product_id AND p.company_id=?3 AND p.active=1 WHERE pp.pdv_id=?1 AND pp.product_id=?2")
     .bind(visit.pdv_id,productId,actor.company_id).first();
@@ -1745,7 +1750,12 @@ app.post("/visits/:id/form-records", async (c) => {
   try {await batchWithSequenceRetry(db,()=>[event,coreStatement,...extraStatements]);}
   catch(cause){
     const failure=classifyFormRecordInsertError(cause);
-    if(failure==="product_already_recorded")return c.json({error:"Este Produto já foi registrado neste formulário. Remova o registro anterior se precisar corrigir.",code:failure},409);
+    if(failure==="product_already_recorded"){
+      // Dois envios do mesmo UUID ao mesmo tempo: o perdedor bate na chave do Produto antes da chave do id, mas o registro que o servidor tem é o dele.
+      const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,recordId);
+      if(existing)return c.json({id:existing.id,eventId:existing.eventId,duplicate:true});
+      return c.json({error:"Este Produto já foi registrado neste formulário. Remova o registro anterior se precisar corrigir.",code:failure},409);
+    }
     if(failure==="concurrent_submit")return c.json({error:"Dois envios chegaram ao mesmo tempo. Confira a lista de registros e salve de novo se faltar algum.",code:failure},409);
     if(failure==="duplicate_client_id"){
       const existing=await findFormRecordById(db,actor.company_id,visit.id,kind,recordId);
@@ -1759,7 +1769,8 @@ app.delete("/visits/:id/form-records/:recordId", async (c) => {
   const actor=await requireUser(c);
   if(!actor)return c.json({error:"Não autenticado"},401);
   if(!roleIsPromoter(actor.role))return c.json({error:"Somente Promotores removem registros da própria Visita"},403);
-  const result=await removeFormRecord(operationDatabase(c),{companyId:actor.company_id,promoterId:actor.id,visitId:c.req.param("id"),recordId:c.req.param("recordId")});
+  const result=await removeFormRecord(operationDatabase(c),{companyId:actor.company_id,promoterId:actor.id,visitId:c.req.param("id"),recordId:c.req.param("recordId"),removalId:queueRecordId(c)??undefined});
+  if(result.status==="already_removed")return c.json({ok:true,duplicate:true,eventId:result.eventId});
   if(result.status==="visit_not_found")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   if(result.status==="record_not_found")return c.json({error:"Registro não encontrado; atualize a lista",code:"record_not_found"},404);
   return c.json({ok:true,eventId:result.eventId});

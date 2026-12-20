@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { D1PhotoStorage } from "../src/photo-storage";
-import { SCHEDULED_LIMITS, expireVisitPhotos, purgeDegustationPdfs, purgeLocations } from "../src/scheduled-jobs";
+import { REFUSAL_RETENTION_DAYS, SCHEDULED_LIMITS, expireVisitPhotos, purgeDegustationPdfs, purgeLocations, purgeQueueRefusals } from "../src/scheduled-jobs";
 import { createTestDatabase } from "./d1-sqlite";
 import { addDegustation, addJourney, addPhoto, addVisit, count, one, seedCompany } from "./scheduled-fixture";
 
@@ -114,5 +114,30 @@ describe("retenção das fotos da Visita", () => {
     addPhoto(ctx.sqlite, { id: "other", visitId: "v2", capturedAt: "2025-01-10T12:05:00.000Z", companyId: "c2" });
     expect((await expireVisitPhotos(ctx.d1, "c1", NOW)).purged).toBe(0);
     expect(one(ctx.sqlite, "SELECT upload_state FROM visit_photos WHERE id='other'")).toEqual({ upload_state: "RECEIVED" });
+  });
+});
+
+describe("retenção das recusas da fila", () => {
+  const addRefusal = (id: string, receivedAt: string, companyId = "c1") => ctx.sqlite.prepare(`INSERT INTO queue_refusals(id,company_id,promoter_id,visit_id,kind,code,reason,record_json,format_version,raw_at,received_at)
+    VALUES (?,?,?,'v','finish','invalid_record','x','{}',1,'2026-01-01T00:00:00.000Z',?)`).run(id, companyId, `${companyId}-p-sp`, receivedAt);
+
+  it("a cópia de uma recusa é investigação de curto prazo: some depois de 90 dias, e a retenção não passa dos 12 meses das coordenadas", async () => {
+    expect(REFUSAL_RETENTION_DAYS).toBe(90);
+    addRefusal("old", "2026-09-01 12:00:00");
+    addRefusal("edge", "2026-09-13 09:00:01");
+    addRefusal("recent", "2026-12-01 12:00:00");
+    expect(await purgeQueueRefusals(ctx.d1, "c1", NOW)).toEqual({ purged: 1, failed: 0, more: false });
+    expect(ctx.sqlite.prepare("SELECT id FROM queue_refusals ORDER BY id").all()).toEqual([{ id: "edge" }, { id: "recent" }]);
+    expect(await purgeQueueRefusals(ctx.d1, "c1", NOW)).toEqual({ purged: 0, failed: 0, more: false });
+  });
+
+  it("respeita o lote e não mexe nas recusas de outra Empresa", async () => {
+    seedCompany(ctx.sqlite, "c2");
+    for (const id of ["a", "b", "c"]) addRefusal(id, "2026-01-01 00:00:00");
+    addRefusal("other", "2026-01-01 00:00:00", "c2");
+    const limits = { ...SCHEDULED_LIMITS, refusalBatch: 2 };
+    expect(await purgeQueueRefusals(ctx.d1, "c1", NOW, limits)).toEqual({ purged: 2, failed: 0, more: true });
+    expect(await purgeQueueRefusals(ctx.d1, "c1", NOW, limits)).toEqual({ purged: 1, failed: 0, more: false });
+    expect(ctx.sqlite.prepare("SELECT id FROM queue_refusals").all()).toEqual([{ id: "other" }]);
   });
 });

@@ -2,9 +2,11 @@
  * Recusas do envio em lote da fila (migration 0047): a cópia do que o servidor recusou de forma definitiva, com o motivo.
  * Tudo é filtrado pela Empresa que vem da sessão. Reenviar o mesmo UUID devolve a recusa original; o Admin lista as da Empresa.
  */
-import type { BatchOutcome, RefusalCopy } from "./queue-batch";
+import { refusalCopyOf, type BatchOutcome, type RefusalCopy } from "./queue-batch";
 
 export const REFUSAL_PAGE_SIZE = 50;
+/** Cópias completas por Promotor a cada 24 horas. Passada a cota a recusa continua guardada (o app só descarta com cópia), mas sem o conteúdo. */
+export const REFUSAL_FULL_COPIES_PER_DAY = 100;
 
 export type RefusalItem = {
   id: string; promoterId: string; promoterName: string | null; visitId: string; kind: string; code: string; reason: string; details: string[];
@@ -41,14 +43,19 @@ export async function findRefusals(db: D1Database, companyId: string, promoterId
   return found;
 }
 
-/** Guarda as cópias de uma vez. UUID já guardado não é sobrescrito: a primeira recusa é a que vale. */
-export async function saveRefusals(db: D1Database, companyId: string, promoterId: string, entries: readonly RefusalCopy[]): Promise<void> {
-  if (entries.length === 0) return;
-  await db.batch(entries.map(({ record, outcome }) => db.prepare(`INSERT OR IGNORE INTO queue_refusals
+/**
+ * Guarda a cópia de uma recusa. UUID já guardado para este Promotor não é sobrescrito: a primeira recusa é a que vale.
+ * A cota e a escolha entre cópia completa e sem conteúdo são decididas no próprio INSERT, então valem também com envios simultâneos.
+ */
+export async function saveRefusal(db: D1Database, companyId: string, promoterId: string, { record, outcome }: RefusalCopy): Promise<void> {
+  await db.prepare(`INSERT OR IGNORE INTO queue_refusals
       (id,company_id,promoter_id,visit_id,kind,code,reason,details_json,record_json,format_version,raw_at,corrected_at)
-      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)`)
+      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,
+        CASE WHEN (SELECT COUNT(*) FROM queue_refusals WHERE company_id=?2 AND promoter_id=?3 AND received_at>datetime('now','-1 day'))<?9 THEN ?10 ELSE ?11 END,
+        ?12,?13,?14)`)
     .bind(record.id, companyId, promoterId, record.visitId, record.kind, outcome.code ?? "invalid_record", outcome.message ?? "O servidor recusou este registro.",
-      outcome.details?.length ? JSON.stringify(outcome.details) : null, JSON.stringify(record), record.formatVersion, record.rawAt, record.correctedAt)));
+      outcome.details?.length ? JSON.stringify(outcome.details) : null, REFUSAL_FULL_COPIES_PER_DAY,
+      JSON.stringify(refusalCopyOf(record, true)), JSON.stringify(refusalCopyOf(record, false)), record.formatVersion, record.rawAt, record.correctedAt).run();
 }
 
 /** Recusas da Empresa, da mais recente para a mais antiga. */

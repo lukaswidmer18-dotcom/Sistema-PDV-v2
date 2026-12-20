@@ -6,13 +6,14 @@
  *
  * O lote responde 200 com { results: [{ id, outcome, code?, message?, details? }] }, um resultado por registro e na mesma ordem. Cada
  * registro é entregue à rota que já trata aquele fato, pelo `dispatch` que `index.ts` injeta (mesma sessão, mesmas regras, mesmo banco
- * da Empresa). Recusa definitiva guarda a cópia do registro antes de ser devolvida; reenviar o mesmo UUID devolve a recusa original.
+ * da Empresa). Recusa definitiva guarda a cópia do registro (sem localização) antes de ser devolvida; reenviar o mesmo UUID devolve a
+ * recusa original. Tipo que o servidor ainda não trata volta como `unsupported`: não é recusa e nada é guardado.
  * A Empresa e o Promotor vêm da sessão, nunca do corpo.
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { parseBatch, persistRefusals, processBatch, type BatchRequest, type DispatchResult } from "./queue-batch";
-import { findRefusals, listRefusals, parsePage, saveRefusals } from "./queue-refusals";
+import { parseBatch, processBatch, type BatchRequest, type DispatchResult } from "./queue-batch";
+import { findRefusals, listRefusals, parsePage, saveRefusal } from "./queue-refusals";
 import { readJsonObject } from "./json-body";
 
 export type QueueBatchEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
@@ -47,8 +48,8 @@ export function createQueueBatchRoutes<E extends QueueBatchEnv>(deps: QueueBatch
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const db = deps.operationDatabase(c);
     const known = await findRefusals(db, actor.company_id, actor.id, parsed.records.map((record) => record.id));
-    const outcomes = await processBatch(parsed.records, async (request) => readResult(await deps.dispatch(c, request)), known);
-    const results = await persistRefusals(parsed.records, outcomes, known, (entries) => saveRefusals(db, actor.company_id, actor.id, entries));
+    const results = await processBatch(parsed.records, async (request) => readResult(await deps.dispatch(c, request)), known,
+      (copy) => saveRefusal(db, actor.company_id, actor.id, copy));
     return c.json({ results }, 200, PRIVATE);
   });
 

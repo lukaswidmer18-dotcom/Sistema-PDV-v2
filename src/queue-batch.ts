@@ -6,27 +6,33 @@
  * da rota no resultado do registro e garante a ordem: depois da primeira falha passageira os demais ficam para depois,
  * para o registro seguinte nunca furar a fila.
  */
-import { QUEUE_KINDS, type QueueKind } from "./offline-queue";
-
-export const MAX_BATCH_RECORDS = 50;
-/** Maior conteúdo aceito por registro (em caracteres do JSON): a cópia de uma recusa fica no banco da Empresa, então não pode ser ilimitada. */
+export const MAX_BATCH_RECORDS = 25;
+/** Maior conteúdo processado por registro (em caracteres do JSON). Acima disso o registro é recusado, sem derrubar o lote. */
 export const MAX_PAYLOAD_CHARS = 64_000;
+/** Maior conteúdo que vai inteiro para a cópia de uma recusa: a cópia fica no banco da Empresa, então não pode ser ilimitada. */
+export const MAX_COPY_PAYLOAD_CHARS = 16_000;
 
 export type BatchRecord = {
-  /** UUID do fato, gerado no aparelho. É a chave de idempotência. */
+  /** UUID do fato, gerado no aparelho, em minúsculas. É a chave de idempotência. */
   id: string;
-  kind: QueueKind;
+  /** Um dos tipos da fila; um tipo bem formado que o servidor não conhece (app mais novo) chega aqui e volta como "não suportado". */
+  kind: string;
   visitId: string;
   formatVersion: number;
   rawAt: string;
   correctedAt: string | null;
   payload: Record<string, unknown>;
+  /** Defeito de formato achado ao ler o corpo: o registro é recusado só ele, e a cópia guardada não leva nada do que veio. */
+  problem?: string;
 };
 
 export type BatchOutcome = {
   id: string;
-  /** Aceito agora, já recebido antes (o resultado original vale), recusado de vez, ou tente depois. */
-  outcome: "accepted" | "duplicate" | "refused" | "retry_later";
+  /**
+   * Aceito agora, já recebido antes (o resultado original vale), recusado de vez, tente depois, ou tipo que este servidor ainda não trata
+   * (`unsupported`: o app mantém o registro na fila; não é recusa e nada é guardado).
+   */
+  outcome: "accepted" | "duplicate" | "refused" | "retry_later" | "unsupported";
   code?: string;
   /** Motivo em português, para mostrar ao Promotor. */
   message?: string;
@@ -41,33 +47,51 @@ export type Dispatch = (request: BatchRequest) => Promise<DispatchResult>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /** Identificadores que viram trecho de caminho: nada de barra, ponto ou espaço. */
 const PATH_SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;
-const isIso = (value: unknown): value is string => typeof value === "string" && value !== "" && !Number.isNaN(Date.parse(value));
+const KIND_NAME = /^[a-z][a-z0-9-]{0,39}$/;
+/** Instante em ISO 8601 com fuso, no formato que `toISOString()` do aparelho produz. Texto livre iria inteiro para a cópia da recusa. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+const isIso = (value: unknown): value is string => typeof value === "string" && ISO_INSTANT.test(value) && !Number.isNaN(Date.parse(value));
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export type ParsedBatch = { ok: true; records: BatchRecord[] } | { ok: false; error: string };
 
-/** Lê o corpo do lote. Qualquer registro fora do formato recusa o lote inteiro: o aparelho nunca monta isso, então é defeito, não dado. */
-export function parseBatch(body: unknown): ParsedBatch {
+/**
+ * Lê o corpo do lote. A estrutura (lista de 1 a `MAX_BATCH_RECORDS` registros, cada um com UUID válido e sem repetição) é do aparelho: se
+ * falhar não há como responder registro a registro e o lote todo é recusado. Qualquer outro defeito vale só para o registro, que sai
+ * marcado em `problem` com valores seguros no lugar do que veio, para uma entrada ruim nunca travar os demais nem entrar na cópia.
+ */
+export function parseBatch(body: unknown, now: Date = new Date()): ParsedBatch {
   const list = isObject(body) ? body.records : undefined;
   if (!Array.isArray(list) || list.length === 0) return { ok: false, error: "Informe a lista de registros do lote" };
   if (list.length > MAX_BATCH_RECORDS) return { ok: false, error: `O lote aceita até ${MAX_BATCH_RECORDS} registros por vez` };
   const records: BatchRecord[] = [];
   const seen = new Set<string>();
   for (const entry of list) {
-    if (!isObject(entry)) return { ok: false, error: "Registro do lote inválido" };
-    const { id, kind, visitId, formatVersion, rawAt, correctedAt, payload } = entry;
-    if (typeof id !== "string" || !UUID.test(id)) return { ok: false, error: "Identificador de registro inválido" };
+    if (!isObject(entry) || typeof entry.id !== "string" || !UUID.test(entry.id)) return { ok: false, error: "Identificador de registro inválido" };
+    const id = entry.id.toLowerCase();
     if (seen.has(id)) return { ok: false, error: "Identificador de registro repetido no lote" };
     seen.add(id);
-    if (!QUEUE_KINDS.includes(kind as QueueKind)) return { ok: false, error: "Tipo de registro desconhecido" };
-    if (typeof visitId !== "string" || visitId === "") return { ok: false, error: "Registro sem Visita" };
-    if (typeof formatVersion !== "number" || !Number.isInteger(formatVersion) || formatVersion < 1) return { ok: false, error: "Versão do formato inválida" };
-    if (!isIso(rawAt) || (correctedAt !== undefined && correctedAt !== null && !isIso(correctedAt))) return { ok: false, error: "Instante do registro inválido" };
-    if (!isObject(payload)) return { ok: false, error: "Conteúdo do registro inválido" };
-    if (JSON.stringify(payload).length > MAX_PAYLOAD_CHARS) return { ok: false, error: "Conteúdo do registro grande demais" };
-    records.push({ id, kind: kind as QueueKind, visitId, formatVersion, rawAt, correctedAt: typeof correctedAt === "string" ? correctedAt : null, payload });
+    records.push(readRecord(id, entry, now));
   }
   return { ok: true, records };
+}
+
+function readRecord(id: string, entry: Record<string, unknown>, now: Date): BatchRecord {
+  const { kind, visitId, formatVersion, rawAt, correctedAt, payload } = entry;
+  const problems: string[] = [];
+  const check = <T>(valid: boolean, value: T, fallback: T, problem: string): T => { if (!valid) problems.push(problem); return valid ? value : fallback; };
+  const safeKind = check(typeof kind === "string" && KIND_NAME.test(kind), kind as string, "invalido", "Tipo de registro inválido");
+  const safeVisit = check(typeof visitId === "string" && PATH_SEGMENT.test(visitId), visitId as string, "", "Registro sem Visita válida");
+  const safeVersion = check(typeof formatVersion === "number" && Number.isInteger(formatVersion) && formatVersion >= 1, formatVersion as number, 0, "Versão do formato inválida");
+  const safeRaw = check(isIso(rawAt), rawAt as string, now.toISOString(), "Instante do registro inválido");
+  const noCorrection = correctedAt === undefined || correctedAt === null;
+  const safeCorrected = check(noCorrection || isIso(correctedAt), noCorrection ? null : (correctedAt as string), null, "Instante do registro inválido");
+  const payloadValid = isObject(payload) && JSON.stringify(payload).length <= MAX_PAYLOAD_CHARS;
+  const safePayload = check(payloadValid, payload as Record<string, unknown>, {}, isObject(payload) ? "Conteúdo do registro grande demais" : "Conteúdo do registro inválido");
+  return {
+    id, kind: safeKind, visitId: safeVisit, formatVersion: safeVersion, rawAt: safeRaw, correctedAt: safeCorrected, payload: safePayload,
+    ...(problems[0] ? { problem: problems[0] } : {}),
+  };
 }
 
 /** A chamada da rota existente que trata este registro; `null` quando o lote ainda não sabe tratar o tipo ou o identificador não serve de caminho. */
@@ -117,26 +141,30 @@ export function outcomeFor(record: BatchRecord, result: DispatchResult): BatchOu
 const AFTER_FAILURE = "Aguardando o registro anterior, que ainda não pôde ser enviado.";
 const UNSUPPORTED = "Este tipo de registro ainda não é aceito pelo envio em lote.";
 const FAILED_CALL = "Não foi possível processar este registro agora.";
+const NOT_SAVED = "Não foi possível guardar a recusa agora; o envio será repetido.";
+
+export type RefusalCopy = { record: BatchRecord; outcome: BatchOutcome };
 
 /**
  * Processa os registros um por vez, na ordem recebida. Recusa definitiva de um registro não impede os seguintes; falha
  * passageira (ou pausa da fila) deixa todos os que vêm depois para depois, sem processá-los.
  * `known` traz as recusas que o servidor já guardou: reenviar o mesmo UUID devolve o resultado original, sem processar de novo.
+ * `save` guarda a cópia de cada recusa nova antes de ela ser devolvida. O app tira da fila o que o servidor recusou, então recusa que
+ * não foi guardada vira "tente depois" e para a fila ali: nada some do aparelho sem cópia para o Admin, e a ordem se mantém.
  */
-export async function processBatch(records: readonly BatchRecord[], dispatch: Dispatch, known: ReadonlyMap<string, BatchOutcome> = new Map()): Promise<BatchOutcome[]> {
+export async function processBatch(
+  records: readonly BatchRecord[], dispatch: Dispatch, known: ReadonlyMap<string, BatchOutcome> = new Map(), save?: (copy: RefusalCopy) => Promise<void>,
+): Promise<BatchOutcome[]> {
   const outcomes: BatchOutcome[] = [];
   let stopped = false;
   for (const record of records) {
     const original = known.get(record.id);
     if (original) { outcomes.push(original); continue; }
     if (stopped) { outcomes.push({ id: record.id, outcome: "retry_later", code: "after_failure", message: AFTER_FAILURE }); continue; }
-    const request = requestFor(record);
-    if (!request) { outcomes.push({ id: record.id, outcome: "refused", code: "unsupported_record", message: UNSUPPORTED }); continue; }
-    let outcome: BatchOutcome;
-    try {
-      outcome = outcomeFor(record, await dispatch(request));
-    } catch {
-      outcome = { id: record.id, outcome: "retry_later", code: "server", message: FAILED_CALL };
+    let outcome = await attempt(record, dispatch);
+    if (outcome.outcome === "refused" && save) {
+      try { await save({ record, outcome }); }
+      catch { outcome = { id: record.id, outcome: "retry_later", code: "server", message: NOT_SAVED }; }
     }
     if (outcome.outcome === "retry_later") stopped = true;
     outcomes.push(outcome);
@@ -144,29 +172,27 @@ export async function processBatch(records: readonly BatchRecord[], dispatch: Di
   return outcomes;
 }
 
-export type RefusalCopy = { record: BatchRecord; outcome: BatchOutcome };
+async function attempt(record: BatchRecord, dispatch: Dispatch): Promise<BatchOutcome> {
+  if (record.problem) return { id: record.id, outcome: "refused", code: "invalid_record", message: record.problem };
+  const request = requestFor(record);
+  if (!request) return { id: record.id, outcome: "unsupported", code: "unsupported_record", message: UNSUPPORTED };
+  try {
+    return outcomeFor(record, await dispatch(request));
+  } catch {
+    return { id: record.id, outcome: "retry_later", code: "server", message: FAILED_CALL };
+  }
+}
 
-const NOT_SAVED = "Não foi possível guardar a recusa agora; o envio será repetido.";
+/** Campos de localização: o servidor só os guarda com o consentimento do Promotor, conferido pela rota que trata o registro. */
+const LOCATION_KEYS: ReadonlySet<string> = new Set(["latitude", "longitude", "accuracy"]);
 
 /**
- * Guarda a cópia de cada recusa nova antes de devolvê-la. O app tira da fila o que o servidor recusou, então recusa que não
- * foi guardada vira "tente depois": nada some do aparelho sem cópia para o Admin investigar.
+ * O que fica guardado de um registro recusado. A cópia não passa pela rota, então nunca leva a localização (a retenção das
+ * coordenadas e o consentimento não alcançam esta tabela). `full: false` (cota do dia estourada), um defeito de formato ou um conteúdo
+ * grande demais guardam só o essencial para investigar, com a marca `payloadOmitted`.
  */
-export async function persistRefusals(
-  records: readonly BatchRecord[], outcomes: readonly BatchOutcome[], known: ReadonlyMap<string, BatchOutcome>,
-  save: (entries: RefusalCopy[]) => Promise<void>,
-): Promise<BatchOutcome[]> {
-  const byId = new Map(records.map((record) => [record.id, record]));
-  const fresh = outcomes.flatMap((outcome) => {
-    const record = byId.get(outcome.id);
-    return outcome.outcome === "refused" && !known.has(outcome.id) && record ? [{ record, outcome }] : [];
-  });
-  if (fresh.length === 0) return [...outcomes];
-  try {
-    await save(fresh);
-    return [...outcomes];
-  } catch {
-    const unsaved = new Set(fresh.map((entry) => entry.outcome.id));
-    return outcomes.map((outcome): BatchOutcome => (unsaved.has(outcome.id) ? { id: outcome.id, outcome: "retry_later", code: "server", message: NOT_SAVED } : outcome));
-  }
+export function refusalCopyOf(record: BatchRecord, full: boolean): Omit<BatchRecord, "problem"> & { payloadOmitted?: true } {
+  const { problem, ...rest } = record;
+  if (!full || problem || JSON.stringify(record.payload).length > MAX_COPY_PAYLOAD_CHARS) return { ...rest, payload: {}, payloadOmitted: true };
+  return { ...rest, payload: Object.fromEntries(Object.entries(record.payload).filter(([key]) => !LOCATION_KEYS.has(key))) };
 }

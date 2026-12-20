@@ -6,7 +6,7 @@
  * não derruba as demais. O resultado e o registro em `scheduled_runs` (banco de controle) só têm contadores e códigos de erro.
  */
 import {
-  SCHEDULED_LIMITS, closeForgottenJourneys, closeForgottenVisits, expireVisitPhotos, purgeDegustationPdfs, purgeLocations,
+  SCHEDULED_LIMITS, closeForgottenJourneys, closeForgottenVisits, expireVisitPhotos, purgeDegustationPdfs, purgeLocations, purgeQueueRefusals,
   type ScheduledLimits,
 } from "./scheduled-jobs";
 import { runRepetitionStep } from "./route-repetition-generation";
@@ -16,7 +16,7 @@ import { toDbTimestamp } from "./scheduled-time";
 
 export type ScheduledEnv = { DB: D1Database } & Record<string, unknown>;
 export type ScheduledTrigger = "cron" | "manual";
-export type StepName = "visits" | "journeys" | "locations" | "degustation" | "photos" | "repetition";
+export type StepName = "visits" | "journeys" | "locations" | "degustation" | "photos" | "refusals" | "repetition";
 export type StepResult = { step: StepName; ok: boolean; counters?: Record<string, number | boolean>; error?: string };
 export type CompanyStatus = "ok" | "partial" | "failed";
 export type CompanyRun = { companyId: string; status: CompanyStatus; steps: StepResult[] };
@@ -52,6 +52,7 @@ const STEPS: readonly Step[] = [
   { name: "locations", run: async (db, companyId) => ({ ...await purgeLocations(db, companyId) }) },
   { name: "degustation", run: async (db, companyId, now, limits) => ({ ...await purgeDegustationPdfs(db, companyId, now, limits) }) },
   { name: "photos", run: async (db, companyId, now, limits) => ({ ...await expireVisitPhotos(db, companyId, now, limits) }) },
+  { name: "refusals", run: async (db, companyId, now, limits) => ({ ...await purgeQueueRefusals(db, companyId, now, limits) }) },
   { name: "repetition", run: async (db, companyId, now, _limits, manual) => ({ ...await runRepetitionStep(db, companyId, now, { hourSlice: manual ? null : now.getUTCHours() }) }) },
 ];
 

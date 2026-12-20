@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { outcomeFor, parseBatch, persistRefusals, processBatch, requestFor, type BatchOutcome, type BatchRecord, type DispatchResult } from "../src/queue-batch";
+import { MAX_BATCH_RECORDS, outcomeFor, parseBatch, processBatch, refusalCopyOf, requestFor, type BatchOutcome, type BatchRecord, type DispatchResult } from "../src/queue-batch";
 
 const ID = "6f1b6d3e-8a52-4d1f-9c4b-2a7e5c0d9f11";
 const VISIT = "visita-1";
@@ -110,10 +110,10 @@ describe("processBatch: um por vez, na ordem, e a falha passageira não deixa o 
     expect(seen).toEqual(["a", "b"]);
   });
 
-  it("registro de tipo que o lote ainda não aceita é recusado sem chamar rota nenhuma", async () => {
+  it("registro de tipo que o lote ainda não aceita volta como 'não suportado', sem chamar rota e sem parar o lote: não é recusa, o app não pode descartá-lo", async () => {
     seen.length = 0;
     const out = await processBatch([ok("a", { kind: "photo" }), ok("b")], dispatchFrom({}));
-    expect(out[0]).toMatchObject({ id: "a", outcome: "refused", code: "unsupported_record" });
+    expect(out[0]).toMatchObject({ id: "a", outcome: "unsupported", code: "unsupported_record" });
     expect(out[0]?.message).toMatch(/não/i);
     expect(out[1]).toEqual({ id: "b", outcome: "accepted" });
     expect(seen).toEqual(["b"]);
@@ -143,28 +143,41 @@ describe("processBatch: recusa que o servidor já guardou", () => {
   });
 });
 
-describe("persistRefusals: o app só pode tirar da fila o que o servidor guardou", () => {
-  const refused = (id: string): BatchOutcome => ({ id, outcome: "refused", code: "invalid_record", message: "Recusado." });
+describe("processBatch: o app só pode tirar da fila o que o servidor guardou", () => {
+  const refuseB = async (request: { recordId: string }): Promise<DispatchResult> => ({ status: request.recordId === "b" ? 422 : 201, body: request.recordId === "b" ? { error: "Recusado.", code: "invalid_record" } : {} });
   const records = [record({ id: "a" }), record({ id: "b" }), record({ id: "c" })];
 
-  it("grava só as recusas novas, com a cópia do registro, e deixa o resto como está", async () => {
-    const saved: Array<{ id: string; outcome: BatchOutcome }> = [];
-    const outcomes: BatchOutcome[] = [{ id: "a", outcome: "accepted" }, refused("b"), refused("c")];
-    const result = await persistRefusals(records, outcomes, new Map([["c", refused("c")]]), async (entries) => { saved.push(...entries.map((entry) => ({ id: entry.record.id, outcome: entry.outcome }))); });
-    expect(result).toEqual(outcomes);
-    expect(saved).toEqual([{ id: "b", outcome: refused("b") }]);
+  it("guarda a cópia de cada recusa nova, na hora e na ordem, e só dela: aceito, duplicado e já guardado não passam por aqui", async () => {
+    const saved: string[] = [];
+    const known = new Map<string, BatchOutcome>([["c", { id: "c", outcome: "refused", code: "x", message: "y" }]]);
+    const out = await processBatch(records, refuseB, known, async (copy) => { saved.push(`${copy.record.id}:${copy.outcome.code}`); });
+    expect(out.map((entry) => entry.outcome)).toEqual(["accepted", "refused", "refused"]);
+    expect(saved).toEqual(["b:invalid_record"]);
   });
 
-  it("sem recusa nova, não chama o armazenamento", async () => {
-    let calls = 0;
-    await persistRefusals(records, [{ id: "a", outcome: "accepted" }], new Map(), async () => { calls += 1; });
-    expect(calls).toBe(0);
+  it("sem armazenamento a recusa passa direto (uso puro)", async () => {
+    expect((await processBatch(records, refuseB)).map((entry) => entry.outcome)).toEqual(["accepted", "refused", "accepted"]);
   });
 
-  it("se não deu para guardar a recusa, ela vira 'tente depois': nada some da fila sem cópia no servidor", async () => {
-    const result = await persistRefusals(records, [refused("a"), { id: "b", outcome: "accepted" }], new Map(), async () => { throw new Error("banco fora"); });
-    expect(result[0]).toMatchObject({ id: "a", outcome: "retry_later", code: "server" });
-    expect(result[1]).toEqual({ id: "b", outcome: "accepted" });
+  it("se não deu para guardar a recusa, ela vira 'tente depois' e a fila para ali: os seguintes nem são processados", async () => {
+    const seenIds: string[] = [];
+    const dispatch = async (request: { recordId: string }): Promise<DispatchResult> => { seenIds.push(request.recordId); return refuseB(request); };
+    const out = await processBatch(records, dispatch, new Map(), async () => { throw new Error("banco fora"); });
+    expect(out[0]).toEqual({ id: "a", outcome: "accepted" });
+    expect(out[1]).toMatchObject({ id: "b", outcome: "retry_later", code: "server" });
+    expect(out[2]).toMatchObject({ id: "c", outcome: "retry_later", code: "after_failure" });
+    expect(seenIds).toEqual(["a", "b"]);
+  });
+
+  it("registro marcado com defeito pelo parser é recusado sem chamar rota, e a cópia é guardada", async () => {
+    const saved: string[] = [];
+    const calls: string[] = [];
+    const dispatch = async (request: { recordId: string }): Promise<DispatchResult> => { calls.push(request.recordId); return { status: 201, body: {} }; };
+    const out = await processBatch([record({ id: "a", problem: "Instante do registro inválido" }), record({ id: "b" })], dispatch, new Map(), async (copy) => { saved.push(copy.record.id); });
+    expect(out[0]).toEqual({ id: "a", outcome: "refused", code: "invalid_record", message: "Instante do registro inválido" });
+    expect(out[1]).toEqual({ id: "b", outcome: "accepted" });
+    expect(saved).toEqual(["a"]);
+    expect(calls).toEqual(["b"]);
   });
 });
 
@@ -176,22 +189,89 @@ describe("parseBatch: o corpo do lote", () => {
     expect(parseBatch({ records: [{ ...valid, correctedAt: undefined }] })).toMatchObject({ ok: true, records: [{ correctedAt: null }] });
   });
 
-  it("recusa o corpo inteiro quando a lista falta, está vazia ou passa de 50", () => {
-    for (const body of [{}, { records: "x" }, { records: [] }, { records: Array.from({ length: 51 }, () => valid) }]) {
+  it("recusa o corpo inteiro quando a lista falta, está vazia ou passa do máximo por lote", () => {
+    for (const body of [{}, { records: "x" }, { records: [] }, { records: Array.from({ length: MAX_BATCH_RECORDS + 1 }, () => valid) }]) {
       expect(parseBatch(body)).toMatchObject({ ok: false });
     }
-    expect(parseBatch({ records: Array.from({ length: 50 }, (_, index) => ({ ...valid, id: `${ID.slice(0, -2)}${String(index).padStart(2, "0")}` })) }).ok).toBe(true);
+    expect(parseBatch({ records: Array.from({ length: MAX_BATCH_RECORDS }, (_, index) => ({ ...valid, id: `${ID.slice(0, -2)}${String(index).padStart(2, "0")}` })) }).ok).toBe(true);
   });
 
-  it("recusa registro sem UUID, de tipo desconhecido, sem Visita ou com conteúdo que não é objeto, e UUID repetido no mesmo lote", () => {
-    for (const bad of [{ ...valid, id: "nao-uuid" }, { ...valid, kind: "outro" }, { ...valid, visitId: "" }, { ...valid, payload: [] }, { ...valid, payload: null }, { ...valid, rawAt: "ontem" }]) {
+  it("o máximo por lote é pequeno: cada registro dispara a rota inteira (sessão, Empresa e consultas), e o limite de subchamadas do Worker é finito", () => {
+    expect(MAX_BATCH_RECORDS).toBeLessThanOrEqual(25);
+  });
+
+  it("guarda o UUID em minúsculas, como as rotas de formulário, e trata maiúscula e minúscula como o mesmo registro", () => {
+    expect(parseBatch({ records: [{ ...valid, id: ID.toUpperCase() }] })).toMatchObject({ ok: true, records: [{ id: ID }] });
+    expect(parseBatch({ records: [{ ...valid, id: ID.toUpperCase() }, valid] })).toMatchObject({ ok: false });
+  });
+
+  it("Visita e instantes têm formato e tamanho fixos: valor livre iria inteiro para a cópia da recusa e, daí, para a tela do Admin", () => {
+    const hostile = [
+      { ...valid, visitId: "x".repeat(65) }, { ...valid, visitId: "<script>alert(1)</script>" }, { ...valid, visitId: "a/b" },
+      { ...valid, rawAt: `${"x".repeat(1_500_000)} 2026-12-20` }, { ...valid, rawAt: "<script>alert(1)</script> 2026-12-20" },
+      { ...valid, rawAt: "2026-12-20" }, { ...valid, correctedAt: "20/12/2026 10:00" }, { ...valid, correctedAt: "x".repeat(100) },
+    ];
+    for (const bad of hostile) {
+      const parsed = parseBatch({ records: [bad] });
+      expect(parsed).toMatchObject({ ok: true, records: [{ id: ID, problem: expect.any(String) }] });
+      if (parsed.ok) expect(JSON.stringify(parsed.records)).not.toMatch(/script|x{20}|20\/12/);
+    }
+    for (const rawAt of ["2026-12-20T12:00:00Z", "2026-12-20T12:00:00.123Z", "2026-12-20T09:00:00-03:00"]) {
+      expect(parseBatch({ records: [{ ...valid, rawAt }] })).not.toHaveProperty("records.0.problem");
+    }
+  });
+
+  it("sem UUID válido, ou com UUID repetido no mesmo lote, não há como responder por registro: recusa o lote inteiro", () => {
+    for (const bad of [{ ...valid, id: "nao-uuid" }, { ...valid, id: undefined }, null, "texto"]) {
       expect(parseBatch({ records: [bad] })).toMatchObject({ ok: false });
     }
     expect(parseBatch({ records: [valid, valid] })).toMatchObject({ ok: false });
   });
 
-  it("recusa conteúdo grande demais: a cópia de uma recusa não pode encher o banco da Empresa", () => {
-    expect(parseBatch({ records: [{ ...valid, payload: { texto: "x".repeat(70_000) } }] })).toMatchObject({ ok: false });
-    expect(parseBatch({ records: [{ ...valid, payload: { texto: "x".repeat(60_000) } }] }).ok).toBe(true);
+  it("defeito de um registro (tipo malformado, sem Visita, conteúdo que não é objeto, instante ruim) marca só ele em `problem`, com valores seguros no lugar", () => {
+    for (const [bad, problem] of [
+      [{ ...valid, kind: "Outro Tipo!" }, "Tipo de registro inválido"], [{ ...valid, visitId: "" }, "Registro sem Visita válida"],
+      [{ ...valid, payload: [] }, "Conteúdo do registro inválido"], [{ ...valid, payload: null }, "Conteúdo do registro inválido"],
+      [{ ...valid, rawAt: "ontem" }, "Instante do registro inválido"], [{ ...valid, formatVersion: 0 }, "Versão do formato inválida"],
+    ] as const) {
+      expect(parseBatch({ records: [bad, { ...valid, id: "11111111-1111-4111-8111-111111111111" }] })).toMatchObject({ ok: true, records: [{ id: ID, problem }, { id: "11111111-1111-4111-8111-111111111111" }] });
+    }
+  });
+
+  it("tipo bem formado que o servidor não conhece (app mais novo) não é defeito: passa e volta como 'não suportado'", () => {
+    expect(parseBatch({ records: [{ ...valid, kind: "journey-start" }] })).toMatchObject({ ok: true, records: [{ kind: "journey-start" }] });
+    expect(parseBatch({ records: [{ ...valid, kind: "journey-start" }] })).not.toHaveProperty("records.0.problem");
+  });
+
+  it("conteúdo grande demais vira defeito só daquele registro, sem o conteúdo: a cópia de uma recusa não pode encher o banco da Empresa", () => {
+    const big = parseBatch({ records: [{ ...valid, payload: { texto: "x".repeat(70_000) } }] });
+    expect(big).toMatchObject({ ok: true, records: [{ problem: "Conteúdo do registro grande demais", payload: {} }] });
+    expect(parseBatch({ records: [{ ...valid, payload: { texto: "x".repeat(60_000) } }] })).not.toHaveProperty("records.0.problem");
+  });
+});
+
+describe("refusalCopyOf: o que fica guardado de um registro recusado", () => {
+  const finish = record({ kind: "finish", payload: { boxesGenerated: 2, noProductsFound: false, latitude: -23.5, longitude: -46.6, accuracy: 12, observation: "Loja cheia" } });
+
+  it("tira a localização: o servidor só guarda coordenadas com o consentimento do Promotor, e a cópia não passa pela rota que confere isso", () => {
+    const copy = refusalCopyOf(finish, true);
+    expect(copy.payload).toEqual({ boxesGenerated: 2, noProductsFound: false, observation: "Loja cheia" });
+    expect(JSON.stringify(copy)).not.toMatch(/latitude|longitude|accuracy|-23\.5|-46\.6/);
+  });
+
+  it("não altera o registro original", () => {
+    refusalCopyOf(finish, true);
+    expect(finish.payload).toMatchObject({ latitude: -23.5, longitude: -46.6, accuracy: 12 });
+  });
+
+  it("cópia sem conteúdo (cota do dia estourada ou conteúdo grande): fica o essencial para investigar, e a marca diz que o conteúdo foi omitido", () => {
+    const copy = refusalCopyOf(finish, false);
+    expect(copy).toMatchObject({ id: finish.id, kind: "finish", visitId: finish.visitId, formatVersion: 1, payload: {}, payloadOmitted: true });
+    const big = refusalCopyOf(record({ payload: { texto: "x".repeat(20_000) } }), true);
+    expect(big).toMatchObject({ payload: {}, payloadOmitted: true });
+  });
+
+  it("conteúdo pequeno e dentro da cota é guardado inteiro, sem a marca de omissão", () => {
+    expect(refusalCopyOf(record({ payload: { texto: "ok" } }), true)).toEqual({ ...record({ payload: { texto: "ok" } }) });
   });
 });
