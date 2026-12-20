@@ -51,7 +51,7 @@ function StepCard({ step, photos, ui }: StepCardProps) {
 
 export function VisitChecklist({ visitId, online, outbox, onReadinessChange }: Props) {
   const queued = useMemo(() => queuedAnswersFor(outbox.items, visitId), [outbox.items, visitId]);
-  const api = useVisitPhotos(visitId, online, queued);
+  const api = useVisitPhotos(visitId, online, outbox.photoStore, queued);
   const answers = useChecklistAnswers({ visitId, online, outbox, applyAnswer: api.applyAnswer, reload: api.reload });
   const { confirm, dialog } = useSystemConfirm();
   // Resposta guardada que o servidor acabou de receber (a caixa de saída esvaziou): recarrega para a tela mostrar a confirmada.

@@ -64,11 +64,26 @@ export type FlushHooks = {
 
 export type FlushSummary = { sent: number; failed: number; stoppedBy: RetryReason | null };
 
+/** Um envio por vez por fila e Visita: a tela da Visita e o "Reenviar" não podem mandar a mesma foto ao mesmo tempo. */
+const flushChains = new WeakMap<OutboxStore, Map<string, Promise<unknown>>>();
+
 /**
  * Envia as fotos da Visita uma a uma, fachada primeiro. Para na primeira falha que também derrubaria as próximas
  * (sem rede, sessão expirada, armazenamento cheio). Foto já marcada como recusada de vez não é reenviada.
+ * Dois pedidos para a mesma Visita e a mesma fila esperam um ao outro; o segundo só lê a fila depois de o primeiro terminar.
  */
-export async function flushOutbox(store: OutboxStore, visitId: string, send: SendRequest = requestJson, hooks: FlushHooks = {}): Promise<FlushSummary> {
+export function flushOutbox(store: OutboxStore, visitId: string, send: SendRequest = requestJson, hooks: FlushHooks = {}): Promise<FlushSummary> {
+  let chains = flushChains.get(store);
+  if (!chains) { chains = new Map(); flushChains.set(store, chains); }
+  const run = (chains.get(visitId) ?? Promise.resolve()).then(() => flushVisit(store, visitId, send, hooks));
+  const tail = run.then(() => undefined, () => undefined);
+  chains.set(visitId, tail);
+  const known = chains;
+  void tail.then(() => { if (known.get(visitId) === tail) known.delete(visitId); });
+  return run;
+}
+
+async function flushVisit(store: OutboxStore, visitId: string, send: SendRequest, hooks: FlushHooks): Promise<FlushSummary> {
   const entries = sortForUpload((await store.list(visitId)).filter((entry) => !entry.permanent));
   let sent = 0;
   let failed = 0;

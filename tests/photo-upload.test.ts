@@ -113,6 +113,40 @@ describe("flushOutbox", () => {
     expect(second).not.toHaveBeenCalled();
   });
 
+  it("dois envios ao mesmo tempo da mesma Visita não mandam a mesma foto duas vezes", async () => {
+    const store = new MemoryOutboxStore();
+    await store.put(entry("a", { createdAt: "2026-12-12T12:00:01.000Z" }));
+    await store.put(entry("b", { createdAt: "2026-12-12T12:00:02.000Z" }));
+    const uploads: string[] = [];
+    const slowSend = (async (_url: string, init?: RequestInit) => {
+      const clientId = (init?.body as FormData).get("clientId") as string;
+      uploads.push(clientId);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { photo: serverPhoto(clientId), replay: false };
+    }) as SendRequest;
+    const [first, second] = await Promise.all([flushOutbox(store, VISIT, slowSend), flushOutbox(store, VISIT, slowSend)]);
+    expect(uploads).toEqual(["a", "b"]);
+    expect(first.sent + second.sent).toBe(2);
+    expect(await store.list(VISIT)).toEqual([]);
+  });
+
+  it("Visitas diferentes continuam enviando em paralelo", async () => {
+    const store = new MemoryOutboxStore();
+    const other = "33333333-3333-4333-8333-333333333333";
+    await store.put(entry("a"));
+    await store.put(entry("b", { visitId: other }));
+    let running = 0;
+    let peak = 0;
+    const send = (async (_url: string, init?: RequestInit) => {
+      running += 1; peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return { photo: serverPhoto((init?.body as FormData).get("clientId") as string), replay: false };
+    }) as SendRequest;
+    await Promise.all([flushOutbox(store, VISIT, send), flushOutbox(store, other, send)]);
+    expect(peak).toBe(2);
+  });
+
   it("não mistura fotos de outra Visita", async () => {
     const store = new MemoryOutboxStore();
     await store.put(entry("minha"));

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { AlertTriangle, CloudUpload, Trash2, X } from "lucide-react";
+import type { QueuedPhoto } from "./offline-queue-view";
 import type { PendingItem } from "./promoter-drafts";
 import type { StartJustificationKind } from "./route-order";
 import { useBackLayer } from "./use-back-layer";
@@ -109,25 +110,35 @@ export function IncompleteDialog({ initialReason, onDraft, onClose, onSubmit }: 
 
 type PendingSheetProps = {
   items: PendingItem[];
+  /** Fotos guardadas neste aparelho que o servidor ainda não confirmou; as recusadas podem ser descartadas aqui. */
+  photos: QueuedPhoto[];
+  /** Aviso sobre a fila guardada neste aparelho (item ilegível, armazenamento que não é durável). */
+  warning: string;
   resending: boolean;
   online: boolean;
   notice: string;
   onResend: () => void;
-  onDiscard: (item: PendingItem) => void;
+  onDiscard: (item: { id: string; label: string }) => void;
   onClose: () => void;
 };
 
 const kindLabel = (item: PendingItem) => item.kind === "form-record" ? "Registro" : item.kind === "checklist-answer" ? "Resposta do Checklist" : item.kind === "finish" ? "Encerramento" : "Encerramento como incompleta";
 
-export function PendingSheet({ items, resending, online, notice, onResend, onDiscard, onClose }: PendingSheetProps) {
-  const sendable = items.some((item) => !item.rejected);
-  return <PromoterModal eyebrow="Envios" title={items.length ? `${items.length} a enviar` : "Nada a enviar"} onClose={onClose}>
+export function PendingSheet({ items, photos, warning, resending, online, notice, onResend, onDiscard, onClose }: PendingSheetProps) {
+  const total = items.length + photos.length;
+  const sendable = items.some((item) => !item.rejected) || photos.some((photo) => !photo.rejected);
+  return <PromoterModal eyebrow="Envios" title={total ? `${total} a enviar` : "Nada a enviar"} onClose={onClose}>
     <p>O que não chegou ao servidor fica guardado neste aparelho. Reenvie quando houver conexão; nada é apagado sozinho.</p>
+    {warning ? <p className="form-error" role="alert">{warning}</p> : null}
     {notice ? <p className="form-note" role="status">{notice}</p> : null}
-    {items.length ? <ul className="pending-list">{items.map((item) => <li key={item.id} className={item.rejected ? "rejected" : ""}>
+    {total ? <ul className="pending-list">{items.map((item) => <li key={item.id} className={item.rejected ? "rejected" : ""}>
       {item.rejected ? <AlertTriangle size={18} aria-hidden="true" /> : <CloudUpload size={18} aria-hidden="true" />}
       <div><strong>{item.label}</strong><span>{kindLabel(item)} · {item.rejected ? "recusado pelo servidor" : "a enviar"}</span>{item.error ? <small>{item.error}</small> : null}</div>
       {item.rejected ? <button className="ghost-button" type="button" onClick={() => onDiscard(item)}><Trash2 size={16} aria-hidden="true" />Descartar</button> : null}
+    </li>)}{photos.map((photo) => <li key={photo.id} className={photo.rejected ? "rejected" : ""}>
+      {photo.rejected ? <AlertTriangle size={18} aria-hidden="true" /> : <CloudUpload size={18} aria-hidden="true" />}
+      <div><strong>{photo.label}</strong><span>Foto · {photo.rejected ? "recusada pelo servidor" : "a enviar"}</span>{photo.error ? <small>{photo.error}</small> : null}</div>
+      {photo.rejected ? <button className="ghost-button" type="button" onClick={() => onDiscard(photo)}><Trash2 size={16} aria-hidden="true" />Descartar</button> : null}
     </li>)}</ul> : null}
     {sendable ? <button className="primary-button full-width" type="button" onClick={onResend} disabled={resending || !online}>{resending ? "Enviando..." : online ? "Reenviar agora" : "Sem conexão"}</button> : null}
   </PromoterModal>;

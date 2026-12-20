@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { type ActionPhase, NO_POSITION_PREFIX } from "./promoter-types";
 import { type PhotoGate } from "./visit-checklist";
-import { browserStorage, clearFinishDraft, closingPendingId, readFinishDraft } from "./promoter-drafts";
+import { browserStorage, clearFinishDraft, readFinishDraft } from "./promoter-drafts";
 import { geoFailureMessage, type GeoResult, positionFields, readPositionResult } from "./geo-position";
 import { requestJson } from "./app-helpers";
 import { type Journey } from "./app-types";
@@ -209,14 +209,11 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
   }
 
   /** Guarda o encerramento neste aparelho quando a rede caiu ou a sessão venceu; a Visita segue aberta até o servidor confirmar. */
-  function queueClosing(kind: "finish" | "incomplete", payload: Record<string, unknown>, cause: unknown): boolean {
+  async function queueClosing(kind: "finish" | "incomplete", payload: Record<string, unknown>, cause: unknown): Promise<boolean> {
     if (!active) return false;
-    const kept = outbox.enqueue({
-      id: closingPendingId(kind, active.id),
+    const kept = await outbox.enqueue({
       kind,
       visitId: active.id,
-      createdAt: new Date().toISOString(),
-      attempts: 0,
       payload,
       label: `${kind === "finish" ? "Encerramento" : "Não consegui concluir"} · ${active.pdv_name}`,
       error: cause ? errorMessage(cause, "") : "Sem conexão",
@@ -255,7 +252,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           ...positionFields(position),
         };
         if (!online) {
-          queueClosing("finish", payload, null);
+          await queueClosing("finish", payload, null);
           return;
         }
         setVisitPhase("sending");
@@ -265,7 +262,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           await requestJson(`/api/visits/${visit.id}/finish`, { method: "PATCH", body: JSON.stringify(payload) });
         } catch (cause) {
           if (isRetryableLater(cause)) {
-            queueClosing("finish", payload, cause);
+            await queueClosing("finish", payload, cause);
             return;
           }
           setVisitError(errorMessage(cause, "Não foi possível finalizar a Visita"));
@@ -298,7 +295,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           ...(position.ok ? { latitude: position.position.latitude, longitude: position.position.longitude } : {}),
         };
         if (!online) {
-          if (queueClosing("incomplete", payload, null)) setShowIncomplete(false);
+          if (await queueClosing("incomplete", payload, null)) setShowIncomplete(false);
           return;
         }
         setVisitPhase("sending");
@@ -306,7 +303,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           await requestJson(`/api/visits/${visit.id}/incomplete`, { method: "PATCH", body: JSON.stringify(payload) });
         } catch (cause) {
           if (isRetryableLater(cause)) {
-            if (queueClosing("incomplete", payload, cause)) setShowIncomplete(false);
+            if (await queueClosing("incomplete", payload, cause)) setShowIncomplete(false);
             return;
           }
           outcome = errorMessage(cause, "Não foi possível encerrar a Visita");

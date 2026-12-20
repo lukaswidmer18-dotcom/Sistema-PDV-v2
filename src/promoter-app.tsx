@@ -149,6 +149,8 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
       {showPending ? (
         <PendingSheet
           items={outbox.items}
+          photos={outbox.photos}
+          warning={[outbox.problem, outbox.persistent ? "" : "Este navegador não guarda a fila em disco: o que está a enviar se perde se você fechar o app. Envie antes de sair."].filter(Boolean).join(" ")}
           resending={outbox.resending}
           online={online}
           notice={pendingNotice}

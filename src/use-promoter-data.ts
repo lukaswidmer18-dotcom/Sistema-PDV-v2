@@ -6,11 +6,12 @@ import type { LunchState } from "./lunch";
 import { type FieldPackage, readFieldPackage, saveFieldPackage } from "./field-package";
 import { deletedRouteNotice } from "./promoter-logic";
 import { coreFields } from "./form-fields-model";
+import { describePersistentStorage, ensurePersistentStorage, ensurePersistentStorageOnOpen, type PersistentStorageStatus } from "./persistent-storage";
 import { useOutbox } from "./use-outbox";
 import { useJourneyGps } from "./use-journey-gps";
 import { useSystemConfirm } from "./system-dialog";
 import { useBackLayer, useBeforeUnloadGuard, useRootBackGuard } from "./use-back-layer";
-import { browserStorage, type PendingItem, pruneDrafts } from "./promoter-drafts";
+import { browserStorage, pruneDrafts } from "./promoter-drafts";
 import { requestJson } from "./app-helpers";
 import { errorMessage, isAuthError, isNetworkFailure } from "./api-client";
 import { describeResend } from "./pending-sync";
@@ -75,7 +76,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const [cacheNotice, setCacheNotice] = useState("");
 
-  const [persistentStorage, setPersistentStorage] = useState<boolean | null>(null);
+  const [persistentStorage, setPersistentStorage] = useState<PersistentStorageStatus | null>(null);
 
   const outbox = useOutbox(user.id);
 
@@ -177,7 +178,13 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
   }
 
   async function resendPending() {
-    const summary = await outbox.resend();
+    let summary: Awaited<ReturnType<typeof outbox.resend>>;
+    try {
+      summary = await outbox.resend();
+    } catch {
+      setPendingNotice("Não foi possível ler os envios guardados neste aparelho. Tente de novo.");
+      return;
+    }
     if (!summary) return;
     const message = describeResend(summary);
     setPendingNotice(message);
@@ -213,40 +220,25 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     };
   }, [user.id]);
 
+  /** Ao abrir o app já pede ao navegador que não apague a fila; o resultado, inclusive a negativa, aparece em Perfil. */
   async function checkPersistentStorage() {
-    try {
-      setPersistentStorage(navigator.storage?.persisted ? await navigator.storage.persisted() : false);
-    } catch {
-      setPersistentStorage(false);
-    }
+    setPersistentStorage(await ensurePersistentStorageOnOpen());
   }
 
   async function requestPersistentStorage() {
-    try {
-      if (!navigator.storage?.persist) {
-        setPersistentStorage(false);
-        setCacheNotice("Este navegador não oferece armazenamento persistente.");
-        return;
-      }
-      const granted = await navigator.storage.persist();
-      setPersistentStorage(granted);
-      setCacheNotice(
-        granted ? "O navegador marcou os dados do Primor como persistentes." : "O navegador não garantiu a permanência dos dados locais.",
-      );
-    } catch {
-      setPersistentStorage(false);
-      setCacheNotice("Não foi possível pedir armazenamento persistente neste navegador.");
-    }
+    const status = await ensurePersistentStorage();
+    setPersistentStorage(status);
+    setCacheNotice(status === "granted" ? "O navegador marcou os dados do Primor como persistentes." : describePersistentStorage(status));
   }
 
-  async function discardPending(item: PendingItem) {
+  async function discardPending(item: { id: string; label: string }) {
     const accepted = await confirm({
       title: "Descartar este envio?",
       description: `${item.label}: o servidor não o aceitou e ele não será enviado. Confira a Visita e refaça o registro se precisar.`,
       confirmLabel: "Descartar",
       destructive: true,
     });
-    if (accepted) outbox.discard(item.id);
+    if (accepted && !(await outbox.discard(item.id))) setPendingNotice("Não foi possível descartar este envio neste aparelho. Tente de novo.");
   }
 
   async function requestLogout() {
