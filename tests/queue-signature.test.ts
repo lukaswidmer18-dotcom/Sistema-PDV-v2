@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateDeviceKeyPair, keyIdOf, parsePublicKey, signRecord, type DeviceKeyPair } from "../src/device-signature";
 import type { BatchRecord } from "../src/queue-batch";
-import { SIGNED_FORMAT_VERSION, UNSIGNED_ACCEPTED_UNTIL, judgeRecord, retiredCutoffIso, type DeviceView } from "../src/queue-signature";
+import { PREVIOUS_FORMAT_ACCEPTED_UNTIL, SIGNED_FORMAT_VERSION, UNSIGNED_ACCEPTED_UNTIL, judgeRecord, retiredCutoffIso, type DeviceView } from "../src/queue-signature";
 
 const NOW = new Date("2026-12-22T12:00:00.000Z");
 const base = (overrides: Partial<BatchRecord> = {}): BatchRecord => ({
@@ -48,7 +48,8 @@ describe("judgeRecord: Aparelho com chave", () => {
     const { view } = await device();
     const legacy = base({ formatVersion: SIGNED_FORMAT_VERSION - 1 });
     expect(await judgeRecord(legacy, view, new Date(Date.parse(UNSIGNED_ACCEPTED_UNTIL) - 1000))).toBeNull();
-    expect(await judgeRecord(legacy, view, new Date(Date.parse(UNSIGNED_ACCEPTED_UNTIL) + 1000))).toMatchObject({ outcome: "refused", code: "signature_missing" });
+    // Passada a janela, a idade do formato é julgada antes da assinatura: o motivo útil ao Promotor é "atualize o aplicativo".
+    expect(await judgeRecord(legacy, view, new Date(Date.parse(UNSIGNED_ACCEPTED_UNTIL) + 1000))).toMatchObject({ outcome: "retry_later", code: "format_too_old" });
   });
 
   it("registro do formato antigo que vem assinado é conferido como qualquer outro", async () => {
@@ -115,5 +116,31 @@ describe("retiredCutoffIso", () => {
     expect(retiredCutoffIso("2026-12-22 11:30:00")).toBe("2026-12-22T11:30:00.000Z");
     expect(retiredCutoffIso(null)).toBeNull();
     expect(retiredCutoffIso("lixo")).toBeNull();
+  });
+});
+
+describe("judgeRecord: janela do formato anterior", () => {
+  const unkeyed = (): DeviceView => ({ keyId: null, key: null, retiredAt: null, deactivatedAt: null, requireSignature: false });
+  const before = new Date(Date.parse(PREVIOUS_FORMAT_ACCEPTED_UNTIL) - 1000);
+  const after = new Date(Date.parse(PREVIOUS_FORMAT_ACCEPTED_UNTIL) + 1000);
+
+  it("a janela do formato anterior termina junto com a transição sem assinatura", () => {
+    expect(PREVIOUS_FORMAT_ACCEPTED_UNTIL).toBe(UNSIGNED_ACCEPTED_UNTIL);
+  });
+
+  it("antes do fim da janela o formato anterior passa, mesmo de Aparelho sem chave", async () => {
+    expect(await judgeRecord(base({ formatVersion: 1 }), unkeyed(), before)).toBeNull();
+  });
+
+  it("depois do fim da janela o formato anterior espera (tente depois, nunca recusa definitiva), com motivo claro, com ou sem chave", async () => {
+    const verdict = await judgeRecord(base({ formatVersion: 1 }), unkeyed(), after);
+    expect(verdict).toMatchObject({ outcome: "retry_later", code: "format_too_old" });
+    expect(verdict && "message" in verdict ? verdict.message : "").toMatch(/atualize o aplicativo/i);
+    const { view } = await device();
+    expect(await judgeRecord(base({ formatVersion: 1 }), view, after)).toMatchObject({ outcome: "retry_later", code: "format_too_old" });
+  });
+
+  it("o formato atual nunca é recusado por idade", async () => {
+    expect(await judgeRecord(base(), unkeyed(), after)).toBeNull();
   });
 });

@@ -22,6 +22,7 @@ import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "
 import { createPhotoRoutes } from "./photo-routes";
 import { createChecklistAnswerRoutes } from "./checklist-answer-routes";
 import { createQueueBatchRoutes } from "./queue-batch-routes";
+import { APP_OUTDATED_MESSAGE, APP_VERSION_HEADER, MIN_APP_VERSION_HEADER, isBelowMinimum, minAppVersionOf } from "./app-version";
 import { createDeviceKeyRoutes } from "./device-key-routes";
 import { loadVisitChecklistAnswers } from "./checklist-answer-storage";
 import { checklistItemErrors, isPhotoPairingError, parseStoredAnswer, type StoredChecklistItem } from "./checklist-answer-domain";
@@ -224,6 +225,11 @@ async function writeMasterAudit(c: AuthContext, masterId: string, action: string
   await c.env.DB.prepare(`INSERT INTO master_audit_log (id,master_user_id,customer_id,company_id,support_session_id,action,detail) VALUES (?1,?2,?3,?4,?5,?6,?7)`)
     .bind(crypto.randomUUID(), masterId, options.customerId ?? null, options.companyId ?? null, options.supportSessionId ?? null, action, options.detail ?? null).run();
 }
+// Versão mínima do app em toda resposta (spec fila-offline, tarefa 04): o app abaixo dela não inicia Visita, mas segue enviando a fila.
+app.use("*", async (c, next) => {
+  await next();
+  c.header(MIN_APP_VERSION_HEADER, String(minAppVersionOf(c.env)));
+});
 // Corpo declarado como JSON precisa ser um objeto válido; `null`, lista ou texto solto nunca chegam aos handlers (evita 500 em `body.campo`).
 // Só vale para content-type JSON: uploads binários e formulários passam direto.
 app.use("*", async (c, next) => {
@@ -1641,6 +1647,7 @@ app.post("/visits", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente promotores iniciam visitas" }, 403);
+  if (isBelowMinimum(c.req.header(APP_VERSION_HEADER), minAppVersionOf(c.env))) return c.json({ error: APP_OUTDATED_MESSAGE, code: "app_outdated" }, 426);
 
   let body: { pdvId?: unknown; justification?: unknown };
   try {
