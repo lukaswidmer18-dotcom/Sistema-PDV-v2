@@ -22,6 +22,7 @@ import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "
 import { createPhotoRoutes } from "./photo-routes";
 import { createChecklistAnswerRoutes } from "./checklist-answer-routes";
 import { createQueueBatchRoutes } from "./queue-batch-routes";
+import { createDeviceKeyRoutes } from "./device-key-routes";
 import { loadVisitChecklistAnswers } from "./checklist-answer-storage";
 import { checklistItemErrors, isPhotoPairingError, parseStoredAnswer, type StoredChecklistItem } from "./checklist-answer-domain";
 import { R2PhotoStorage } from "./photo-r2-storage";
@@ -135,7 +136,26 @@ async function closingReplay(c: AuthContext, actor: UserRow, visitId: string): P
   return closed ? c.json({ ok: true, duplicate: true }) : null;
 }
 const VISIT_ALREADY_CLOSED = { error: "Visita não encontrada ou já encerrada", code: "visit_closed" } as const;
+/**
+ * Envio sem sessão da fila (spec fila-offline, tarefa 03): depois de conferir a assinatura, o lote chama a rota do fato por dentro do Worker como o
+ * dono da chave. Só esta chamada interna carrega o segredo abaixo, que nasce no primeiro uso, vive só na memória deste Worker e nunca sai dele:
+ * um cliente não o conhece, então não consegue se passar por outro usuário mandando os cabeçalhos.
+ */
+let internalActorSecret: string | null = null;
+function internalSecret(): string {
+  internalActorSecret ??= Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return internalActorSecret;
+}
+const INTERNAL_SECRET_HEADER = "x-internal-actor-secret";
+const INTERNAL_USER_HEADER = "x-internal-actor-user";
+function internalActorId(c: AuthContext): string | null {
+  const given = c.req.header(INTERNAL_SECRET_HEADER);
+  const user = c.req.header(INTERNAL_USER_HEADER);
+  return given && user && internalActorSecret !== null && given === internalActorSecret ? user : null;
+}
 async function currentUser(c: AuthContext) {
+  const internalId = internalActorId(c);
+  if (internalId) return internalUser(c, internalId);
   const supportToken = getCookie(c, supportCookieName(c));
   if (supportToken) {
     const support = await c.env.DB.prepare(`SELECT ss.id,ss.company_id,ss.master_user_id,ss.reason FROM support_sessions ss JOIN master_users m ON m.id=ss.master_user_id AND m.active=1
@@ -149,6 +169,12 @@ async function currentUser(c: AuthContext) {
   const token = getCookie(c, sessionCookieName(c)); if (!token) return null;
   const user=await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at,s.sync_only_until,s.device_hash,s.mfa_setup_pending FROM sessions s JOIN auth_users u ON u.id=s.user_id JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND u.active=1 AND c.status='active' AND cu.status='active'`).bind(await hashToken(token)).first<UserRow>();
   if(user)c.set("companyDb",await sessionCompanyDatabase(c,user.company_id));
+  return user;
+}
+/** O usuário do envio sem sessão. Usuário desativado também passa (o prazo e o instante já foram julgados pela assinatura); Empresa e Cliente precisam estar ativos. */
+async function internalUser(c: AuthContext, userId: string) {
+  const user = await c.env.DB.prepare(`SELECT u.id,u.company_id,c.name AS company_name,u.username,u.email,u.role,u.active,u.password_hash,u.must_change_password,u.temporary_password_expires_at FROM auth_users u JOIN companies c ON c.id=u.company_id JOIN customers cu ON cu.id=c.customer_id WHERE u.id=?1 AND c.status='active' AND cu.status='active'`).bind(userId).first<UserRow>();
+  if (user) c.set("companyDb", await sessionCompanyDatabase(c, user.company_id));
   return user;
 }
 async function companyDatabase(c:AuthContext,companyId:string){
@@ -991,7 +1017,7 @@ app.patch("/users/:id", async (c) => {
   }
   await operationDatabase(c).batch([
     ...routeStops.map((stop) => operationDatabase(c).prepare("UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason=?3,removed_order_index=order_index,order_index=-order_index WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?4) AND removed_at IS NULL").bind(stop.route_stop_id, actor.id, "region_transfer", actor.company_id)),
-    operationDatabase(c).prepare("UPDATE users SET role=?1,active=?2,region_id=?3 WHERE id=?4 AND company_id=?5")
+    operationDatabase(c).prepare("UPDATE users SET role=?1,active=?2,region_id=?3,deactivated_at=CASE WHEN ?2=0 THEN COALESCE(deactivated_at,datetime('now')) ELSE NULL END WHERE id=?4 AND company_id=?5")
       .bind(role, active, regionId, target.id, actor.company_id),
     ...revisionStatements(operationDatabase(c), routeStops.map((stop) => stop.route_id), "region_transfer", actor.id),
   ]);
@@ -2146,23 +2172,32 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
   return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
 app.route("/", createChecklistAnswerRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
+/** Chama por dentro do Worker a rota que trata o registro. `extraHeaders` e `dropCookies` são só do envio sem sessão. */
+function dispatchQueueRecord(c: AuthContext, request: { method: "POST" | "PATCH" | "DELETE"; path: string; body: Record<string, unknown>; recordId: string }, extraHeaders: Record<string, string>, dropCookies = false): Promise<Response> {
+  const headers = new Headers(c.req.raw.headers);
+  headers.delete("content-length");
+  if (dropCookies) headers.delete("cookie");
+  headers.set("content-type", "application/json");
+  headers.set("x-queue-record-id", request.recordId);
+  for (const [name, value] of Object.entries(extraHeaders)) headers.set(name, value);
+  let executionContext: Parameters<typeof app.request>[3];
+  try { executionContext = c.executionCtx; } catch { executionContext = undefined; }
+  const init: RequestInit = { method: request.method, headers, ...(request.method === "DELETE" ? {} : { body: JSON.stringify(request.body) }) };
+  return Promise.resolve(app.request(new URL(`/api${request.path}`, c.req.url).toString(), init, c.env, executionContext));
+}
 /**
  * Lote da fila do Promotor: cada registro chama a rota que já trata aquele fato, com a mesma sessão, então a validação é uma só.
  * `x-queue-record-id` leva o UUID do registro às rotas de encerramento, que não têm identificador próprio no corpo.
  */
 app.route("/", createQueueBatchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({
   requireUser, operationDatabase, roleIsAdmin, roleIsPromoter,
-  dispatch: (c, request) => {
-    const headers = new Headers(c.req.raw.headers);
-    headers.delete("content-length");
-    headers.set("content-type", "application/json");
-    headers.set("x-queue-record-id", request.recordId);
-    let executionContext: Parameters<typeof app.request>[3];
-    try { executionContext = c.executionCtx; } catch { executionContext = undefined; }
-    const init: RequestInit = { method: request.method, headers, ...(request.method === "DELETE" ? {} : { body: JSON.stringify(request.body) }) };
-    return Promise.resolve(app.request(new URL(`/api${request.path}`, c.req.url).toString(), init, c.env, executionContext));
-  },
+  controlDatabase: (c) => c.env.DB,
+  companyDatabase: (c, companyId) => sessionCompanyDatabase(c, companyId),
+  dispatch: (c, request) => dispatchQueueRecord(c, request, {}),
+  // Sem sessão: nenhum cookie do pedido vai junto, e a rota do fato roda como o dono da chave.
+  dispatchAs: (c, request, user) => dispatchQueueRecord(c, request, { [INTERNAL_SECRET_HEADER]: internalSecret(), [INTERNAL_USER_HEADER]: user.id }, true),
 }));
+app.route("/", createDeviceKeyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
 app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
