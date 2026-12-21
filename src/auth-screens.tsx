@@ -7,6 +7,7 @@ import { NEEDS_NETWORK_MESSAGE, releaseWaitFrom, WAITING_RELEASE_TEXT } from "./
 import { WaitingReleaseScreen } from "./entry-screens";
 import { browserStorage } from "./promoter-drafts";
 import brandMark from "../design/marca/primor-tecla.svg";
+import { GalnarCredit } from "./galnar-credit";
 import { LogIn, ShieldCheck, UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
 import { loginStep, type LoginPayload } from "./second-factor-flow";
@@ -253,7 +254,10 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
         <button className="link-button master-login-link" type="button" onClick={onMaster}>
           Acesso interno · equipe Primor
         </button>
-        <footer className="auth-footer">© Primor · Sistema de execução no PDV</footer>
+        <footer className="auth-footer">
+          <GalnarCredit variant="horizontal" className="auth-credit" />
+          © Primor · Sistema de execução no PDV
+        </footer>
       </section>
     </main>
   );

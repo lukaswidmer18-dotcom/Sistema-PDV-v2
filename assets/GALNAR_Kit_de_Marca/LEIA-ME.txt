@@ -1,0 +1,20 @@
+GALNAR | KIT DE MARCA v1.0
+
+SVG: logos vetoriais, com tipografia convertida em curvas. Não exigem fontes instaladas.
+PNG: versões transparentes de 1800 px de largura.
+Icones: SVG e PNG de 32, 192 e 512 px para aplicações digitais.
+
+Principal: preto + vermelho, para fundos claros.
+Negativo: branco alpino + vermelho, para fundos escuros.
+Monocromático preto/branco: reprodução em uma cor.
+Vertical: assinatura principal institucional.
+Horizontal: cabeçalhos, interfaces, assinaturas de e-mail.
+Símbolo: app, avatar, favicon e aplicações compactas.
+
+Paleta HEX: #151515, #C8102E, #F5F5F2, #858B92.
+Tipografia digital: Inter Regular/Bold.
+O logotipo foi redesenhado em vetor a partir do conceito GN escolhido para este estudo.
+Para impressão e bordado, confirme dimensões mínimas e conversão de cor com o fornecedor.
+O kit não representa confirmação de registro de marca.
+
+Manual: consulte o PDF entregue separadamente.

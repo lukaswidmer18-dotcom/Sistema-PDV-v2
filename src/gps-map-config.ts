@@ -25,19 +25,20 @@ export const FOCUS_MIN_ZOOM = 16;
 /** Intervalo do Ao vivo; o PWA do Promotor envia a cada 30 s. */
 export const LIVE_REFRESH_MS = 15_000;
 
+/** Cores funcionais do mapa: fixas (o mapa é sempre claro) e alinhadas à paleta GALNAR. gps-map.css usa os mesmos valores na legenda e nos pinos. */
 export const MARKER_COLORS = {
-  liveFresh: "#F97316",
-  liveStale: "#8A90A8",
-  pdv: "#0B1230",
-  outline: "#0B1230",
-  accuracy: "#1E3A8A",
-  line: "#0B1230",
+  liveFresh: "#C8102E",
+  liveStale: "#858B92",
+  pdv: "#151515",
+  outline: "#151515",
+  accuracy: "#1D4ED8",
+  line: "#151515",
 } as const;
 
 export const EVENT_COLORS: Record<HistoryEventType, string> = {
   journey_start: "#16A34A",
-  journey_end: "#1E3A8A",
-  visit_end: "#F97316",
+  journey_end: "#1D4ED8",
+  visit_end: "#A16207",
 };
 
 export type TileHealth = "unknown" | "ok" | "failing";

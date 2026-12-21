@@ -1,0 +1,11 @@
+/* Crédito "Desenvolvido por GALNAR". O logotipo é o arquivo oficial: sem sombra, filtro, contorno ou distorção; só a largura é definida (a altura segue a proporção). */
+.galnar-credit { display: flex; align-items: center; gap: 10px; margin: 0; font-size: .72rem; line-height: 1.3; }
+.galnar-credit-label strong { font-weight: 700; letter-spacing: .02em; }
+.galnar-credit-light { color: var(--pdv-ink-soft); }
+.galnar-credit-light strong { color: var(--pdv-ink); }
+.galnar-credit-dark { color: var(--pdv-side-group); }
+.galnar-credit-dark strong { color: var(--pdv-side-link); }
+.galnar-credit-logo { display: block; height: auto; max-width: 100%; flex: 0 0 auto; }
+.galnar-credit-symbol .galnar-credit-logo { width: 32px; }
+.galnar-credit-horizontal { flex-direction: column; gap: 2px; text-align: center; }
+.galnar-credit-horizontal .galnar-credit-logo { width: min(280px, 100%); }

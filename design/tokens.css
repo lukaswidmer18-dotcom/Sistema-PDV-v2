@@ -1,7 +1,9 @@
-/* Primor — tokens da direção "Neobrutalismo" (contorno em tudo + sombra dura deslocada), tema claro e escuro.
+/* Primor — tokens da direção "Neobrutalismo" (contorno em tudo + sombra dura deslocada) na paleta GALNAR, tema claro e escuro.
+   Primor é o nome do sistema; GALNAR é a empresa que o desenvolve, e a paleta institucional dela (Carbon, Swiss Red, Alpine, Titanium)
+   substitui o azul-marinho e o laranja anteriores. Contorno, sombra dura, raios e movimento continuam os mesmos (ver DESIGN.md).
    Fonte Geist empacotada em ./fonts (OFL-1.1): sem Google Fonts, funciona offline e não envia o IP do Promotor a terceiros.
    O subconjunto latin cobre todo o português. O tema escuro vale com data-theme="dark" na tag <html> (ver DESIGN.md).
-   Os nomes --pdv-* são os mesmos da direção anterior (Tátil), para não mexer no mapeamento do Tailwind e do shadcn. */
+   Os nomes --pdv-* são os mesmos da direção anterior, para não mexer em nenhuma tela. */
 
 @font-face {
   font-family: "Geist";
@@ -14,20 +16,27 @@
 :root {
   color-scheme: light;
 
+  /* Paleta institucional GALNAR (DESIGN_SYSTEM.md): Carbon #151515, Swiss Red #C8102E, Alpine #F5F5F2, Titanium #858B92.
+     Os demais valores abaixo são extensões do DESIGN_SYSTEM, não cores institucionais novas. */
+
   /* Cores — base */
-  --pdv-bg: #FBF3E3;          /* papel quente: app, painel e portal */
+  --pdv-bg: #F5F5F2;          /* Alpine: app, painel e portal */
   --pdv-card: #FFFFFF;        /* cartões, campos, trilhos, barras, menus */
-  --pdv-ink: #0B1230;         /* texto principal (16,6:1 sobre o papel) */
-  --pdv-ink-soft: #3A4573;    /* texto secundário (8,4:1 sobre o papel, 9,2:1 sobre branco) */
-  --pdv-line-soft: #EFE4CC;   /* faixa neutra (chip neutro) */
+  --pdv-ink: #151515;         /* Carbon: texto principal (16,7:1 sobre o Alpine) */
+  --pdv-ink-soft: #62676D;    /* texto secundário (5,2:1 sobre o Alpine, 5,7:1 sobre branco) */
+  --pdv-line-soft: #EBEBE8;   /* faixa neutra (chip neutro) */
   --pdv-track: #FFFFFF;       /* trilho da barra de progresso */
+  --pdv-glass: rgb(255 255 255 / 94%);       /* superfície translúcida do painel (cartões, menu, cabeçalho) */
+  --pdv-glass-soft: rgb(255 255 255 / 82%);  /* a mesma, mais vazada (faixa do cabeçalho, colunas da Rota) */
+  --pdv-edge: #DEDEDA;        /* fio fino de superfície suave (divisória, cartão sem sombra) */
+  --pdv-edge-strong: #858B92; /* borda de campo e controle sem contorno grosso: Titanium, 3,4:1 sobre branco e 3,2:1 sobre o Alpine */
 
   /* Contorno e sombra: a assinatura da direção. Todo elemento tem contorno; o que se toca tem também sombra dura. */
-  --pdv-line: #0B1230;        /* contorno de cartão, botão, campo, chip */
-  --pdv-ctl: #0B1230;         /* contorno de controle tocável (hoje igual ao --pdv-line; o Tailwind e o shadcn leem este) */
-  --pdv-line-strong: #0B1230; /* contorno do "Item atual" (no escuro é mais claro que o resto, para o cartão não se perder entre sombras azuis) */
-  --pdv-rule: #0B1230;        /* divisórias internas de tabela */
-  --pdv-shadow: #0B1230;      /* cor da sombra dura */
+  --pdv-line: #151515;        /* contorno de cartão, botão, campo, chip */
+  --pdv-ctl: #151515;         /* contorno de controle tocável (hoje igual ao --pdv-line) */
+  --pdv-line-strong: #151515; /* contorno do "Item atual" (no escuro é mais claro que o resto, para o cartão não se perder entre sombras vermelhas) */
+  --pdv-rule: #151515;        /* divisórias internas de tabela */
+  --pdv-shadow: #151515;      /* cor da sombra dura */
   --pdv-bw: 2.5px;            /* espessura do contorno */
   --pdv-sh-sm: 3px;           /* deslocamento da sombra: botão pequeno, campo, aba ativa */
   --pdv-sh-md: 4px;           /* botão, cartão de lista */
@@ -35,38 +44,39 @@
   --pdv-sh-lg: 6px;           /* cartão de destaque, "Item atual", "Precisa de você" */
 
   /* Foco visível (3 px, afastado 2 px) */
-  --pdv-focus: #1E3A8A;       /* 9,4:1 sobre o papel */
+  --pdv-focus: #C8102E;       /* Swiss Red: 5,4:1 sobre o Alpine */
 
-  /* Cor principal — azul-marinho = ação */
-  --pdv-primary: #1E3A8A;
-  --pdv-primary-ink: #FFFFFF;     /* 10,4:1 */
-  --pdv-primary-soft: #DCE4FA;
-  --pdv-primary-soft-ink: #0B1230;
-  --pdv-info-bg: #DCE4FA;  --pdv-info-ink: #0B1230;
-  --pdv-link: #1E3A8A;
+  /* Cor principal — Swiss Red = ação */
+  --pdv-primary: #C8102E;
+  --pdv-primary-ink: #FFFFFF;     /* 5,9:1 */
+  --pdv-primary-hover: #A80D26;   /* passar o mouse: um degrau mais escuro (7,6:1 com texto branco) */
+  --pdv-primary-soft: #FCE8ED;
+  --pdv-primary-soft-ink: #151515;
+  --pdv-info-bg: #DBEAFE;  --pdv-info-ink: #151515;
+  --pdv-link: #A80D26;            /* vermelho um degrau mais escuro: 7,0:1 sobre o Alpine */
 
-  /* Destaque — laranja = atenção e progresso (nunca como cor de texto sobre branco) */
-  --pdv-accent: #F97316;
-  --pdv-accent-ink: #0B1230;     /* texto sobre laranja (6,6:1) */
-  --pdv-accent-text: #9A3412;    /* laranja escuro para texto sobre branco (7,3:1) */
-  --pdv-accent-soft: #FFE6CC;
+  /* Destaque — Titanium = progresso e item em andamento. O texto de atenção é o âmbar do DESIGN_SYSTEM (nunca laranja). */
+  --pdv-accent: #858B92;
+  --pdv-accent-ink: #151515;     /* texto sobre Titanium (5,3:1) */
+  --pdv-accent-text: #854D0E;    /* âmbar escuro para texto de atenção sobre branco (6,9:1) */
+  --pdv-accent-soft: #FEF3C7;    /* fundo de aviso (offline, pendências, conferir) */
 
   /* Estados (o texto do chip é sempre --pdv-ink; --*-text é para texto solto sobre cartão) */
-  --pdv-success-bg: #CDF3DB;  --pdv-success-ink: #0B1230;  --pdv-success-text: #15803D;
-  --pdv-danger-bg:  #FFD6D2;  --pdv-danger-ink:  #0B1230;  --pdv-danger-text:  #B91C1C;
-  --pdv-disabled-bg: #E8E0CE; --pdv-disabled-ink: #4A4F66;
+  --pdv-success-bg: #DCFCE7;  --pdv-success-ink: #151515;  --pdv-success-text: #166534;
+  --pdv-danger-bg:  #FEE2E2;  --pdv-danger-ink:  #151515;  --pdv-danger-text:  #B91C1C;
+  --pdv-disabled-bg: #E4E4E1; --pdv-disabled-ink: #62676D;
   /* bolinha do chip (a cor nunca vai sozinha: o chip tem a palavra) */
-  --pdv-dot-info: #1E3A8A; --pdv-dot-warn: #F97316; --pdv-dot-danger: #DC2626; --pdv-dot-success: #16A34A; --pdv-dot-neutral: #8A90A8;
+  --pdv-dot-info: #1D4ED8; --pdv-dot-warn: #A16207; --pdv-dot-danger: #B91C1C; --pdv-dot-success: #166534; --pdv-dot-neutral: #858B92;
 
   /* Blocos escuros: cabeçalho de tabela e pastilha "Agora" */
-  --pdv-th-bg: #0B1230;    --pdv-th-ink: #FFFFFF;
-  --pdv-pill-bg: #0B1230;  --pdv-pill-ink: #FFFFFF;
+  --pdv-th-bg: #151515;    --pdv-th-ink: #FFFFFF;
+  --pdv-pill-bg: #151515;  --pdv-pill-ink: #FFFFFF;
 
-  /* Menu lateral do painel (escuro nos dois temas) */
-  --pdv-side-bg: #0B1230;  --pdv-side-link: #EEF2FF;  --pdv-side-group: #C9D3F5;  --pdv-side-hover: rgba(255, 255, 255, .1);
-  --pdv-side-line: #2A4A9E;  --pdv-side-badge-bg: #F97316;  --pdv-side-badge-ink: #0B1230;
-  --pdv-side-focus: #FFFFFF;     /* o foco azul-marinho some no menu azul-marinho */
-  --pdv-side-sh: #EEF2FF;        /* sombra do item ativo do menu */
+  /* Menu lateral do painel (Carbon nos dois temas) */
+  --pdv-side-bg: #151515;  --pdv-side-link: #F5F5F2;  --pdv-side-group: #B4B8BD;  --pdv-side-hover: #272727;
+  --pdv-side-line: #3A3A3A;  --pdv-side-badge-bg: #C8102E;  --pdv-side-badge-ink: #FFFFFF;
+  --pdv-side-focus: #FFFFFF;     /* o foco vermelho perde contraste no menu Carbon */
+  --pdv-side-sh: #F5F5F2;        /* sombra do item ativo do menu */
 
   /* Tipografia: Geist variável. Texto 400, rótulo 500, título, botão e número 600 (o 700 só na palavra "Primor"). */
   --pdv-font: "Geist", system-ui, sans-serif;
@@ -101,44 +111,47 @@
   --pdv-motion-shake: 200ms;                                                      /* sacudida de campo com erro: 4 posições de 50 ms */
 }
 
-/* Tema escuro: não é o claro invertido. Fundo azul-marinho profundo, cartão um degrau acima.
-   Luz sobre fundo escuro parece mais grossa que tinta sobre papel; por isso o contorno é lilás médio de 2 px
-   (7,0:1 sobre o fundo, bem acima dos 3:1 de componente) e o texto desce meio degrau de peso. O branco fica só para o foco.
-   A sombra preta quase some sobre azul-marinho (1,1 a 1,3:1); a escolhida é a azul #3F63DD (3,5:1 sobre o fundo). */
+/* Tema escuro: não é o claro invertido. Fundo Carbon, cartão um degrau acima.
+   Luz sobre fundo escuro parece mais grossa que tinta sobre papel; por isso o contorno é cinza médio de 2 px
+   (6,1:1 sobre o fundo, bem acima dos 3:1 de componente) e o texto desce meio degrau de peso. O branco fica só para o foco.
+   A sombra preta some sobre Carbon; a escolhida é o Swiss Red #C8102E (3,1:1 sobre o fundo). */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --pdv-bg: #0B1230;  --pdv-card: #131C45;  --pdv-ink: #EEF2FF;  --pdv-ink-soft: #A9B6E0;
-  --pdv-line-soft: #1B2756;  --pdv-track: #0B1230;
+  --pdv-bg: #151515;  --pdv-card: #1E1E1E;  --pdv-ink: #F5F5F2;  --pdv-ink-soft: #B4B8BD;
+  --pdv-line-soft: #272727;  --pdv-track: #151515;
+  --pdv-edge: #3A3A3A;  --pdv-edge-strong: #6B7076;
+  --pdv-glass: rgb(30 30 30 / 94%);  --pdv-glass-soft: rgb(30 30 30 / 82%);
 
-  --pdv-line: #8E9CE0;  --pdv-ctl: #8E9CE0;  --pdv-line-strong: #EEF2FF;  --pdv-rule: #2B3A80;
-  --pdv-shadow: #3F63DD;
+  --pdv-line: #92969B;  --pdv-ctl: #92969B;  --pdv-line-strong: #F5F5F2;  --pdv-rule: #3A3A3A;
+  --pdv-shadow: #C8102E;
   --pdv-bw: 2px;
 
-  --pdv-focus: #FFFFFF;       /* 18,4:1 sobre o fundo */
+  --pdv-focus: #FFFFFF;       /* 17,6:1 sobre o fundo */
 
-  --pdv-primary: #3F63DD;     /* texto branco 5,2:1; 3,2:1 sobre o cartão */
+  --pdv-primary: #C8102E;     /* texto branco 5,9:1; sobre o cartão (2,8:1) quem separa é o contorno cinza */
   --pdv-primary-ink: #FFFFFF;
-  --pdv-primary-soft: #1F2E6B;
-  --pdv-primary-soft-ink: #EEF2FF;
-  --pdv-info-bg: #1F2E6B;  --pdv-info-ink: #EEF2FF;
-  --pdv-link: #DCE5FF;
+  --pdv-primary-hover: #A80D26;
+  --pdv-primary-soft: #3B1219;
+  --pdv-primary-soft-ink: #F5F5F2;
+  --pdv-info-bg: #172554;  --pdv-info-ink: #F5F5F2;
+  --pdv-link: #F28B9B;
 
-  --pdv-accent: #F97316;
-  --pdv-accent-ink: #0B1230;
-  --pdv-accent-text: #FDBA74;
-  --pdv-accent-soft: #3A2210;
+  --pdv-accent: #858B92;
+  --pdv-accent-ink: #151515;
+  --pdv-accent-text: #FCD34D;
+  --pdv-accent-soft: #3A2A0A;
 
-  --pdv-success-bg: #11351F;  --pdv-success-ink: #EEF2FF;  --pdv-success-text: #86EFAC;
-  --pdv-danger-bg:  #451818;  --pdv-danger-ink:  #EEF2FF;  --pdv-danger-text:  #FCA5A5;
-  --pdv-disabled-bg: #1B2550; --pdv-disabled-ink: #8F9CCB;
-  --pdv-dot-info: #8FA8FF; --pdv-dot-warn: #F97316; --pdv-dot-danger: #FF7B7B; --pdv-dot-success: #4ADE80; --pdv-dot-neutral: #A9B6E0;
+  --pdv-success-bg: #0F2E1A;  --pdv-success-ink: #F5F5F2;  --pdv-success-text: #86EFAC;
+  --pdv-danger-bg:  #451818;  --pdv-danger-ink:  #F5F5F2;  --pdv-danger-text:  #FCA5A5;
+  --pdv-disabled-bg: #272727; --pdv-disabled-ink: #92969B;
+  --pdv-dot-info: #93C5FD; --pdv-dot-warn: #FBBF24; --pdv-dot-danger: #F87171; --pdv-dot-success: #4ADE80; --pdv-dot-neutral: #B4B8BD;
 
-  --pdv-th-bg: #1F2E6B;    --pdv-th-ink: #EEF2FF;
-  --pdv-pill-bg: #26357F;  --pdv-pill-ink: #EEF2FF;
+  --pdv-th-bg: #2A2A2A;    --pdv-th-ink: #F5F5F2;
+  --pdv-pill-bg: #333333;  --pdv-pill-ink: #F5F5F2;
 
-  --pdv-side-bg: #070D26;  --pdv-side-link: #C9D3F5;  --pdv-side-group: #9FB0E3;
-  --pdv-side-focus: #FDBA74;
+  --pdv-side-bg: #0E0E0E;  --pdv-side-link: #F5F5F2;  --pdv-side-group: #B4B8BD;
+  --pdv-side-focus: #FCD34D;
   --pdv-side-sh: transparent;
 
   /* Geist é variável: meio degrau a menos que no claro */

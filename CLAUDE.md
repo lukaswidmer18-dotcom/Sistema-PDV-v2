@@ -31,3 +31,9 @@ Rótulos padrão: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-hu
 ### Domain docs
 
 Single-context: um `GLOSSARY.md` e `docs/adr/` na raiz. See `docs/agents/domain.md`.
+
+## Identidade Visual GALNAR
+
+O sistema se chama **Primor**; a **GALNAR** é a empresa que o desenvolve. A interface usa a paleta GALNAR (Carbon, Swiss Red, Alpine, Titanium) sobre a direção Neobrutalismo já aprovada (contorno, sombra dura, Geist). Antes de criar, modificar ou revisar qualquer interface, leia `DESIGN_SYSTEM.md` (manual da marca GALNAR) e `design/DESIGN.md` (regras do Primor). As cores vivem em `design/tokens.css`; use os tokens `--pdv-*` em vez de hex.
+
+Use só os ativos oficiais da marca, em `design/marca/galnar/`, pelo componente `GalnarCredit` (`src/galnar-credit.tsx`): sem recriar, distorcer, recolorir ou aplicar sombra no logotipo. Preserve a arquitetura, as regras de negócio e as funcionalidades existentes. Mudança visual não altera lógica.

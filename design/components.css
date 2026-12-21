@@ -1,4 +1,4 @@
-/* Primor — componentes da direção "Neobrutalismo". Requer tokens.css. Vale para o tema claro e o escuro.
+/* Primor — componentes da direção "Neobrutalismo" na paleta GALNAR. Requer tokens.css. Vale para o tema claro e o escuro.
    Regra única: contorno em tudo; o que se toca tem sombra dura deslocada e "cai" sobre ela ao toque.
    Prefixo .pdv-* igual ao da direção anterior (Tátil), para não mexer no mapeamento do Tailwind e do shadcn. */
 
@@ -27,9 +27,10 @@
 .pdv-btn:active:not(:disabled):not([aria-disabled="true"]) { transform: translate(var(--pdv-s), var(--pdv-s)); box-shadow: 0 0 0 var(--pdv-shadow); }
 
 .pdv-btn--primary { }
+.pdv-btn--primary:hover:not(:disabled):not([aria-disabled="true"]) { --pdv-face: var(--pdv-primary-hover); }
 .pdv-btn--accent    { --pdv-face: var(--pdv-accent); --pdv-on: var(--pdv-accent-ink); }
 .pdv-btn--secondary { --pdv-face: var(--pdv-card); --pdv-on: var(--pdv-ink); }
-/* suave: ação repetida em linha de tabela (Aprovar, Reagendar). O azul-marinho cheio fica para a ação principal da tela. */
+/* suave: ação repetida em linha de tabela (Aprovar, Reagendar). O vermelho cheio fica para a ação principal da tela. */
 .pdv-btn--soft      { --pdv-face: var(--pdv-primary-soft); --pdv-on: var(--pdv-primary-soft-ink); }
 
 .pdv-btn--sm {       /* menor, mas nunca abaixo do alvo de toque da superfície */
@@ -72,8 +73,8 @@ a.pdv-card:active, button.pdv-card:active { transform: translate(var(--pdv-s), v
 .pdv-tile--accent { background: var(--pdv-accent); color: var(--pdv-accent-ink); }
 .pdv-tile--done   { background: var(--pdv-primary); color: var(--pdv-primary-ink); width: 28px; height: 28px; border-radius: var(--pdv-r-sm); }
 
-/* ---------- Marca: símbolo P na tecla laranja com contorno e sombra dura (marca/primor-tecla.svg), seguido da palavra "Primor" ---------- */
-.pdv-mark { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: calc(var(--pdv-r-md) + 1px); background: var(--pdv-accent); box-shadow: 3px 3px 0 var(--pdv-shadow); color: var(--pdv-accent-ink); }
+/* ---------- Marca: símbolo P na tecla vermelha com contorno e sombra dura (marca/primor-tecla.svg), seguido da palavra "Primor" ---------- */
+.pdv-mark { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border: var(--pdv-bw) solid var(--pdv-line); border-radius: calc(var(--pdv-r-md) + 1px); background: var(--pdv-primary); box-shadow: 3px 3px 0 var(--pdv-shadow); color: var(--pdv-primary-ink); }
 .pdv-mark svg { width: 72%; height: 72%; fill: none; stroke: currentColor; stroke-width: 10.5; stroke-linecap: round; stroke-linejoin: round; }
 .pdv-mark--lg { width: 52px; height: 52px; border-radius: var(--pdv-r-lg); }
 .pdv-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: var(--pdv-fs-title); letter-spacing: -.02em; }   /* o único 700 do sistema */
@@ -92,14 +93,14 @@ a.pdv-card:active, button.pdv-card:active { transform: translate(var(--pdv-s), v
 .pdv-chip--danger  { background: var(--pdv-danger-bg);    --pdv-dot: var(--pdv-dot-danger); }
 .pdv-chip--success { background: var(--pdv-success-bg);   --pdv-dot: var(--pdv-dot-success); }
 
-/* Pastilha escura com bolinha laranja para o "Agora": "AGORA · DESDE 10:42" */
+/* Pastilha escura com bolinha vermelha para o "Agora": "AGORA · DESDE 10:42" */
 .pdv-pill {
   display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 3px 10px 3px 8px; border-radius: var(--pdv-r-full);
   background: var(--pdv-pill-bg); color: var(--pdv-pill-ink); font-size: var(--pdv-fs-2xs); font-weight: var(--pdv-fw-black); letter-spacing: .08em; text-transform: uppercase;
 }
-.pdv-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pdv-accent); }
+.pdv-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--pdv-primary); }
 
-/* Número grande em bloco laranja: "3" de "3/8 PDVs hoje" */
+/* Número grande em bloco Titanium: "3" de "3/8 PDVs hoje" */
 .pdv-bignum { font-size: var(--pdv-fs-hero); font-weight: var(--pdv-fw-black); line-height: .9; }
 .pdv-bignum__n { display: inline-block; padding: 6px 12px 4px; line-height: 1; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-lg); background: var(--pdv-accent); color: var(--pdv-accent-ink); box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-shadow); }
 .pdv-bignum__d { color: var(--pdv-ink-soft); }
@@ -134,10 +135,10 @@ textarea.pdv-field { min-height: 116px; padding: 12px 14px; line-height: 1.4; re
 .pdv-tabbar a[aria-current="page"] { background: var(--pdv-accent); border-color: var(--pdv-line); color: var(--pdv-accent-ink); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-shadow); font-weight: var(--pdv-fw-black); }
 
 /* ---------- Painel web ---------- */
-.pdv-sidebar { --pdv-focus: var(--pdv-side-focus); background: var(--pdv-side-bg); color: #fff; }
+.pdv-sidebar { --pdv-focus: var(--pdv-side-focus); background: var(--pdv-side-bg); color: var(--pdv-side-link); }
 .pdv-sidebar a { display: flex; align-items: center; gap: 9px; min-height: var(--pdv-touch-min); padding: 0 10px; border: 2px solid transparent; border-radius: var(--pdv-r-md); text-decoration: none; color: var(--pdv-side-link); font-weight: var(--pdv-fw-bold); }
 .pdv-sidebar a:hover { background: var(--pdv-side-hover); }
-.pdv-sidebar a[aria-current="page"] { background: var(--pdv-accent); color: var(--pdv-accent-ink); border-color: var(--pdv-side-bg); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-side-sh); font-weight: var(--pdv-fw-black); }
+.pdv-sidebar a[aria-current="page"] { background: var(--pdv-primary); color: var(--pdv-primary-ink); border-color: var(--pdv-side-bg); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-side-sh); font-weight: var(--pdv-fw-black); }
 .pdv-sidebar__group { padding: 10px 12px 2px; font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-xs); letter-spacing: .08em; text-transform: uppercase; color: var(--pdv-side-group); }
 .pdv-sidebar__badge { margin-left: auto; min-width: 26px; padding: 2px 8px; border: 2px solid var(--pdv-side-bg); border-radius: var(--pdv-r-full); background: var(--pdv-side-badge-bg); color: var(--pdv-side-badge-ink); font-weight: var(--pdv-fw-black); font-size: var(--pdv-fs-sm); line-height: 1.3; text-align: center; }
 .pdv-kpi__value { font-size: var(--pdv-fs-3xl); font-weight: var(--pdv-fw-black); line-height: 1.1; letter-spacing: -.03em; }
