@@ -1,3 +1,4 @@
+import { APP_VERSION, APP_VERSION_HEADER, MIN_APP_VERSION_HEADER, parseVersionHeader } from "./app-version";
 import { recordServerContact } from "./server-clock";
 
 const inFlightGets = new Map<string, Promise<unknown>>();
@@ -6,7 +7,7 @@ export type ApiErrorKind = "auth" | "network" | "timeout" | "invalid_response" |
 
 export const NETWORK_MESSAGE = "Sem conexão. Seus dados continuam na tela; tente de novo.";
 export const TIMEOUT_MESSAGE = "A conexão está lenta e o servidor não respondeu a tempo. Seus dados continuam na tela; tente de novo.";
-export const SESSION_EXPIRED_MESSAGE = "Sua sessão expirou. Entre de novo; seus dados digitados foram guardados.";
+export const SESSION_EXPIRED_MESSAGE = "Sua sessão expirou. Entre de novo; seus dados foram guardados.";
 export const INVALID_RESPONSE_MESSAGE = "O servidor respondeu de um jeito inesperado. Tente de novo em instantes.";
 export const SERVER_UNAVAILABLE_MESSAGE = "O servidor está indisponível no momento. Tente de novo em instantes.";
 const DEFAULT_ERROR_MESSAGE = "Não foi possível concluir a operação";
@@ -78,6 +79,24 @@ export function onSessionExpired(listener: SessionListener): () => void {
 }
 const notifySessionExpired = () => { for (const listener of [...sessionListeners]) listener(); };
 
+let minimumSeen: number | null = null;
+const minimumListeners = new Set<(minimum: number | null) => void>();
+/** A versão mínima que o servidor devolveu na última resposta que a trouxe; `null` enquanto nenhuma trouxe. */
+export const minAppVersionSeen = (): number | null => minimumSeen;
+/** Este app está abaixo da versão mínima que o servidor exige? Abaixo, não inicia Visita nova, mas segue enviando a fila. */
+export const isAppOutdated = (): boolean => minimumSeen !== null && APP_VERSION < minimumSeen;
+/** Avisa a cada resposta que traz a versão mínima (a tela usa para mostrar "atualize o app"). Devolve como cancelar. */
+export function onMinAppVersion(listener: (minimum: number | null) => void): () => void {
+  minimumListeners.add(listener);
+  return () => { minimumListeners.delete(listener); };
+}
+function recordMinAppVersion(headers: Headers) {
+  const minimum = parseVersionHeader(headers.get(MIN_APP_VERSION_HEADER));
+  if (minimum === null) return;
+  minimumSeen = minimum;
+  for (const listener of [...minimumListeners]) listener(minimum);
+}
+
 function pathOf(url: string) {
   try { return new URL(url, "http://primor.local").pathname; } catch { return url; }
 }
@@ -119,7 +138,7 @@ export async function requestJson<T>(url: string, init?: RequestOptions): Promis
   const callerHeaders = new Headers(init?.headers);
   // Com FormData o navegador define o Content-Type com o boundary; só o JSON leva o cabeçalho padrão, e só se o chamador não pediu outro
   // (os bytes de uma foto vão como image/jpeg: somar os dois valores no mesmo cabeçalho seria um tipo que ninguém pediu).
-  const headers = new Headers({ ...(isForm || callerHeaders.has("Content-Type") ? {} : { "Content-Type": "application/json" }), ...Object.fromEntries(callerHeaders.entries()) });
+  const headers = new Headers({ [APP_VERSION_HEADER]: String(APP_VERSION), ...(isForm || callerHeaders.has("Content-Type") ? {} : { "Content-Type": "application/json" }), ...Object.fromEntries(callerHeaders.entries()) });
   const { timeoutMs: requestedTimeout, ...fetchInit } = init ?? {};
   const timeoutMs = requestedTimeout ?? (isForm ? UPLOAD_TIMEOUT_MS : method === "GET" ? GET_TIMEOUT_MS : MUTATION_TIMEOUT_MS);
   const run = async () => {
@@ -134,6 +153,7 @@ export async function requestJson<T>(url: string, init?: RequestOptions): Promis
       }
       // Cada resposta do servidor atualiza a diferença entre o relógio do aparelho e o dele (relógio corrigido da fila).
       recordServerContact(response.headers, sentAt, Date.now());
+      recordMinAppVersion(response.headers);
       return await readResponse<T>(response, url, guard, init?.signal);
     } finally {
       guard.dispose();

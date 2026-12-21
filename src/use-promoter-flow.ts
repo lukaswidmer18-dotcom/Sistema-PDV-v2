@@ -11,8 +11,14 @@ import { ApiError, errorMessage, isNetworkFailure, isRetryableLater } from "./ap
 import type { User } from "./app-types";
 import type { PromoterData } from "./use-promoter-data";
 import { finishedMessage, hasFactsToSendBeforeFinish, photosArriving } from "./offline-queue-view";
+import { settleWithin } from "./offline-queue-migration";
+import { previousDaysNotice } from "./package-age";
+import { promoterToday } from "./promoter-logic";
 
 /** `onConsentRefused`: o servidor recusou por causa do Termo de ciência; o app relê o estado do termo para mostrar a tela certa. */
+/** Quanto o início da Jornada espera o envio da pendência de dias anteriores antes de seguir sem ele. */
+const EARLIER_DAYS_SEND_WAIT_MS = 10_000;
+
 export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused: () => void) {
   const {
     active,
@@ -93,12 +99,24 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     else setNotice(`${doneText} ${NO_POSITION_PREFIX} ${geoFailureMessage(result.reason)}`);
   }
 
+  /** Pendência de dias anteriores: avisa quantos itens há e tenta enviá-los primeiro, sem bloquear o início da Jornada. */
+  async function flushEarlierDays() {
+    const info = data.packageInfo;
+    if (!info) return;
+    const earlier = await outbox.earlierDaysPending(promoterToday(info.timeZone, info.localDate), info.timeZone).catch(() => 0);
+    if (earlier <= 0) return;
+    setNotice(previousDaysNotice(earlier));
+    // Sem prender o início da Jornada: se o envio demorar (fotos, rede lenta), a Jornada começa e o envio segue sozinho.
+    await settleWithin(resendPending("manual").catch(() => undefined), EARLIER_DAYS_SEND_WAIT_MS, undefined);
+  }
+
   async function startJourney() {
     await withLock(async () => {
       setError("");
       setNotice("");
       setJourneyPhase("reading");
       try {
+        await flushEarlierDays();
         const position = await readPosition();
         setJourneyPhase("sending");
         const data = await requestJson<{ journey: Journey }>("/api/journeys", {

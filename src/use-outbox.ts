@@ -10,6 +10,7 @@ import { QueueOutboxStore, type OutboxStore } from "./photo-outbox";
 import { browserStorage, type PendingItem } from "./promoter-drafts";
 import { createDeviceSigner, type DeviceSigner } from "./device-signer";
 import { getDeviceKeyStorage } from "./device-key-idb";
+import { pendingFromEarlierDays } from "./package-age";
 import { SendGate, logQueueProblem, sendQueue, webLockFor, type SendSummary, type SendTrigger } from "./queue-sender";
 import { readClockOffset } from "./server-clock";
 
@@ -45,6 +46,8 @@ export type Outbox = {
   resend: (trigger?: SendTrigger) => Promise<SendSummary | null>;
   /** As fotos ainda não confirmadas, lidas da fila agora (e não do último render): para quem acabou de esperar um envio e precisa do que ficou. */
   readPhotos: () => Promise<QueuedPhoto[]>;
+  /** Quantos registros ainda não confirmados são de dias anteriores a `today` (dia local da Região), lidos da fila agora. */
+  earlierDaysPending: (today: string, timeZone: string) => Promise<number>;
 };
 
 type Startup = { failed: number; corrupt: number };
@@ -73,7 +76,14 @@ function startQueue(userId: string, queue: OfflineQueue, storage: QueueStorage):
         return { failed: 1, corrupt: 0 };
       }
     };
-    started = settleWithin(convert(), STARTUP_TIMEOUT_MS, { failed: 1, corrupt: 0 });
+    // O app novo converte a fila para o formato atual antes de usá-la, mesmo se a conversão das caixas antigas falhar: depois da janela o formato anterior espera no servidor.
+    // O que não gravar fica como estava e repete na próxima abertura.
+    const convertAll = async (): Promise<Startup> => {
+      const result = await convert();
+      await queue.upgradeFormats().catch(() => undefined);
+      return result;
+    };
+    started = settleWithin(convertAll(), STARTUP_TIMEOUT_MS, { failed: 1, corrupt: 0 });
     startups.set(userId, started);
   }
   return started;
@@ -206,5 +216,10 @@ export function useOutbox(userId: string): Outbox {
     return pendingPhotos((await queue.load()).records);
   }, [queue]);
 
-  return { items, photos, count, ready, resending, persistent: queue.persistent, problem, photoStore, enqueue, discard, retry, resend, readPhotos };
+  const earlierDaysPending = useCallback(async (today: string, timeZone: string): Promise<number> => {
+    await loaded.current;
+    return pendingFromEarlierDays((await queue.load()).records, today, timeZone);
+  }, [queue]);
+
+  return { items, photos, count, ready, resending, persistent: queue.persistent, problem, photoStore, enqueue, discard, retry, resend, readPhotos, earlierDaysPending };
 }

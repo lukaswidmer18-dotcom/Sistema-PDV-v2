@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, describeApiError, isNetworkFailure, requestJson } from "../src/api-client";
+import { ApiError, describeApiError, isAppOutdated, isNetworkFailure, minAppVersionSeen, onMinAppVersion, requestJson } from "../src/api-client";
+import { APP_VERSION } from "../src/app-version";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -73,5 +74,42 @@ describe("erros da API", () => {
   it("describeApiError usa o texto padrão para erros que não são da API", () => {
     expect(describeApiError("estranho", "Não foi possível")).toBe("Não foi possível");
     expect(describeApiError(new Error("simples"), "Não foi possível")).toBe("simples");
+  });
+});
+
+describe("versão do app (fila-offline/04)", () => {
+  it("manda a versão do app em todo pedido", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    await requestJson("/api/me");
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(new Headers(init.headers).get("x-app-version")).toBe(String(APP_VERSION));
+  });
+
+  it("guarda a versão mínima de cada resposta, inclusive de uma recusa, e avisa quem está olhando", async () => {
+    const heard: Array<number | null> = [];
+    const stop = onMinAppVersion((minimum) => heard.push(minimum));
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { headers: { "x-min-app-version": String(APP_VERSION + 1) } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "Antigo", code: "app_outdated" }), { status: 426, headers: { "x-min-app-version": String(APP_VERSION + 2) } })));
+    await requestJson("/api/me");
+    expect(minAppVersionSeen()).toBe(APP_VERSION + 1);
+    expect(isAppOutdated()).toBe(true);
+    await requestJson("/api/visits", { method: "POST", body: "{}" }).catch(() => undefined);
+    expect(minAppVersionSeen()).toBe(APP_VERSION + 2);
+    stop();
+    expect(heard).toEqual([APP_VERSION + 1, APP_VERSION + 2]);
+  });
+
+  it("resposta sem a versão mínima, ou com lixo, não muda o que já se sabe", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { headers: { "x-min-app-version": "1" } }))
+      .mockResolvedValueOnce(new Response("{}"))
+      .mockResolvedValueOnce(new Response("{}", { headers: { "x-min-app-version": "abc" } })));
+    await requestJson("/api/me");
+    await requestJson("/api/me");
+    await requestJson("/api/me");
+    expect(minAppVersionSeen()).toBe(1);
+    expect(isAppOutdated()).toBe(false);
   });
 });

@@ -32,7 +32,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const [pdvs, setPdvs] = useState<FieldPackage["pdvs"]>([]);
 
-  const [packageInfo, setPackageInfo] = useState<{ localDate: string; timeZone: string } | null>(null);
+  const [packageInfo, setPackageInfo] = useState<{ localDate: string; timeZone: string; generatedAt: string } | null>(null);
 
   const [fieldProducts, setFieldProducts] = useState<FieldPackage["products"]>([]);
 
@@ -103,7 +103,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     setRoutes(data.routes);
     setVisits(data.visits);
     setPdvs(data.pdvs ?? []);
-    setPackageInfo({ localDate: data.promoter.localDate, timeZone: data.promoter.timeZone });
+    setPackageInfo({ localDate: data.promoter.localDate, timeZone: data.promoter.timeZone, generatedAt: data.generatedAt });
     setFieldProducts(data.products);
     setFormFields(data.formFields ?? coreFields);
     setFormRecords(data.formRecords ?? []);
@@ -323,6 +323,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     outbox,
     gps,
     dialog,
+    confirm,
     refreshJourney,
     load,
     refreshQuietly,

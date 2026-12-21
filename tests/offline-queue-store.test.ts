@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryQueueStorage, OfflineQueue, QueueRecordMissingError, QueueWriteError, type QueueStorage } from "../src/offline-queue-store";
-import type { ClockOffset, QueueRecord } from "../src/offline-queue";
+import { QUEUE_FORMAT_VERSION, type ClockOffset, type QueueRecord } from "../src/offline-queue";
 
 const T0 = new Date("2026-12-19T12:00:00.000Z");
 let ids = 0;
@@ -356,5 +356,73 @@ describe("OfflineQueue.update: item que sumiu e primeira falha (fila-offline/02)
     const cleared = await queue.update(record.id, { state: "saved", attempts: 0, firstFailedAt: null });
     expect(cleared).not.toHaveProperty("firstFailedAt");
     expect((await queue.load()).records[0]).not.toHaveProperty("firstFailedAt");
+  });
+});
+
+describe("OfflineQueue.upgradeFormats: o app novo converte a fila antes de usá-la (fila-offline/04)", () => {
+  /** Um registro como o app anterior o guardou: o mesmo conteúdo, com o formato 1. */
+  const asOldFormat = async (storage: QueueStorage, record: QueueRecord) => storage.put({ ...record, formatVersion: 1 });
+
+  it("sobe para o formato atual o que está no formato anterior, sem mexer em conteúdo, ordem, estado ou bytes", async () => {
+    const storage = new MemoryQueueStorage();
+    const queue = open(storage);
+    const first = await queue.add(validity());
+    const photo = await queue.add({ visitId: "v1", kind: "photo", label: "Foto · Fachada", payload: { photoKind: "facade" }, blob: bytes(1, 2, 3) });
+    const last = await queue.add({ visitId: "v1", kind: "finish", label: "Encerramento", payload: { boxesGenerated: 0 } });
+    await queue.update(last.id, { state: "rejected", error: "Visita já encerrada" });
+    for (const record of (await queue.load()).records) await asOldFormat(storage, record);
+    const before = (await queue.load()).records;
+    expect(before.map((record) => record.formatVersion)).toEqual([1, 1, 1]);
+
+    expect(await queue.upgradeFormats()).toEqual({ upgraded: 3, failed: 0 });
+
+    const after = (await queue.load()).records;
+    expect(after.map((record) => record.formatVersion)).toEqual([QUEUE_FORMAT_VERSION, QUEUE_FORMAT_VERSION, QUEUE_FORMAT_VERSION]);
+    expect(after.map(({ formatVersion: _version, ...rest }) => rest)).toEqual(before.map(({ formatVersion: _version, ...rest }) => rest));
+    expect(after.map((record) => record.id)).toEqual([first.id, photo.id, last.id]);
+    expect(new Uint8Array((await queue.blob(photo.id))!)).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it("repetir não muda nada: o que já está no formato atual fica como está", async () => {
+    const queue = open(new MemoryQueueStorage());
+    await queue.add(validity());
+    expect(await queue.upgradeFormats()).toEqual({ upgraded: 0, failed: 0 });
+    expect(await queue.upgradeFormats()).toEqual({ upgraded: 0, failed: 0 });
+  });
+
+  it("só toca nos registros do próprio usuário", async () => {
+    const storage = new MemoryQueueStorage();
+    const mine = open(storage, "u1");
+    const theirs = open(storage, "u2");
+    const record = await theirs.add(validity());
+    await asOldFormat(storage, record);
+    await mine.add(validity());
+    expect(await mine.upgradeFormats()).toEqual({ upgraded: 0, failed: 0 });
+    expect((await theirs.load()).records[0]?.formatVersion).toBe(1);
+  });
+
+  it("um registro que não grava fica no formato anterior e não impede os outros", async () => {
+    const storage = new MemoryQueueStorage();
+    const queue = open(storage);
+    const stuck = await queue.add(validity("v1"));
+    const fine = await queue.add(validity("v2"));
+    for (const record of (await queue.load()).records) await asOldFormat(storage, record);
+    const realPut = storage.put.bind(storage);
+    storage.put = async (record) => { if (record.id === stuck.id) throw new Error("disco cheio"); return realPut(record); };
+    expect(await queue.upgradeFormats()).toEqual({ upgraded: 1, failed: 1 });
+    const byId = new Map((await queue.load()).records.map((record) => [record.id, record.formatVersion]));
+    expect(byId.get(stuck.id)).toBe(1);
+    expect(byId.get(fine.id)).toBe(QUEUE_FORMAT_VERSION);
+  });
+});
+
+describe("a fila é presa ao usuário que a criou (fila-offline/04)", () => {
+  it("outro usuário no mesmo aparelho não vê a fila do anterior, e o anterior a encontra intacta ao voltar", async () => {
+    const storage = new MemoryQueueStorage();
+    const ana = await open(storage, "ana").add(validity());
+    expect((await open(storage, "bia").load()).records).toEqual([]);
+    const bia = await open(storage, "bia").add(validity("v9"));
+    expect((await open(storage, "ana").load()).records.map((record) => record.id)).toEqual([ana.id]);
+    expect((await open(storage, "bia").load()).records.map((record) => record.id)).toEqual([bia.id]);
   });
 });

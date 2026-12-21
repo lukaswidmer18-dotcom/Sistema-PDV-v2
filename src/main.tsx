@@ -3,6 +3,7 @@ import "./motion.css";
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { roleIsPromoter, type User } from "./app-types";
 import { forgetPromoter, offlinePromoterSession, rememberPromoter } from "./offline-session";
+import { startUpdateWatch } from "./app-update";
 import { browserStorage } from "./promoter-drafts";
 import { requestJson } from "./app-helpers";
 import { isNetworkFailure, onSessionExpired, SESSION_EXPIRED_MESSAGE } from "./api-client";
@@ -252,6 +253,8 @@ function Root() {
   );
 }
 
+// Observa a troca de versão do app desde o carregamento: o service worker novo pode assumir com a pessoa ainda no login.
+startUpdateWatch();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Root />

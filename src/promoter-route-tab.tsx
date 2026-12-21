@@ -11,6 +11,7 @@ export function RouteTab({ view }: { view: PromoterView }) {
     active,
     setTab,
     staleNotice,
+    packageAge,
     startNote,
     journeyKnown,
     journey,
@@ -42,6 +43,11 @@ export function RouteTab({ view }: { view: PromoterView }) {
       {staleNotice ? (
         <p className="form-note" role="status">
           {staleNotice}
+        </p>
+      ) : null}
+      {packageAge ? (
+        <p className="form-note package-age" role="status">
+          {packageAge}
         </p>
       ) : null}
       {startNote ? (

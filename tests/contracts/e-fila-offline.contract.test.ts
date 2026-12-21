@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "../../src/api-client";
-import { countToSend } from "../../src/offline-queue";
+import { QUEUE_FORMAT_VERSION, countToSend } from "../../src/offline-queue";
 import { MemoryQueueStorage, OfflineQueue } from "../../src/offline-queue-store";
 import { pendingItems } from "../../src/offline-queue-view";
 import { SendGate, sendQueue, type RequestFn } from "../../src/queue-sender";
+import { decideUpdate, watchForUpdate } from "../../src/app-update";
 import { createWorld, makeJpeg, sha256, type TestWorld } from "../photo-fixture";
 import { contract, pendingFeature } from "./contract";
 
@@ -69,9 +70,46 @@ contract("e", "a fila offline nunca descarta registro", () => {
     expect(countToSend(reopened.records)).toBe(3);
   });
 
-  pendingFeature("atualizar o app (nova versão do service worker, cache limpo) não perde registro da fila", {
-    criterion: "com registros na fila, trocar a versão do service worker e limpar o cache do app mantém todos eles, na mesma ordem, e o app só recarrega com a fila vazia ou com a confirmação do Promotor",
-    dependsOn: "fila-offline/04 (sessão, pacote e atualização sem perder a fila)",
+  it("atualizar o app converte a fila para o formato novo sem perder registro, sem mudar a ordem e sem recarregar sozinho", async () => {
+    const storage = new MemoryQueueStorage();
+    const session = open(storage);
+    const ids = [(await session.add(validity(U1))).id, (await session.add({ visitId: "v1", kind: "finish", label: "Encerramento", payload: {} })).id, (await session.add(validity(U3))).id];
+    await session.update(U3, { state: "rejected", error: "Visita já encerrada" });
+    // A fila como o app anterior a deixou: tudo no formato 1.
+    for (const record of (await session.load()).records) await storage.put({ ...record, formatVersion: 1 });
+
+    // O app novo abre: converte antes de usar. A atualização do service worker e a limpeza do cache não passam por aqui: a fila vive no IndexedDB.
+    const updated = open(storage);
+    expect(await updated.upgradeFormats()).toEqual({ upgraded: 3, failed: 0 });
+    const after = await updated.load();
+    expect(after.corrupt).toEqual([]);
+    expect(after.records.map((record) => record.id)).toEqual(ids);
+    expect(after.records.map((record) => record.state)).toEqual(["saved", "saved", "rejected"]);
+    expect(after.records.every((record) => record.formatVersion === QUEUE_FORMAT_VERSION)).toBe(true);
+    expect(countToSend(after.records)).toBe(3);
+  });
+
+  it("o app novo só recarrega com a fila vazia ou com a confirmação do Promotor", () => {
+    expect(decideUpdate({ pending: 0 })).toBe("reload");
+    for (const pending of [1, 7, Number.NaN, -1]) expect(decideUpdate({ pending })).toBe("confirm");
+    // Detectar a versão nova só avisa (o app mostra o botão "Atualizar agora"): quem recarrega é a pessoa.
+    let warned = 0;
+    const listeners: Array<() => void> = [];
+    watchForUpdate({ hasController: () => true, onControllerChange: (listener) => { listeners.push(listener); return () => undefined; } }, () => { warned += 1; });
+    listeners.forEach((listener) => listener());
+    expect(warned).toBe(1);
+  });
+
+  it("sessão vencida: nada é apagado e nenhum token ou cookie entra na fila", async () => {
+    const storage = new MemoryQueueStorage();
+    const queue = open(storage);
+    await queue.add(validity(U1));
+    await queue.add({ visitId: "v1", kind: "finish", label: "Encerramento", payload: {} });
+    const expired = (async () => { throw new ApiError("Sua sessão expirou.", { status: 401, kind: "auth" }); }) as RequestFn;
+    expect(await sendQueue("manual", { queue, request: expired, gate: new SendGate() })).toMatchObject({ stopped: true, stopReason: "session" });
+    expect((await queue.load()).records).toHaveLength(2);
+    const stored = JSON.stringify(await storage.getAll("promotor-1"));
+    expect(stored).not.toMatch(/token|cookie|authorization|session/i);
   });
 });
 

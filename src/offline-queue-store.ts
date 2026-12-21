@@ -6,7 +6,7 @@
  * `offline-queue.ts` em cima dele e confere toda gravação lendo de volta: se a conferência falha, avisa e não finge que guardou.
  */
 import {
-  buildRecord, discardRecord, neverReachedServer, orderQueue, placeRecord, readRecords,
+  QUEUE_FORMAT_VERSION, buildRecord, discardRecord, neverReachedServer, orderQueue, placeRecord, readRecords,
   type ClockOffset, type CorruptEntry, type QueueKind, type QueueRecord, type QueueState,
 } from "./offline-queue";
 
@@ -275,6 +275,24 @@ export class OfflineQueue {
       };
       await this.writeVerified(next, current);
       return next;
+    });
+  }
+
+  /**
+   * Conversão da fila para o formato atual, antes de usá-la (fila-offline/04). O formato 1 e o 2 têm o mesmo conteúdo; o 2 só passa a ser
+   * assinado no envio. Sem converter, o servidor recusaria como `format_too_old` o que ficou guardado quando a janela do formato anterior
+   * fecha. Muda só `formatVersion`: ordem, estado, tentativas e bytes seguem como estão. Um registro que não grava fica como estava e
+   * a conversão tenta de novo na próxima abertura.
+   */
+  upgradeFormats(): Promise<{ upgraded: number; failed: number }> {
+    return this.changing(async () => {
+      let upgraded = 0;
+      let failed = 0;
+      for (const record of await this.allRecords()) {
+        if (record.formatVersion >= QUEUE_FORMAT_VERSION) continue;
+        try { await this.writeVerified({ ...record, formatVersion: QUEUE_FORMAT_VERSION }, record); upgraded += 1; } catch { failed += 1; }
+      }
+      return { upgraded, failed };
     });
   }
 

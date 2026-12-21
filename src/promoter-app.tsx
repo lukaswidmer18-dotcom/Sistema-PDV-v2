@@ -1,9 +1,11 @@
+import { useEffect, useState } from "react";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { CalendarDays, FileText, LogOut, Route, Users } from "lucide-react";
 import { StatusStrip } from "./promoter-status";
 import { ErrorNotice } from "./app-shared";
 import { IncompleteDialog, JustificationDialog, PendingSheet } from "./promoter-dialogs";
 import { browserStorage, readFinishDraft, saveFinishDraft } from "./promoter-drafts";
+import { IOS_NOTICE_TEXT, markIosNoticeShown } from "./ios-notice";
 import { usePromoterApp } from "./use-promoter-app";
 import type { User } from "./app-types";
 import { RouteTab } from "./promoter-route-tab";
@@ -47,7 +49,17 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
     consentError,
     acceptConsent,
     closeConsent,
+    updateReady,
+    outdated,
+    applyUpdate,
+    showIosNotice,
   } = view;
+  // "Uma vez": o aviso vale para esta abertura e já fica marcado ao aparecer, mesmo que a pessoa feche o app sem tocar em "Entendi".
+  const [iosShown] = useState(showIosNotice);
+  const [iosDismissed, setIosDismissed] = useState(false);
+  useEffect(() => {
+    if (iosShown) markIosNoticeShown(browserStorage());
+  }, [iosShown]);
 
   return (
     <div className="promoter-shell">
@@ -94,6 +106,28 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
         {!sessionVerified ? (
           <p className="form-note offline-banner" role="status">
             Modo sem conexão: sua sessão ainda não foi conferida. Quando a conexão voltar, o app confere o acesso e atualiza a Rota.
+          </p>
+        ) : null}
+        {updateReady || outdated ? (
+          <p className="form-note offline-banner" role="status">
+            {outdated
+              ? "Esta versão do aplicativo está desatualizada: não dá para iniciar Visita nova, mas o que você registrou continua sendo enviado. "
+              : "Há uma versão nova do aplicativo. "}
+            <button className="link-button inline" type="button" onClick={() => void applyUpdate()}>
+              Atualizar agora
+            </button>
+          </p>
+        ) : null}
+        {iosShown && !iosDismissed ? (
+          <p className="form-note" role="status">
+            {IOS_NOTICE_TEXT}{" "}
+            <button
+              className="link-button inline"
+              type="button"
+              onClick={() => setIosDismissed(true)}
+            >
+              Entendi
+            </button>
           </p>
         ) : null}
         <ErrorNotice error={topError} />
