@@ -154,6 +154,7 @@
     { "file": "src/ios-notice.ts", "area": "Fila offline do Promotor" },
     { "file": "src/queue-status.ts", "area": "Fila offline do Promotor" },
     { "file": "src/server-clock.ts", "area": "Fila offline do Promotor" },
+    { "file": "src/fact-time.ts", "area": "Fila offline do Promotor" },
     { "file": "src/persistent-storage.ts", "area": "Fila offline do Promotor" },
     { "file": "src/photo-outbox.ts", "area": "Fila offline do Promotor" },
     { "file": "src/api-client.ts", "area": "Rascunho e sincronização do Promotor" },

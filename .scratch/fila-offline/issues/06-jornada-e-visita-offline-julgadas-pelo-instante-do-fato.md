@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Envio FIFO idempotente, com recusa que não trava a fila), 03 (Assinatura do registro pelo Aparelho validada no servidor)
 
-**Status:** ready-for-agent
+**Status:** em andamento, em partes (o ticket é grande, como a 02). **Parte 1, servidor (branch `feat/fila-jornada-visita-offline`, ainda sem PR):** os tipos `journey-start`, `journey-finish` e `visit-start` no lote, idempotentes por UUID (`clientId` em `POST /journeys` e `POST /visits`); o instante do fato (corrigido, bruto e de recebimento, em UTC) gravado na Jornada, na Visita e nos eventos de formulário, com o dia local pelo fuso da Região; marcas `future`, `divergent` e `late` sem recusa (migration 0049, `src/fact-time.ts`). **Falta:** pacote com versão, "dia sem Rota" e listas de motivos; "fora da rota" pela versão do pacote; Produtos e Checklist gravados na Visita; encerramento forçado e o das 03:00 julgados pelo instante do fato; duplicada, fora de ordem e fachada; e todo o lado do app (gerar os registros, iniciar sem rede, "enviada" só com tudo chegado, "nota ao sincronizar"). Os critérios abaixo seguem desmarcados até a parte do app e do pacote entrar; o que a parte 1 cobre está no runbook `docs/runbooks/promotor-offline.md`.
 
 - [ ] Início e fim de Jornada e início de Visita viram registros da fila com UUID próprio; reenviar o mesmo UUID não cria Jornada ou Visita nova, devolvendo a original.
 - [ ] O pacote registra o que o servidor entregou (versão do pacote e Rotas), o aparelho grava essa versão na Visita, e o servidor decide "fora da rota" por ela; mudar a Rota depois do download não transforma o Promotor em "fora da rota".
