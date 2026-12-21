@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Edição de Rota com Revisão e Cobertura pela revisão entregue)
 
-**Status:** ready-for-agent
+**Status:** implementado e mergeado em `main` pelos PRs #48 e #49 (16/12/2026); falta a conferência em navegador logado e em aparelho (ticket 17)
 
 - [x] O Admin marca e remove Dia sem Rota para um Promotor (período de datas) ou para uma Região inteira, com motivo opcional; a marca registra quem e quando.
 - [x] Só se marca de hoje em diante, no dia local da Região; dia fechado é recusado com explicação.
