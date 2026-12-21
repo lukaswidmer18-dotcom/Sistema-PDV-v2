@@ -76,15 +76,19 @@ export async function saveScoreConfig(db: D1Database, companyId: string, actorId
   return { errors: [], stored: await loadScoreConfig(db, companyId) };
 }
 
-type VisitRow = { id: string; pdv_id: string; status: string; annulled_at: string | null; no_products_found: number | null; all_available: number | null; local_date: string | null; started_at: string; checklist_version_id: string | null };
+type VisitRow = { id: string; pdv_id: string; status: string; annulled_at: string | null; no_products_found: number | null; all_available: number | null; local_date: string | null; started_at: string; checklist_version_id: string | null; products_snapshot_at: string | null };
 
 const loadVisit = (db: D1Database, companyId: string, visitId: string) => db.prepare(
-  "SELECT id,pdv_id,status,annulled_at,no_products_found,all_available,local_date,started_at,checklist_version_id FROM visits WHERE id=?1 AND company_id=?2",
+  "SELECT id,pdv_id,status,annulled_at,no_products_found,all_available,local_date,started_at,checklist_version_id,products_snapshot_at FROM visits WHERE id=?1 AND company_id=?2",
 ).bind(visitId, companyId).first<VisitRow>();
 
-async function currentLinkedProducts(db: D1Database, companyId: string, pdvId: string): Promise<ScoreProduct[]> {
-  const rows = await db.prepare(`SELECT pr.id,pr.suggested_price FROM product_pdvs pp JOIN products pr ON pr.id=pp.product_id
-    WHERE pp.pdv_id=?1 AND pr.company_id=?2 AND pr.active=1 ORDER BY pr.id`).bind(pdvId, companyId).all<{ id: string; suggested_price: number | null }>();
+/** Produtos da nota: a lista fixada na Visita quando ela começou; Visita anterior a isso lê os vínculos atuais do PDV. O preço sugerido é sempre o de agora. */
+async function currentLinkedProducts(db: D1Database, companyId: string, visit: VisitRow): Promise<ScoreProduct[]> {
+  const rows = visit.products_snapshot_at
+    ? await db.prepare(`SELECT pr.id,pr.suggested_price FROM visit_products vp JOIN products pr ON pr.id=vp.product_id
+        WHERE vp.visit_id=?1 AND pr.company_id=?2 AND pr.active=1 ORDER BY pr.id`).bind(visit.id, companyId).all<{ id: string; suggested_price: number | null }>()
+    : await db.prepare(`SELECT pr.id,pr.suggested_price FROM product_pdvs pp JOIN products pr ON pr.id=pp.product_id
+        WHERE pp.pdv_id=?1 AND pr.company_id=?2 AND pr.active=1 ORDER BY pr.id`).bind(visit.pdv_id, companyId).all<{ id: string; suggested_price: number | null }>();
   return rows.results.map((row) => ({ id: row.id, suggestedPrice: row.suggested_price }));
 }
 
@@ -140,7 +144,7 @@ export async function scoreCompletedVisit(db: D1Database, companyId: string, vis
   if (!visit || visit.status !== "COMPLETED" || visit.annulled_at) return "skipped";
   const existing = await db.prepare("SELECT 1 AS ok FROM visit_scores WHERE visit_id=?1 AND company_id=?2").bind(visitId, companyId).first();
   if (existing) return "exists";
-  const [stored, linkedProducts] = await Promise.all([loadScoreConfig(db, companyId), currentLinkedProducts(db, companyId, visit.pdv_id)]);
+  const [stored, linkedProducts] = await Promise.all([loadScoreConfig(db, companyId), currentLinkedProducts(db, companyId, visit)]);
   const result = computeExecutionScore(await gatherScoreInput(db, companyId, visit, linkedProducts), stored.config);
   await db.prepare(`INSERT OR IGNORE INTO visit_scores
     (visit_id,company_id,score,no_score_reason,rules_version,config_id,config_version,config_json,linked_products_json,pillars_json)

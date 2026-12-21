@@ -56,6 +56,8 @@ import { createDayOffRoutes } from "./route-day-off-routes";
 import { createCopyRoutes } from "./route-copy-routes";
 import { generateForPromoter, promotersWithPdv } from "./route-repetition-generation";
 import { deliveryStatement, loadDeliveredStops } from "./route-revision-delivery";
+import { dayOffDatesFor } from "./route-day-off";
+import { latestDeliveredRoutes, loadFieldPackage, loadPackageStops, recordFieldPackage } from "./field-package-record";
 import { editStatements, futureRouteIdsOfPdv, revisionStatement, revisionStatements, type EditableStop } from "./route-revisions";
 import { undeleteStatement } from "./route-deletion";
 import { createMonthRoutes } from "./month-routes";
@@ -801,7 +803,7 @@ app.get("/field/package", async (c) => {
   // Registra a revisão entregue de cada Rota de hoje em diante ANTES de ler as Rotas: se o Admin editar no meio, a revisão registrada nunca é mais nova que a lista enviada.
   await operationDatabase(c).batch([deliveryStatement(operationDatabase(c), actor.company_id, actor.id, localDate, throughDate, actor.device_hash ?? null)]);
 
-  const [routeRows, pdvRows, productRows, checklistVersion, visits, formFields, deletedRoutes] = await Promise.all([
+  const [routeRows, pdvRows, productRows, checklistVersion, visits, formFields, deletedRoutes, deliveredRoutes, dayOffDates] = await Promise.all([
     operationDatabase(c).prepare(`SELECT r.id,r.route_date,r.promoter_id,u.username AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor,rs.order_index
       FROM routes r JOIN users u ON u.id=r.promoter_id JOIN route_stops rs ON rs.route_id=r.id
       JOIN pdvs p ON p.id=rs.pdv_id
@@ -830,7 +832,14 @@ app.get("/field/package", async (c) => {
     // Rotas de hoje em diante que o Admin apagou: o app avisa em texto neutro (só a data; o motivo fica com o Admin).
     operationDatabase(c).prepare("SELECT route_date FROM routes WHERE company_id=?1 AND promoter_id=?2 AND route_date BETWEEN ?3 AND ?4 AND deleted_at IS NOT NULL ORDER BY route_date")
       .bind(actor.company_id, actor.id, localDate, throughDate).all<{ route_date: string }>(),
+    latestDeliveredRoutes(operationDatabase(c), actor.company_id, actor.id, localDate, throughDate, actor.device_hash ?? null),
+    dayOffDatesFor(operationDatabase(c), actor.company_id, { id: actor.id, region_id: region.id }, localDate, throughDate),
   ]);
+  // A versão do pacote: o que foi entregue agora. A Visita iniciada com este pacote, mesmo sem rede e depois de a Rota mudar, é julgada por ela.
+  const packageId = await recordFieldPackage(operationDatabase(c), {
+    companyId: actor.company_id, promoterId: actor.id, deviceHash: actor.device_hash ?? null, localDate,
+    routes: deliveredRoutes, dayOffDates: [...dayOffDates].sort(), checklistVersionId: checklistVersion?.id ?? null,
+  });
   const checklistItems = checklistVersion
     ? await operationDatabase(c).prepare(`SELECT id,position,label,answer_type,required,min_photos,max_photos,choices_json,photo_required
         FROM checklist_items WHERE company_id=?1 AND checklist_version_id=?2 AND active=1 ORDER BY position`)
@@ -845,12 +854,14 @@ app.get("/field/package", async (c) => {
   const formRecords=activeVisit?await loadVisitFormRecords(operationDatabase(c),actor.company_id,activeVisit.id):[];
   const checklistAnswers=activeVisit?await loadVisitChecklistAnswers(operationDatabase(c),actor.company_id,activeVisit.id):[];
   return c.json({
+    packageId,
     generatedAt: new Date().toISOString(),
     validUntil: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
     promoter: { id: actor.id, regionId: region.id, regionName: region.name, timeZone: region.time_zone, localDate },
     routeWindow: { from: fromDate, through: throughDate },
     routes: routeRows.results,
     deletedRoutes: deletedRoutes.results.map((row) => ({ routeDate: row.route_date })),
+    dayOffDates: [...dayOffDates].sort(),
     pdvs: pdvRows.results,
     products: productRows.results,
     formFields,
@@ -1702,7 +1713,7 @@ app.post("/visits", async (c) => {
   if (!roleIsPromoter(actor.role)) return c.json({ error: "Somente promotores iniciam visitas" }, 403);
   if (isBelowMinimum(c.req.header(APP_VERSION_HEADER), minAppVersionOf(c.env))) return c.json({ error: APP_OUTDATED_MESSAGE, code: "app_outdated" }, 426);
 
-  let body: { pdvId?: unknown; justification?: unknown; clientId?: unknown };
+  let body: { pdvId?: unknown; justification?: unknown; clientId?: unknown; packageId?: unknown };
   try {
     body = await c.req.json();
   } catch {
@@ -1712,6 +1723,9 @@ app.post("/visits", async (c) => {
   // `clientId`: o UUID da Visita gerado no aparelho (início pela fila). Com ele o início é idempotente e a Visita nasce com o instante do fato.
   const clientId = parseClientId(body.clientId);
   if (clientId === null) return bad(c, "Identificador do envio inválido");
+  // `packageId`: a versão do pacote que o aparelho tinha ao iniciar; "fora da rota", o Checklist e a lista de Produtos vêm dela.
+  const packageId = parseClientId(body.packageId);
+  if (packageId === null) return bad(c, "Identificador do pacote inválido");
   const ownVisitReply = async (): Promise<Response | null> => {
     if (!clientId) return null;
     const own = await operationDatabase(c).prepare("SELECT id,status,checklist_version_id FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3")
@@ -1747,7 +1761,10 @@ app.post("/visits", async (c) => {
   // Ordem da Rota (rotas-nota-e-importacao/11): sair da ordem, ou da Rota, exige justificativa, nunca bloqueia, e a Visita nasce "a revisar".
   // A Rota é a que o app do Promotor recebeu (revisão entregue): PDV que o Admin retirou depois da entrega continua "na rota".
   // Sem entrega registrada (nenhum pacote baixado com essa Rota), vale a lista atual.
-  const delivered = await loadDeliveredStops(operationDatabase(c), actor.company_id, actor.id, today);
+  // Com o id do pacote que o aparelho tinha, vale a revisão daquele pacote (a Rota pode ter mudado depois do download). Id desconhecido ou de outro Promotor cai na regra sem pacote.
+  const pack = packageId ? await loadFieldPackage(operationDatabase(c), actor.company_id, actor.id, packageId) : null;
+  const delivered = (pack ? await loadPackageStops(operationDatabase(c), actor.company_id, pack, today) : null)
+    ?? await loadDeliveredStops(operationDatabase(c), actor.company_id, actor.id, today);
   const routeStops = delivered?.stops ?? (await operationDatabase(c).prepare(`SELECT rs.id AS route_stop_id,rs.pdv_id,p.name AS pdv_name,
       EXISTS (SELECT 1 FROM visits v WHERE v.route_stop_id=rs.id AND v.status='COMPLETED') AS completed
     FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=r.company_id
@@ -1764,16 +1781,25 @@ app.post("/visits", async (c) => {
   const instants = dbInstants(fact);
   const db=operationDatabase(c);
   // A Visita guarda a versão publicada do Checklist de quando começou; null só se a Empresa nunca publicou (conclusão simples).
-  const publishedChecklist = await db.prepare("SELECT id FROM checklist_versions WHERE company_id=?1 AND state='PUBLISHED' AND is_current=1 LIMIT 1")
+  // Quando o aparelho tinha um pacote, é o Checklist daquele pacote (o que ele mostrou ao Promotor), ainda que outra versão tenha sido publicada depois.
+  const packChecklist = pack?.checklistVersionId
+    ? await db.prepare("SELECT id FROM checklist_versions WHERE id=?1 AND company_id=?2 AND state='PUBLISHED'").bind(pack.checklistVersionId, actor.company_id).first<{ id: string }>()
+    : null;
+  // Pacote baixado antes de qualquer publicação não mostrou Checklist: a Visita também não tem, em vez de pegar uma versão que o aparelho nunca viu.
+  const publishedChecklist = pack ? packChecklist : await db.prepare("SELECT id FROM checklist_versions WHERE company_id=?1 AND state='PUBLISHED' AND is_current=1 LIMIT 1")
     .bind(actor.company_id).first<{ id: string }>();
   // O Almoço aberto entra na própria condição do INSERT: uma saída para o almoço feita no meio do pedido derruba a Visita em vez de coexistir com ela.
   const statements=[db.prepare(`INSERT INTO visits
     (id,company_id,promoter_id,pdv_id,route_stop_id,journey_id,local_date,time_zone,status,sequence_justification,checklist_version_id,route_revision_id,
-     started_at,started_raw_at,started_received_at,start_clock_marks)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,'IN_PROGRESS',?9,?10,?11,?12,?13,?14,?15
+     started_at,started_raw_at,started_received_at,start_clock_marks,package_id,products_snapshot_at)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,'IN_PROGRESS',?9,?10,?11,?12,?13,?14,?15,?16,?12
     WHERE NOT EXISTS (SELECT 1 FROM journey_lunches l WHERE l.journey_id=?6 AND l.company_id=?2 AND l.returned_at IS NULL
       AND EXISTS (SELECT 1 FROM lunch_settings s WHERE s.company_id=?2 AND s.enabled=1))`)
-    .bind(id, actor.company_id, actor.id, pdvId, placement.routeStopId, journey.id, today, journey.time_zone, justification || null, publishedChecklist?.id ?? null, delivered?.revisionId ?? null, instants.at, instants.rawAt, instants.receivedAt, marksColumn(fact))];
+    .bind(id, actor.company_id, actor.id, pdvId, placement.routeStopId, journey.id, today, journey.time_zone, justification || null, publishedChecklist?.id ?? null, delivered?.revisionId ?? null, instants.at, instants.rawAt, instants.receivedAt, marksColumn(fact), pack?.id ?? null),
+    // Os Produtos vinculados ao PDV ficam fixados na Visita: a nota e os formulários dela usam esta lista, não os vínculos de depois.
+    db.prepare(`INSERT INTO visit_products (visit_id,company_id,product_id)
+      SELECT ?1,?2,pp.product_id FROM product_pdvs pp JOIN products pr ON pr.id=pp.product_id AND pr.company_id=?2 AND pr.active=1
+      WHERE pp.pdv_id=?3 AND EXISTS (SELECT 1 FROM visits WHERE id=?1 AND company_id=?2)`).bind(id, actor.company_id, pdvId)];
   if(placement.kind!=="in_order")statements.push(db.prepare("INSERT INTO visit_review_flags (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,?4,'BOTH' WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2)")
     .bind(crypto.randomUUID(),actor.company_id,id,START_REVIEW_REASONS[placement.kind]));
   let started: Awaited<ReturnType<typeof db.batch>>;
@@ -1801,8 +1827,8 @@ app.post("/visits/:id/form-records", async (c) => {
   const clientId=parseClientId(body.clientId);
   if(clientId===null)return bad(c,"Identificador do envio inválido");
   const db=operationDatabase(c);
-  const visit=await db.prepare("SELECT id,pdv_id,status FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3")
-    .bind(c.req.param("id"),actor.company_id,actor.id).first<{id:string;pdv_id:string;status:string}>();
+  const visit=await db.prepare("SELECT id,pdv_id,status,products_snapshot_at FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3")
+    .bind(c.req.param("id"),actor.company_id,actor.id).first<{id:string;pdv_id:string;status:string;products_snapshot_at:string|null}>();
   if(!visit)return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   // Reenvio do mesmo envio (rede lenta, sessão renovada): devolve o registro que já existe em vez de duplicar.
   if(clientId){
@@ -1812,8 +1838,12 @@ app.post("/visits/:id/form-records", async (c) => {
     if(await wasFormRecordRemoved(db,actor.company_id,visit.id,clientId))return c.json({id:clientId,duplicate:true,removed:true});
   }
   if(visit.status!=="IN_PROGRESS")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
-  const product=await db.prepare("SELECT 1 AS ok FROM product_pdvs pp JOIN products p ON p.id=pp.product_id AND p.company_id=?3 AND p.active=1 WHERE pp.pdv_id=?1 AND pp.product_id=?2")
-    .bind(visit.pdv_id,productId,actor.company_id).first();
+  // O vínculo atual continua exigido (a chave do banco liga o registro a ele). Visita com a lista de Produtos fixada no início só aceita Produto que já estava nela:
+  // vínculo feito depois do início não entra no universo da nota daquela Visita.
+  const product=await db.prepare(`SELECT 1 AS ok FROM product_pdvs pp JOIN products p ON p.id=pp.product_id AND p.company_id=?3 AND p.active=1
+    WHERE pp.pdv_id=?1 AND pp.product_id=?2
+      AND (?4 IS NULL OR EXISTS (SELECT 1 FROM visit_products vp WHERE vp.visit_id=?4 AND vp.product_id=?2))`)
+    .bind(visit.pdv_id,productId,actor.company_id,visit.products_snapshot_at?visit.id:null).first();
   if(!product)return c.json({error:"Produto não vinculado a este PDV",code:"product_not_linked"},422);
   const formFields=await companyFormFields(db,actor.company_id);
   const {answers,errors:extraErrors}=validateExtraAnswers(formFields[kind].filter((field)=>!field.locked),body.extras??{});
