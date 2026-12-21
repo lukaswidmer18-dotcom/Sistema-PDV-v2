@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (Envio FIFO idempotente, com recusa que não trava a fila)
 
-**Status:** implementado na branch `feat/fila-tela-envios-e-limites` (ainda sem PR). Tela "Envios" (`PendingSheet`) com ícone, texto e motivo por item, "Enviar agora", "Dispensar aviso" e último envio; coluna "Envio" no Histórico; limites de 150 e 300 MB em `src/queue-status.ts`; aviso ao encerrar a Jornada com pendência. Detalhes no runbook `docs/runbooks/promotor-offline.md`. O registro confirmado sai da fila, então a lista só mostra o que falta; "enviando" é mostrado enquanto um ciclo roda (a fila não grava esse estado). Falta a prova em navegador e aparelho reais, e medir os limites (ticket 17).
+**Status:** implementado e mergeado em `main` pelo PR #66 (21/12/2026). Tela "Envios" (`PendingSheet`) com ícone, texto e motivo por item, "Enviar agora", "Dispensar aviso" e último envio; coluna "Envio" no Histórico; limites de 150 e 300 MB em `src/queue-status.ts`; aviso ao encerrar a Jornada com pendência. Detalhes no runbook `docs/runbooks/promotor-offline.md`. O registro confirmado sai da fila, então a lista só mostra o que falta; "enviando" é mostrado enquanto um ciclo roda (a fila não grava esse estado). Falta a prova em navegador e aparelho reais, e medir os limites (ticket 17).
 
 - [x] O chip "N a enviar" abre a tela "Envios"; sem pendência, a tela mostra o último envio e "tudo enviado".
 - [x] Cada item mostra o estado (salvo no aparelho, enviando, confirmado, recusado), um texto curto do que é ("Validade · Leite 1 L") e, se recusado, o motivo em português.
