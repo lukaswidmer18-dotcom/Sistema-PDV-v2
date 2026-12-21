@@ -45,6 +45,26 @@ O que NÃO está feito e depende de cliente ou de outros tickets:
 - O Supervisor ver os pedidos da própria equipe (sem liberar) não foi feito.
 - O registro de segurança do ticket 24 (item 12) e o aviso ao Admin sobre pedidos novos (ticket 25) não existem; o Admin vê o pedido ao abrir a tela.
 
+## Chave de assinatura do Aparelho (spec fila-offline, tarefa 03)
+
+O vínculo por UUID não prova nada sozinho: quem soubesse o UUID poderia se passar pelo Aparelho. A tarefa 03 soma uma prova criptográfica.
+
+- **Chave.** O app gera, na instalação, um par ECDSA P-256 cuja chave privada **não é exportável** e fica no IndexedDB do PWA (`src/device-key-store.ts`, banco `primor-device-key`). Limpar os dados do site, reinstalar ou trocar de navegador apaga a chave e leva a "Aparelho não reconhecido", que só a Liberação do Admin resolve.
+- **Registro.** `PUT /api/device/key` (`src/device-key-routes.ts`) grava a chave pública (JWK) no vínculo vigente (`user_devices.public_key`, `key_id`, migration 0048). Só o Promotor, no Aparelho vinculado à sessão, e só uma vez: a mesma chave de novo é repetição (200), outra chave é recusada (409 `device_key_mismatch`) e a chave de outro usuário também (409 `device_key_taken`). O banco de controle guarda só `device_key_index` (chave para Empresa e usuário) e `signed_send_limits`.
+- **Assinatura.** Cada registro da fila é assinado no envio (`src/device-signer.ts`) sobre uma forma canônica (`src/device-signature.ts`): marca da forma, identificador da chave, UUID, tipo, Visita, número do fato, versão do formato, instante bruto e corrigido e o conteúdo, com as chaves em ordem. Registros que já estavam na fila antes da chave são assinados na primeira oportunidade, sem migração.
+- **Julgamento** (`src/queue-signature.ts`): com chave, o registro precisa de assinatura válida; sem assinatura vale só o formato antigo (versão 1) e só até **01/02/2027** (`UNSIGNED_ACCEPTED_UNTIL`), o período de transição. Sem chave no vínculo, o servidor aceita como antes. Recusas: `signature_invalid`, `signature_missing`, `device_replaced`, `user_deactivated`, todas com cópia em `queue_refusals` (a cópia do envio sem sessão guarda só o essencial, sem o conteúdo).
+- **Envio sem sessão** (`POST /api/queue/signed-batch`). Com a sessão vencida o app manda a fila por este caminho, sem token: o corpo traz a chave (`keyId`) e os registros assinados. A Empresa e o usuário saem do índice de controle, nunca do corpo. Vale para o Aparelho vigente; para o substituído, por 7 dias e só para o que aconteceu antes da Liberação; para o usuário desativado, por 7 dias e só para o que aconteceu antes da desativação (o banco da Empresa manda, o espelho de controle pode estar atrasado). Chave desconhecida, Aparelho sem prazo e usuário fora do prazo respondem igual (401 `device_not_recognized`). Limite de 40 pedidos por chave a cada 10 minutos (429) e corpo de até 2 MB. A rota do fato roda por dentro do Worker como o dono da chave, com um segredo que só existe na memória do Worker.
+- **Sessão restrita do Aparelho substituído.** Continua valendo. Se o Aparelho substituído tem chave, o lote também só aceita o que veio antes da Liberação; sem chave, segue como antes.
+
+### Riscos aceitos e limites
+
+- O instante do fato (`correctedAt` ou `rawAt`) vem do aparelho e é assinado por ele: quem tem a chave de um Aparelho substituído ou de um usuário desativado, dentro dos 7 dias, pode assinar um instante anterior à Liberação ou à desativação. A assinatura prova o Aparelho, não a hora; a divergência de relógio é Sinal (ticket 10), não bloqueio.
+- Quem conhece o `keyId` (o hash da chave pública, que só passa pelo próprio app e pelo servidor) pode gastar o limite de pedidos daquele Aparelho no envio sem sessão. Não há limite por IP nesse caminho; vale acrescentar um (por exemplo com o `LOGIN_RATE_LIMIT`) se aparecer abuso.
+- Aparelho compartilhado entre dois usuários com a mesma instalação: a chave é do primeiro; o segundo recebe `device_key_taken` e envia sem chave (como antes) até limpar os dados do site.
+- O envio sem sessão acontece no ciclo que descobre o vencimento e segue até esvaziar a fila; com a tela já no login o envio automático não roda até o próximo acesso. Fotos (bytes) ainda esperam a sessão.
+- **Implantação:** aplicar a migration 0048 no banco de controle e em todos os bancos de Empresa **antes** de publicar o Worker (`users.deactivated_at` é gravada ao desativar um usuário).
+- **Pendência do ticket 17:** chave não exportável em iPhone/Safari (PWA instalado) ainda não foi provada em aparelho real. Se falhar, a decisão do ticket 06 reabre.
+
 ## Decisões a confirmar com o dono do produto
 
 1. O ticket 15 diz "Promotor e Supervisor no app". Como o Supervisor usa o mesmo login no painel e no app e o sistema ainda não separa os dois canais, vincular o Supervisor prenderia o computador do painel. Hoje só o Promotor é vinculado; incluir o Supervisor é trocar `DEVICE_BOUND_ROLES`, depois de separar as sessões de app e painel (ticket 24, item 10).
@@ -59,4 +79,4 @@ O que NÃO está feito e depende de cliente ou de outros tickets:
 
 ## Verificação
 
-Cobertos por testes (`tests/device-binding.test.ts`, `tests/device-api.test.ts`, `tests/device-id.test.ts`): regra pura, login, vínculo, bloqueio, pedido único, senha provisória, Liberação, prazo de 7 dias, desvínculo com e sem envio, histórico, permissões e isolamento entre Empresas. Não verificado: D1 real (os testes usam SQLite com as migrations), navegador e aparelho reais (persistência do `localStorage` no PWA instalado no iPhone e no Android, tela do Admin renderizada).
+Cobertos por testes (`tests/device-binding.test.ts`, `tests/device-api.test.ts`, `tests/device-id.test.ts`; a chave e a assinatura em `tests/device-signature.test.ts`, `tests/queue-signature.test.ts`, `tests/queue-signature-api.test.ts`, `tests/device-signer.test.ts` e `tests/queue-sender.test.ts`): regra pura, login, vínculo, bloqueio, pedido único, senha provisória, Liberação, prazo de 7 dias, desvínculo com e sem envio, histórico, permissões e isolamento entre Empresas. Não verificado: D1 real (os testes usam SQLite com as migrations), navegador e aparelho reais (persistência do `localStorage` no PWA instalado no iPhone e no Android, tela do Admin renderizada).

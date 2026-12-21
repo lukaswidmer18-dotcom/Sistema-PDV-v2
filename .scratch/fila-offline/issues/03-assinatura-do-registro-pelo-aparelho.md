@@ -4,16 +4,16 @@
 
 **Blocked by:** 02 (Envio FIFO idempotente, com recusa que não trava a fila)
 
-**Status:** ready-for-agent
+**Status:** em andamento, código pronto na branch `feat/assinatura-do-registro-da-fila` (ainda sem PR). Servidor: migration 0048, `PUT /api/device/key`, julgamento por assinatura e por instante (`src/queue-signature.ts`), `POST /api/queue/signed-batch` sem sessão com limite por chave. App: chave não exportável no IndexedDB (`src/device-key-store.ts`), assinatura no envio (`src/device-signer.ts`) e envio pela assinatura quando a sessão vence (`src/queue-sender.ts`). Runbook, riscos aceitos e implantação em `docs/runbooks/vinculo-do-aparelho.md`. Falta: prova em navegador e iPhone reais (ticket 17) e conferir o PR.
 
-- [ ] Na instalação o app gera um par de chaves não exportável e o guarda no armazenamento persistente do PWA; a chave pública vai ao servidor junto do vínculo do Aparelho, sem quebrar o vínculo por UUID que já existe.
-- [ ] Todo registro novo da fila leva assinatura sobre uma forma canônica de seus campos (identificador, Visita, sequência, tipo, instantes, versão do formato e conteúdo).
-- [ ] O servidor recusa registro sem assinatura ou com assinatura inválida, com motivo registrado e cópia guardada, sem apagar o que já foi aceito.
-- [ ] O servidor também recusa registro assinado por um Aparelho que não é o vinculado ao usuário e Empresa daquele registro, e a Empresa nunca é lida do corpo do pedido.
-- [ ] Com a sessão vencida, o app envia a fila pelo caminho de assinatura, sem token na fila; o servidor aplica limite de pedidos por Aparelho nesse caminho.
-- [ ] Aparelho substituído ou usuário desativado: o servidor aceita o que o instante do fato mostra ser anterior à Liberação ou à desativação e recusa o resto, com o motivo "usuário desativado" no segundo caso; a janela de 7 dias do ticket 15 continua valendo.
-- [ ] A sessão restrita de envio que existe hoje para o Aparelho substituído continua funcionando enquanto o Aparelho não tem chave; depois que a chave existir, a assinatura é a regra.
-- [ ] Limpar dados, reinstalar ou trocar de navegador perde a chave e leva a "Aparelho não reconhecido", exigindo Liberação do Admin.
-- [ ] Registros que já estavam na fila antes de existir a chave são assinados na primeira oportunidade ou migrados sem perda, e o servidor os aceita por um período de transição declarado.
-- [ ] Testes pela API: assinatura válida aceita, adulterada e ausente recusadas com cópia, Aparelho errado recusado, envio sem sessão pela assinatura, Aparelho substituído só aceito antes da Liberação, isolamento entre Empresas; teste de lógica pura da forma canônica e da assinatura.
+- [x] Na instalação o app gera um par de chaves não exportável e o guarda no armazenamento persistente do PWA; a chave pública vai ao servidor junto do vínculo do Aparelho, sem quebrar o vínculo por UUID que já existe.
+- [x] Todo registro novo da fila leva assinatura sobre uma forma canônica de seus campos (identificador, Visita, sequência, tipo, instantes, versão do formato e conteúdo).
+- [x] O servidor recusa registro sem assinatura ou com assinatura inválida, com motivo registrado e cópia guardada, sem apagar o que já foi aceito.
+- [x] O servidor também recusa registro assinado por um Aparelho que não é o vinculado ao usuário e Empresa daquele registro, e a Empresa nunca é lida do corpo do pedido.
+- [x] Com a sessão vencida, o app envia a fila pelo caminho de assinatura, sem token na fila; o servidor aplica limite de pedidos por Aparelho nesse caminho.
+- [x] Aparelho substituído ou usuário desativado: o servidor aceita o que o instante do fato mostra ser anterior à Liberação ou à desativação e recusa o resto, com o motivo "usuário desativado" no segundo caso; a janela de 7 dias do ticket 15 continua valendo.
+- [x] A sessão restrita de envio que existe hoje para o Aparelho substituído continua funcionando enquanto o Aparelho não tem chave; depois que a chave existir, a assinatura é a regra.
+- [x] Limpar dados, reinstalar ou trocar de navegador perde a chave e leva a "Aparelho não reconhecido", exigindo Liberação do Admin.
+- [x] Registros que já estavam na fila antes de existir a chave são assinados na primeira oportunidade ou migrados sem perda, e o servidor os aceita por um período de transição declarado.
+- [x] Testes pela API: assinatura válida aceita, adulterada e ausente recusadas com cópia, Aparelho errado recusado, envio sem sessão pela assinatura, Aparelho substituído só aceito antes da Liberação, isolamento entre Empresas; teste de lógica pura da forma canônica e da assinatura.
 - [ ] O resultado de uma chave não exportável no iPhone fica registrado como pendência do ticket 17 (decisões em .scratch/v2/issues); se falhar, a decisão do ticket 06 reabre.

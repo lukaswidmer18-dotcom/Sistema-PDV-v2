@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api-client";
+import { MemoryDeviceKeyStorage, type DeviceKeyStorage } from "../src/device-key-store";
+import { createDeviceSigner } from "../src/device-signer";
 import { MemoryQueueStorage, OfflineQueue } from "../src/offline-queue-store";
 import { OFFLINE_MESSAGE } from "../src/photo-upload";
 import {
@@ -769,5 +771,115 @@ describe("startAutoSend (envio automático com o app aberto)", () => {
     toggleVisibility("visible");
     vi.advanceTimersByTime(SEND_INTERVAL_MS * 3);
     expect(env.sent).toEqual([]);
+  });
+});
+
+describe("sendQueue com a chave do Aparelho (assinatura)", () => {
+  type Seen = { url: string; body: Record<string, unknown> };
+  /** Servidor de mentira com os três caminhos novos; `session` e `signed` dizem o que cada lote devolve (lançar = falha da chamada). */
+  function signingServer(options: { session?: () => unknown; signed?: () => unknown; key?: () => unknown } = {}) {
+    const seen: Seen[] = [];
+    const ok = (records: WireRecord[]) => ({ results: records.map((record) => ({ id: record.id, outcome: "accepted" })) });
+    const request = (async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      seen.push({ url, body });
+      if (url === "/api/device/key") return options.key ? options.key() : { ok: true };
+      const records = body.records as WireRecord[];
+      if (url === "/api/queue/signed-batch") return options.signed ? options.signed() : ok(records);
+      return options.session ? options.session() : ok(records);
+    }) as RequestFn;
+    return { request, seen, urls: () => seen.map((entry) => entry.url) };
+  }
+  const withSigner = (queue: OfflineQueue, request: RequestFn, extra: Partial<SendDeps> = {}): SendDeps =>
+    deps(queue, request, { signer: createDeviceSigner(new MemoryDeviceKeyStorage()), ...extra });
+  const expired = () => { throw new ApiError("Sessão expirada", { status: 401, kind: "auth" }); };
+
+  it("registra a chave antes do primeiro lote e manda cada registro assinado, com o número do fato", async () => {
+    const queue = open();
+    const item = await queue.add(form("v1", "A"));
+    const server = signingServer();
+    const summary = await sendQueue("manual", withSigner(queue, server.request));
+    expect(server.urls()).toEqual(["/api/device/key", "/api/queue/batch"]);
+    const [wire] = server.seen[1].body.records as WireRecord[];
+    expect(wire).toMatchObject({ id: item.id, sequence: item.sequence, formatVersion: item.formatVersion });
+    expect(wire.signature).toMatch(/^[A-Za-z0-9_-]{86}$/);
+    expect(summary).toMatchObject({ sent: 1, stopped: false });
+  });
+
+  it("com a sessão vencida o resto da fila vai pelo caminho da assinatura, sem pausar nem perder nada", async () => {
+    const queue = open();
+    const a = await queue.add(form("v1", "A"));
+    const b = await queue.add(form("v1", "B"));
+    const server = signingServer({ session: expired });
+    const summary = await sendQueue("manual", withSigner(queue, server.request));
+    expect(server.urls()).toEqual(["/api/device/key", "/api/queue/batch", "/api/queue/signed-batch"]);
+    const signed = server.seen[2].body;
+    expect(signed.keyId).toMatch(/^[0-9a-f]{64}$/);
+    expect((signed.records as WireRecord[]).map((record) => record.id)).toEqual([a.id, b.id]);
+    expect((await queue.load()).records).toEqual([]);
+    expect(summary).toMatchObject({ sent: 2, stopped: false, stopReason: null });
+  });
+
+  it("depois de a sessão vencer, os ciclos seguintes vão direto pela assinatura, sem bater de novo na rota com sessão", async () => {
+    const queue = open();
+    await queue.add(form("v1", "A"));
+    const server = signingServer({ session: expired });
+    const options = withSigner(queue, server.request);
+    await sendQueue("manual", options);
+    await queue.add(form("v1", "B"));
+    server.seen.length = 0;
+    await sendQueue("manual", options);
+    expect(server.urls()).toEqual(["/api/queue/signed-batch"]);
+  });
+
+  it("a tela voltar ao login (a tela deixa de ser a do usuário) não interrompe o envio pela assinatura", async () => {
+    const queue = open();
+    for (let index = 0; index < MAX_BATCH_RECORDS + 3; index += 1) await queue.add(form("v1", `R${index}`));
+    let current = true;
+    const server = signingServer({ session: () => { current = false; return expired(); } });
+    const summary = await sendQueue("manual", withSigner(queue, server.request, { isCurrent: () => current }));
+    expect((await queue.load()).records).toEqual([]);
+    expect(summary).toMatchObject({ sent: MAX_BATCH_RECORDS + 3, stopped: false });
+  });
+
+  it("Aparelho não reconhecido pelo servidor (envio sem sessão) pára a fila como Aparelho, e tudo continua guardado", async () => {
+    const queue = open();
+    await queue.add(form("v1", "A"));
+    const server = signingServer({
+      session: expired,
+      signed: () => { throw new ApiError("Aparelho não reconhecido.", 401, [], "device_not_recognized"); },
+    });
+    const summary = await sendQueue("manual", withSigner(queue, server.request));
+    expect(summary).toMatchObject({ stopped: true, stopReason: "device" });
+    expect(await states(queue)).toEqual([["A", "saved"]]);
+  });
+
+  it("servidor já ter outra chave para este Aparelho pára antes de mandar qualquer registro", async () => {
+    const queue = open();
+    await queue.add(form("v1", "A"));
+    const server = signingServer({ key: () => { throw new ApiError("Este Aparelho já tem outra chave registrada.", 409, [], "device_key_mismatch"); } });
+    const summary = await sendQueue("manual", withSigner(queue, server.request));
+    expect(server.urls()).toEqual(["/api/device/key"]);
+    expect(summary).toMatchObject({ stopped: true, stopReason: "device" });
+    expect(await states(queue)).toEqual([["A", "saved"]]);
+  });
+
+  it("falha ao registrar a chave por rede não impede o envio", async () => {
+    const queue = open();
+    await queue.add(form("v1", "A"));
+    const server = signingServer({ key: () => { throw new ApiError("Sem conexão", { kind: "network" }); } });
+    const summary = await sendQueue("manual", withSigner(queue, server.request));
+    expect(summary).toMatchObject({ sent: 1, stopped: false });
+  });
+
+  it("sem conseguir usar a chave, não manda registro sem assinatura: pára e a fila continua guardada", async () => {
+    const queue = open();
+    await queue.add(form("v1", "A"));
+    const server = signingServer();
+    const broken: DeviceKeyStorage = { read: async () => { throw new Error("IndexedDB indisponível"); }, addIfAbsent: async (key) => key };
+    const summary = await sendQueue("manual", deps(queue, server.request, { signer: createDeviceSigner(broken) }));
+    expect(server.urls().filter((url) => url !== "/api/device/key")).toEqual([]);
+    expect(summary).toMatchObject({ stopped: true, stopReason: "server" });
+    expect(await states(queue)).toEqual([["A", "saved"]]);
   });
 });

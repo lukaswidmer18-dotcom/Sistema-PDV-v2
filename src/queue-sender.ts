@@ -5,12 +5,13 @@
  * aqui só se junta fila, rede e o controle de "um ciclo por vez, com espera crescente".
  */
 import type { QueueRecord } from "./offline-queue";
+import { DeviceKeyMismatchError, type DeviceSigner } from "./device-signer";
 import { QueueRecordMissingError, type OfflineQueue } from "./offline-queue-store";
 import { uploadPhotoBytes } from "./photo-upload";
 import {
-  BACKOFF_MAX_MS, LOCAL_STOP_MESSAGE, MAX_BATCH_RECORDS, backoffDelayMs, classifyFailure, photoStop, planResults,
+  BACKOFF_MAX_MS, KEY_STOP_MESSAGE, LOCAL_STOP_MESSAGE, MAX_BATCH_RECORDS, backoffDelayMs, classifyFailure, photoStop, planResults,
   readResults, selectForBatch, selectPhotoBytes, toWireRecord,
-  type Change, type Plan, type Stop, type StopReason,
+  type Change, type Plan, type Stop, type StopReason, type WireRecord,
 } from "./queue-send-rules";
 
 export type RequestFn = <T>(url: string, init?: RequestInit & { timeoutMs?: number }) => Promise<T>;
@@ -32,6 +33,7 @@ const MAX_BATCHES_PER_CYCLE = 40;
 const ABANDONED: Stop = { reason: "network", message: "" };
 const INVALID_ID_MESSAGE = "Este registro tem um identificador que o envio não aceita. Descarte-o e refaça o registro.";
 const NO_BYTES_MESSAGE = "Os bytes desta foto não estão mais neste aparelho. Descarte a foto e tire outra.";
+const SIGNING_STOP_MESSAGE = "Não foi possível usar a chave deste Aparelho agora. O que não saiu continua guardado; tente de novo em instantes.";
 const QUEUE_WRITE_MESSAGE = "Não foi possível atualizar a fila neste aparelho. O que não saiu continua guardado.";
 
 /**
@@ -45,6 +47,11 @@ export class SendGate {
   private failures = 0;
   private notBefore = 0;
   private paused = false;
+  /**
+   * A sessão venceu e o envio passou a ser pela assinatura do Aparelho (sem token na fila). Vale enquanto esta tela viver: um novo login monta
+   * outro controle. Evita bater, a cada ciclo, na rota com sessão só para levar o 401 de novo.
+   */
+  signedMode = false;
   private waiters: Array<() => void> = [];
 
   get isRunning(): boolean { return this.running; }
@@ -141,6 +148,8 @@ export type SendDeps = {
   /** Falso quando a tela deixou de ser a do usuário: o ciclo não manda outro lote nem sobe mais fotos. */
   isCurrent?: () => boolean;
   lock?: SendLock;
+  /** Assina os registros com a chave do Aparelho e dá o caminho de envio sem sessão. Sem ele (aparelho sem IndexedDB) o envio segue como antes, sem assinatura. */
+  signer?: DeviceSigner;
   /** Chamado quando o ciclo vai mesmo enviar algo (não quando a fila está vazia): a tela mostra "Enviando...". */
   onStart?: () => void;
 };
@@ -204,13 +213,55 @@ function reportProblems(deps: SendDeps, chunk: readonly QueueRecord[], plan: Pla
   }
 }
 
+type Mode = "session" | "signed";
+type Posted = { response: unknown } | { stop: Stop };
+
+/**
+ * Registra a chave do Aparelho antes do primeiro lote do app aberto. Só uma chave que o servidor já trocou para outra pára o envio
+ * (o Aparelho não é mais reconhecido); o resto é tentado de novo no ciclo seguinte e o servidor, sem chave, aceita como antes.
+ */
+async function registerKey(deps: SendDeps): Promise<Stop | null> {
+  try {
+    await deps.signer?.ensureRegistered(deps.request);
+    return null;
+  } catch (cause) {
+    if (cause instanceof DeviceKeyMismatchError) return { reason: "device", message: cause.message || KEY_STOP_MESSAGE };
+    failureReporter(deps)("queue_key_registration_failed", cause);
+    return null;
+  }
+}
+
+/** Assina o lote e o manda pelo caminho do modo: com sessão, ou pela assinatura do Aparelho quando a sessão venceu. */
+async function postChunk(deps: SendDeps, chunk: readonly QueueRecord[], mode: Mode): Promise<Posted> {
+  const { request, signer } = deps;
+  let records: WireRecord[];
+  try {
+    records = signer ? await signer.sign(chunk) : chunk.map(toWireRecord);
+  } catch (cause) {
+    failureReporter(deps)("queue_signing_failed", cause);
+    return { stop: { reason: "server", message: SIGNING_STOP_MESSAGE } };
+  }
+  // Só a chamada de rede é classificada como "sem rede, sessão, Aparelho ou servidor"; um erro de assinar é do aparelho e já voltou acima.
+  try {
+    if (mode === "signed" && signer) return { response: await request<unknown>("/api/queue/signed-batch", { method: "POST", body: JSON.stringify({ keyId: await signer.keyId(), records }) }) };
+    return { response: await request<unknown>("/api/queue/batch", { method: "POST", body: JSON.stringify({ records }) }) };
+  } catch (cause) {
+    return { stop: classifyFailure(cause) };
+  }
+}
+
+/** A sessão venceu e o Aparelho tem chave: o resto da fila segue pela assinatura, sem token. */
+const fallsBackToSignature = (stop: Stop, mode: Mode, deps: SendDeps): boolean => stop.reason === "session" && mode === "session" && deps.signer !== undefined;
+
 /** Manda os registros leves, um lote de cada vez, até acabar, parar numa falha ou dar o teto de lotes. */
 async function lightPass(deps: SendDeps, tally: Tally): Promise<Stop | null> {
-  const { queue, request, gate } = deps;
+  const { queue, gate } = deps;
   const now = deps.now ?? (() => new Date());
   const isCurrent = deps.isCurrent ?? (() => true);
+  let mode: Mode = gate.signedMode && deps.signer ? "signed" : "session";
   for (let batches = 0; batches < MAX_BATCHES_PER_CYCLE; batches += 1) {
-    if (!isCurrent()) return ABANDONED;
+    // Pela assinatura a fila é do usuário, não da tela: depois de a sessão vencer (e a tela voltar ao login) o ciclo segue até o fim.
+    if (!isCurrent() && mode !== "signed") return ABANDONED;
     const { records } = await queue.load();
     const selection = selectForBatch(records, gate.skipped);
     if (selection.invalid.length > 0) {
@@ -219,20 +270,29 @@ async function lightPass(deps: SendDeps, tally: Tally): Promise<Stop | null> {
     }
     const chunk = selection.batch.slice(0, MAX_BATCH_RECORDS);
     if (chunk.length === 0) return null;
-    // Só a chamada de rede é classificada como "sem rede, sessão, Aparelho ou servidor"; um erro daqui para baixo é do aparelho e sobe.
-    let response: unknown;
-    try {
-      response = await request<unknown>("/api/queue/batch", { method: "POST", body: JSON.stringify({ records: chunk.map(toWireRecord) }) });
-    } catch (cause) {
-      return classifyFailure(cause);
+    if (mode === "session") {
+      const refused = await registerKey(deps);
+      if (refused) return refused;
     }
-    const plan = planResults(chunk, readResults(response), { now: now() });
+    const posted = await postChunk(deps, chunk, mode);
+    if ("stop" in posted) {
+      if (!fallsBackToSignature(posted.stop, mode, deps)) return posted.stop;
+      mode = "signed";
+      gate.signedMode = true;
+      continue;
+    }
+    const plan = planResults(chunk, readResults(posted.response), { now: now() });
     plan.unsupported.forEach((id) => gate.skipped.add(id));
     addToTally(tally, plan);
     reportProblems(deps, chunk, plan);
     const written = await applyChanges(deps, plan.changes);
     // A parada do servidor (sessão, Aparelho) manda mais que a falha de gravar: é ela que pausa a fila.
-    if (plan.stop) return plan.stop;
+    if (plan.stop) {
+      if (!written || !fallsBackToSignature(plan.stop, mode, deps)) return plan.stop;
+      mode = "signed";
+      gate.signedMode = true;
+      continue;
+    }
     if (!written) return { reason: "server", message: QUEUE_WRITE_MESSAGE };
   }
   return null;

@@ -4,8 +4,12 @@
  * possam estar corrompidos. Gravar e ler do disco está em `offline-queue-store.ts`; o envio é da tarefa 02.
  */
 
-/** Versão do formato do registro. O servidor aceita o formato antigo por 30 dias depois de uma mudança. */
-export const QUEUE_FORMAT_VERSION = 1;
+/**
+ * Versão do formato do registro. O servidor aceita o formato antigo por 30 dias depois de uma mudança.
+ * 2: todo registro vai assinado pela chave do Aparelho (tarefa 03). O 1 é o formato anterior à chave; esses registros continuam na fila e são
+ * assinados no envio, e o servidor os aceita sem assinatura só no período de transição (`UNSIGNED_ACCEPTED_UNTIL` em `queue-signature.ts`).
+ */
+export const QUEUE_FORMAT_VERSION = 2;
 
 export const QUEUE_KINDS = ["form-record", "checklist-answer", "photo", "finish", "incomplete", "remove"] as const;
 export type QueueKind = (typeof QUEUE_KINDS)[number];
