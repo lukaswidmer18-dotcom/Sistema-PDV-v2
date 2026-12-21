@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ClipboardList, FileText, Plus, Sparkles } from "lucide-react";
 import brandMark from "../design/marca/primor-tecla.svg";
+import { GalnarCredit } from "./galnar-credit";
 import { DEGUSTATION_JUSTIFICATION_MIN, DEGUSTATION_MAX_PDF_BYTES, degustationTextLength, normalizeReceiptCode, type DegustationStatus } from "./degustation-domain";
 import { useTurnstile } from "./use-turnstile";
 import "./degustation.css";
@@ -191,5 +192,6 @@ export function DegustationPublic({ companyId, history }: { companyId: string; h
         {submitError ? <p className="form-error" role="alert">{submitError}</p> : null}
         <button className="primary-button full-width" disabled={busy || !config.available || !turnstile.token}>{busy ? "Enviando... não feche esta página" : "Enviar Solicitação"}</button></form>
       <a className="deg-public-link" href={`${root}/minhas`}>Ver minhas solicitações →</a></div> : null}
+    <GalnarCredit variant="horizontal" className="deg-public-credit" />
   </div></main>;
 }

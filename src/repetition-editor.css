@@ -26,10 +26,10 @@
 .repetition-upcoming li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); background: var(--pdv-card); font-size: .82rem; }
 .repetition-upcoming li small { flex: 1; color: var(--pdv-ink-soft); }
 .repetition-state { font-weight: 800; }
-.repetition-state.state-exception, .repetition-state.state-deleted { color: var(--pdv-warning, #8a5a00); }
+.repetition-state.state-exception, .repetition-state.state-deleted { color: var(--pdv-accent-text); }
 .repetition-state.state-none { color: var(--pdv-ink-soft); font-weight: 600; }
 .repetition-copy-card { width: min(100%, 520px); }
 .repetition-copy-field { display: grid; gap: 6px; margin: 14px 0; font-size: .78rem; font-weight: 800; }
 .repetition-copy-field select { min-height: 44px; padding: 0 10px; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-card); }
 .route-repetition-badge { display: inline-block; width: fit-content; padding: 1px 7px; border: 1px solid var(--pdv-line-soft); border-radius: 999px; color: var(--pdv-ink-soft); background: var(--pdv-bg); font-size: .66rem; font-weight: 800; }
-.route-repetition-badge.is-exception { color: var(--pdv-warning, #8a5a00); border-color: currentcolor; }
+.route-repetition-badge.is-exception { color: var(--pdv-accent-text); border-color: currentcolor; }
