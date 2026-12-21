@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildRecord, type QueueRecord } from "../src/offline-queue";
-import { finishedMessage, hasFactsToSendBeforeFinish, pendingItems, pendingPhotos, photosArriving, toAddInput, toPendingItem } from "../src/offline-queue-view";
+import { buildRecord, countToSend, type QueueRecord } from "../src/offline-queue";
+import { finishedMessage, hasFactsToSendBeforeFinish, pendingItems, pendingPhotos, pendingRemovals, photosArriving, toAddInput, toPendingItem } from "../src/offline-queue-view";
 import type { PendingItem } from "../src/promoter-drafts";
 
 let n = 0;
@@ -29,6 +29,20 @@ describe("toPendingItem / pendingItems", () => {
     const item = toPendingItem(rec({ state: "problem", attempts: 10, error: "O servidor teve um problema." }));
     expect(item).toMatchObject({ problem: true, error: "O servidor teve um problema.", attempts: 10 });
     expect(item).not.toHaveProperty("rejected");
+  });
+
+  it("foto 'com problema' leva a marca, para a tela Envios oferecer tentar de novo e descartar", () => {
+    expect(pendingPhotos([rec({ kind: "photo", state: "problem", error: "O servidor teve um problema." })])[0]).toMatchObject({ problem: true, rejected: false, error: "O servidor teve um problema." });
+    expect(pendingPhotos([rec({ kind: "photo", state: "saved" })])[0]).toMatchObject({ problem: false, rejected: false });
+  });
+
+  it("o pedido de remoção ainda não confirmado entra na lista, para o chip e a tela baterem", () => {
+    const records = [rec({ id: "a", kind: "remove", order: 2, label: "Foto · Fachada" }), rec({ id: "b", kind: "remove", state: "rejected", order: 1, error: "Visita encerrada" }), rec({ id: "c", kind: "remove", state: "confirmed", order: 3 }), rec({ id: "d", kind: "photo", order: 4 })];
+    expect(pendingRemovals(records)).toEqual([
+      { id: "b", visitId: "v1", label: "Validade · Leite", rejected: true, problem: false, error: "Visita encerrada" },
+      { id: "a", visitId: "v1", label: "Foto · Fachada", rejected: false, problem: false },
+    ]);
+    expect(pendingRemovals(records).length + pendingItems(records).length + pendingPhotos(records).length).toBe(countToSend(records));
   });
 
   it("foto e remoção não são itens de texto: ficam fora dessa visão", () => {
@@ -65,8 +79,8 @@ describe("pendingPhotos", () => {
     const done = rec({ kind: "photo", state: "confirmed", order: 1 });
     const text = rec({ order: 3 });
     expect(pendingPhotos([waiting, rejected, done, text])).toEqual([
-      { id: rejected.id, visitId: "v1", label: "Foto · Checklist", rejected: true, registered: false, error: "Este item aceita no máximo 1 foto." },
-      { id: waiting.id, visitId: "v1", label: "Foto · Fachada", rejected: false, registered: false },
+      { id: rejected.id, visitId: "v1", label: "Foto · Checklist", rejected: true, registered: false, problem: false, error: "Este item aceita no máximo 1 foto." },
+      { id: waiting.id, visitId: "v1", label: "Foto · Fachada", rejected: false, registered: false, problem: false },
     ]);
   });
 

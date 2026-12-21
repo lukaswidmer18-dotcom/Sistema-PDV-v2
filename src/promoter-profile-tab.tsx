@@ -24,21 +24,19 @@ export function ProfileTab({ view }: { view: PromoterView }) {
           </button>
         </p>
       ) : null}
-      {outbox.count > 0 ? (
-        <p className="form-note" role="status">
-          {outbox.count} a enviar.{" "}
-          <button
-            className="link-button inline"
-            type="button"
-            onClick={() => {
-              setPendingNotice("");
-              setShowPending(true);
-            }}
-          >
-            Ver envios
-          </button>
-        </p>
-      ) : null}
+      <p className="form-note" role="status">
+        {!outbox.ready ? "Lendo a fila..." : outbox.count > 0 ? `${outbox.count} a enviar.` : outbox.problem ? "Há itens guardados que não puderam ser lidos." : "Tudo enviado."}{" "}
+        <button
+          className="link-button inline"
+          type="button"
+          onClick={() => {
+            setPendingNotice("");
+            setShowPending(true);
+          }}
+        >
+          Ver envios
+        </button>
+      </p>
       <p className="form-note" role="status">
         {describePersistentStorage(persistentStorage)}
       </p>

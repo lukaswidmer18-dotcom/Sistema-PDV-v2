@@ -140,6 +140,20 @@ describe("OfflineQueue: troca e descarte", () => {
 describe("OfflineQueue: fotos", () => {
   const photo = { visitId: "v1", kind: "photo" as const, label: "Foto · Fachada", payload: { photoKind: "facade", sha256: "abc", byteSize: 3 } };
 
+  it("o tamanho da foto no registro é o dos bytes guardados quando quem guardou não o informou ou informou lixo (limite de armazenamento)", async () => {
+    const queue = open(new MemoryQueueStorage());
+    const { byteSize: _omitted, ...withoutSize } = photo.payload;
+    expect((await queue.add({ ...photo, payload: withoutSize, blob: bytes(1, 2, 3, 4) })).payload.byteSize).toBe(4);
+    expect((await queue.add({ ...photo, payload: { ...withoutSize, byteSize: -1 }, blob: bytes(1, 2) })).payload.byteSize).toBe(2);
+    expect((await queue.add({ ...photo, payload: { ...withoutSize, byteSize: "grande" }, blob: bytes(1) })).payload.byteSize).toBe(1);
+  });
+
+  it("tamanho informado e válido é mantido, e registro sem bytes não ganha tamanho", async () => {
+    const queue = open(new MemoryQueueStorage());
+    expect((await queue.add({ ...photo, payload: { ...photo.payload, byteSize: 400_000 }, blob: bytes(1, 2, 3) })).payload.byteSize).toBe(400_000);
+    expect((await queue.add({ ...validity(), payload: { kind: "validity" } })).payload).not.toHaveProperty("byteSize");
+  });
+
   it("guarda os bytes à parte, ligados ao registro, e devolve-os na leitura", async () => {
     const storage = new MemoryQueueStorage();
     const queue = open(storage);

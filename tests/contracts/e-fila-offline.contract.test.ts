@@ -13,7 +13,7 @@ const U3 = "33333333-3333-4333-8333-333333333333";
 const open = (storage: MemoryQueueStorage) => new OfflineQueue({ storage, userId: "promotor-1" });
 const validity = (clientId: string) => ({ id: clientId, visitId: "v1", kind: "form-record" as const, label: "Validade · Leite 1 L", payload: { kind: "validity", clientId } });
 
-/** Um ciclo de envio como o app faz (o toque em "Reenviar agora", sem espera): manda a fila pelo lote e relê o que ficou. */
+/** Um ciclo de envio como o app faz (o toque em "Enviar agora", sem espera): manda a fila pelo lote e relê o que ficou. */
 async function resend(queue: OfflineQueue, request: RequestFn) {
   const summary = await sendQueue("manual", { queue, request, gate: new SendGate() });
   return { summary, records: (await queue.load()).records };

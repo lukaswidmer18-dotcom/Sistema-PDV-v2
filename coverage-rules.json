@@ -152,6 +152,7 @@
     { "file": "src/package-age.ts", "area": "Fila offline do Promotor" },
     { "file": "src/app-update.ts", "area": "Fila offline do Promotor" },
     { "file": "src/ios-notice.ts", "area": "Fila offline do Promotor" },
+    { "file": "src/queue-status.ts", "area": "Fila offline do Promotor" },
     { "file": "src/server-clock.ts", "area": "Fila offline do Promotor" },
     { "file": "src/persistent-storage.ts", "area": "Fila offline do Promotor" },
     { "file": "src/photo-outbox.ts", "area": "Fila offline do Promotor" },

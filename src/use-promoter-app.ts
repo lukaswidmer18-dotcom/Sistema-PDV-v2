@@ -15,6 +15,7 @@ import { useConsentTerm } from "./use-consent-term";
 import { APP_OUTDATED_MESSAGE } from "./app-version";
 import { canStartJourney, packageAgeLabel } from "./package-age";
 import { shouldShowIosNotice } from "./ios-notice";
+import { storageNotice } from "./queue-status";
 import { useAppUpdate } from "./use-app-update";
 import type { User } from "./app-types";
 
@@ -58,10 +59,14 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
 
   const staleNotice = stalePackageNotice(packageInfo?.localDate ?? null, today);
 
-  const startNote = active ? "" : update.outdated ? APP_OUTDATED_MESSAGE : startBlockReason({ online, activeVisitPdvName: null, journeyKnown, hasJourney: Boolean(journey) });
+  // Fila grande demais no aparelho: aos 150 MB só avisa; aos 300 MB não inicia Visita nova (a em andamento segue).
+  const queueStorage = storageNotice(outbox.bytes);
+  const storageFull = queueStorage.level === "blocked";
+
+  const startNote = active ? "" : update.outdated ? APP_OUTDATED_MESSAGE : storageFull ? queueStorage.message : startBlockReason({ online, activeVisitPdvName: null, journeyKnown, hasJourney: Boolean(journey) });
 
   // App abaixo da versão mínima do servidor: não inicia Visita nova, mas a fila segue sendo enviada.
-  const startBlocked = Boolean(active) || !online || (journeyKnown && !journey) || startingPdv !== null || update.outdated;
+  const startBlocked = Boolean(active) || !online || (journeyKnown && !journey) || startingPdv !== null || update.outdated || storageFull;
 
   const packageAge = packageInfo ? packageAgeLabel(packageInfo.generatedAt, packageInfo.timeZone) : "";
 
@@ -103,6 +108,7 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
     staleNotice,
     startNote,
     startBlocked,
+    queueStorage,
     packageAge,
     journeyStart,
     showIosNotice,
