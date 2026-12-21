@@ -7,16 +7,21 @@ import {
   stalePackageNotice,
   startBlockReason,
 } from "./promoter-logic";
-import { closingPendingForVisit } from "./promoter-drafts";
+import { browserStorage, closingPendingForVisit } from "./promoter-drafts";
 import { describeGps } from "./geo-position";
 import { usePromoterData } from "./use-promoter-data";
 import { usePromoterFlow } from "./use-promoter-flow";
 import { useConsentTerm } from "./use-consent-term";
+import { APP_OUTDATED_MESSAGE } from "./app-version";
+import { canStartJourney, packageAgeLabel } from "./package-age";
+import { shouldShowIosNotice } from "./ios-notice";
+import { useAppUpdate } from "./use-app-update";
 import type { User } from "./app-types";
 
 export function usePromoterApp(user: User, onLogout: () => void, offlineStart: boolean) {
   const data = usePromoterData(user, onLogout, offlineStart);
   const consent = useConsentTerm(data.online);
+  const update = useAppUpdate(data.outbox.count, data.confirm);
   const flow = usePromoterFlow(user, data, () => void consent.reloadConsent());
   const {
     packageInfo,
@@ -53,9 +58,22 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
 
   const staleNotice = stalePackageNotice(packageInfo?.localDate ?? null, today);
 
-  const startNote = active ? "" : startBlockReason({ online, activeVisitPdvName: null, journeyKnown, hasJourney: Boolean(journey) });
+  const startNote = active ? "" : update.outdated ? APP_OUTDATED_MESSAGE : startBlockReason({ online, activeVisitPdvName: null, journeyKnown, hasJourney: Boolean(journey) });
 
-  const startBlocked = Boolean(active) || !online || (journeyKnown && !journey) || startingPdv !== null;
+  // App abaixo da versão mínima do servidor: não inicia Visita nova, mas a fila segue sendo enviada.
+  const startBlocked = Boolean(active) || !online || (journeyKnown && !journey) || startingPdv !== null || update.outdated;
+
+  const packageAge = packageInfo ? packageAgeLabel(packageInfo.generatedAt, packageInfo.timeZone) : "";
+
+  const journeyStart = canStartJourney({
+    online,
+    packageGeneratedAt: packageInfo?.generatedAt ?? null,
+    hasTodayRoute: todaysRoutes.length > 0,
+    now: new Date(),
+    timeZone: packageInfo?.timeZone ?? "America/Sao_Paulo",
+  });
+
+  const showIosNotice = typeof navigator !== "undefined" && shouldShowIosNotice({ userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints, storage: browserStorage() });
 
   const closingPending = active ? closingPendingForVisit(outbox.items, active.id) : undefined;
 
@@ -73,6 +91,7 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
     ...data,
     ...flow,
     ...consent,
+    ...update,
     user,
     timeZone,
     today,
@@ -84,6 +103,9 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
     staleNotice,
     startNote,
     startBlocked,
+    packageAge,
+    journeyStart,
+    showIosNotice,
     closingPending,
     activeProducts,
     history,

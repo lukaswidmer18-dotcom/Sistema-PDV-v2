@@ -46,6 +46,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
     finishJourney,
     journeyPhase,
     startJourney,
+    journeyStart,
     consent,
     openConsent,
     lunchEnabled,
@@ -283,6 +284,11 @@ export function JourneyTab({ view }: { view: PromoterView }) {
           {entry === "show_term" ? (
             <p className="form-note" role="status">
               <ShieldCheck size={16} /> Antes de iniciar a Jornada, leia e aceite o Termo de ciência da sua Empresa. Ele diz o que o app lê, para quê e por quanto tempo.
+            </p>
+          ) : null}
+          {!online && !journeyStart.allowed ? (
+            <p className="form-note" role="status">
+              {journeyStart.reason}
             </p>
           ) : null}
           {entry === "show_term" ? (
