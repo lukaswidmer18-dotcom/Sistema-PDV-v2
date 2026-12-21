@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** implementado e mergeado em `main` pelo PR #50 (16/12/2026); falta a conferência em navegador logado e em aparelho (ticket 17)
 
 - [x] O Admin escolhe a origem (um dia ou uma semana de um Promotor), as datas de destino e o Promotor de destino (o mesmo ou outro), e a cópia roda como uma só operação no servidor, que devolve o resumo: Rotas criadas, Rotas puladas e o motivo de cada uma.
 - [x] Só se copia para hoje em diante (dia local da Região do Promotor de destino); data de dia fechado é pulada com aviso.
