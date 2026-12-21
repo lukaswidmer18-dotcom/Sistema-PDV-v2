@@ -9,7 +9,7 @@ import { openLegacyPhotoSource } from "./legacy-photo-outbox";
 import { QueueOutboxStore, type OutboxStore } from "./photo-outbox";
 import { browserStorage, type PendingItem } from "./promoter-drafts";
 import { createDeviceSigner, type DeviceSigner } from "./device-signer";
-import { getDeviceKeyStorage } from "./device-key-store";
+import { getDeviceKeyStorage } from "./device-key-idb";
 import { SendGate, logQueueProblem, sendQueue, webLockFor, type SendSummary, type SendTrigger } from "./queue-sender";
 import { readClockOffset } from "./server-clock";
 
