@@ -11,6 +11,8 @@ export const MAX_BATCH_RECORDS = 25;
 export const MAX_PAYLOAD_CHARS = 64_000;
 /** Maior conteúdo que vai inteiro para a cópia de uma recusa: a cópia fica no banco da Empresa, então não pode ser ilimitada. */
 export const MAX_COPY_PAYLOAD_CHARS = 16_000;
+/** Maior assinatura lida: a de ECDSA P-256 tem 86 caracteres em base64url; mais que isso nunca é assinatura válida. */
+export const MAX_SIGNATURE_CHARS = 200;
 
 export type BatchRecord = {
   /** UUID do fato, gerado no aparelho, em minúsculas. É a chave de idempotência. */
@@ -22,6 +24,10 @@ export type BatchRecord = {
   rawAt: string;
   correctedAt: string | null;
   payload: Record<string, unknown>;
+  /** Número do fato dentro da Visita, como o aparelho o numerou; entra na assinatura. Ausente quando o app não o enviou. */
+  sequence?: number;
+  /** Assinatura do registro pela chave do Aparelho (base64url); ausente quando o app não assinou (`queue-signature.ts` decide o que isso vale). */
+  signature?: string;
   /** Defeito de formato achado ao ler o corpo: o registro é recusado só ele, e a cópia guardada não leva nada do que veio. */
   problem?: string;
 };
@@ -77,7 +83,7 @@ export function parseBatch(body: unknown, now: Date = new Date()): ParsedBatch {
 }
 
 function readRecord(id: string, entry: Record<string, unknown>, now: Date): BatchRecord {
-  const { kind, visitId, formatVersion, rawAt, correctedAt, payload } = entry;
+  const { kind, visitId, formatVersion, rawAt, correctedAt, payload, sequence, signature } = entry;
   const problems: string[] = [];
   const check = <T>(valid: boolean, value: T, fallback: T, problem: string): T => { if (!valid) problems.push(problem); return valid ? value : fallback; };
   const safeKind = check(typeof kind === "string" && KIND_NAME.test(kind), kind as string, "invalido", "Tipo de registro inválido");
@@ -90,6 +96,8 @@ function readRecord(id: string, entry: Record<string, unknown>, now: Date): Batc
   const safePayload = check(payloadValid, payload as Record<string, unknown>, {}, isObject(payload) ? "Conteúdo do registro grande demais" : "Conteúdo do registro inválido");
   return {
     id, kind: safeKind, visitId: safeVisit, formatVersion: safeVersion, rawAt: safeRaw, correctedAt: safeCorrected, payload: safePayload,
+    ...(typeof sequence === "number" && Number.isInteger(sequence) && sequence >= 1 ? { sequence } : {}),
+    ...(typeof signature === "string" && signature.length > 0 && signature.length <= MAX_SIGNATURE_CHARS ? { signature } : {}),
     ...(problems[0] ? { problem: problems[0] } : {}),
   };
 }
@@ -161,6 +169,8 @@ const describeCause = (cause: unknown): { name: string; message: string } =>
   cause instanceof Error ? { name: cause.name, message: cause.message.slice(0, 300) } : { name: "desconhecido", message: "erro desconhecido" };
 
 export type RefusalCopy = { record: BatchRecord; outcome: BatchOutcome };
+/** Julga o registro antes de ele ser entregue à rota: `null` deixa seguir; uma recusa para o registro ali (e entra na cópia guardada como qualquer recusa). */
+export type Judge = (record: BatchRecord) => Promise<BatchOutcome | null>;
 
 /**
  * Processa os registros um por vez, na ordem recebida. Recusa definitiva de um registro não impede os seguintes; falha
@@ -171,7 +181,7 @@ export type RefusalCopy = { record: BatchRecord; outcome: BatchOutcome };
  */
 export async function processBatch(
   records: readonly BatchRecord[], dispatch: Dispatch, known: ReadonlyMap<string, BatchOutcome> = new Map(), save?: (copy: RefusalCopy) => Promise<void>,
-  log: (entry: BatchLogEntry) => void = logToConsole,
+  log: (entry: BatchLogEntry) => void = logToConsole, judge?: Judge,
 ): Promise<BatchOutcome[]> {
   const outcomes: BatchOutcome[] = [];
   let stopped = false;
@@ -179,7 +189,7 @@ export async function processBatch(
     const original = known.get(record.id);
     if (original) { outcomes.push(original); continue; }
     if (stopped) { outcomes.push({ id: record.id, outcome: "retry_later", code: "after_failure", message: AFTER_FAILURE }); continue; }
-    let outcome = await attempt(record, dispatch, log);
+    let outcome = await attempt(record, dispatch, log, judge);
     if (outcome.outcome === "refused" && save) {
       try { await save({ record, outcome }); }
       catch (cause) {
@@ -193,11 +203,13 @@ export async function processBatch(
   return outcomes;
 }
 
-async function attempt(record: BatchRecord, dispatch: Dispatch, log: (entry: BatchLogEntry) => void): Promise<BatchOutcome> {
+async function attempt(record: BatchRecord, dispatch: Dispatch, log: (entry: BatchLogEntry) => void, judge?: Judge): Promise<BatchOutcome> {
   if (record.problem) return { id: record.id, outcome: "refused", code: "invalid_record", message: record.problem };
   const request = requestFor(record);
   if (!request) return { id: record.id, outcome: "unsupported", code: "unsupported_record", message: UNSUPPORTED };
   try {
+    const verdict = judge ? await judge(record) : null;
+    if (verdict) return verdict;
     return outcomeFor(record, await dispatch(request));
   } catch (cause) {
     log({ event: "queue_batch_dispatch_failed", recordId: record.id, ...describeCause(cause) });

@@ -14,7 +14,7 @@ const GET_TIMEOUT_MS = 30_000;
 const MUTATION_TIMEOUT_MS = 20_000;
 export const UPLOAD_TIMEOUT_MS = 90_000; // fotos sobem em rede móvel lenta; o limite de mutação cortaria o envio no meio
 // Endpoints em que 401 significa "credencial errada" ou "ainda sem sessão", não "sessão vencida no meio do uso".
-const SESSION_EXEMPT_PREFIXES = ["/api/login", "/api/me", "/api/logout", "/api/master/", "/api/public/", "/api/setup-status"];
+const SESSION_EXEMPT_PREFIXES = ["/api/login", "/api/me", "/api/logout", "/api/master/", "/api/public/", "/api/setup-status", "/api/queue/signed-batch"];
 
 export type ApiErrorOptions = { status?: number; kind: ApiErrorKind; payload?: Record<string, unknown> | null; details?: string[]; code?: string | null; cause?: unknown };
 

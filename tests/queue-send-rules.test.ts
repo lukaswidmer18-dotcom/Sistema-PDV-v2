@@ -128,10 +128,10 @@ describe("selectPhotoBytes (as fotos registradas que esperam os bytes)", () => {
 });
 
 describe("toWireRecord", () => {
-  it("leva só o que o servidor lê, sem estado, tentativas, rótulo nem usuário", () => {
+  it("leva só o que o servidor lê (com o número do fato, que a assinatura cobre), sem estado, tentativas, rótulo nem usuário", () => {
     const record = make({ payload: { quantity: 3 }, correctedAt: "2026-12-20T09:58:00.000Z" });
     expect(toWireRecord(record)).toEqual({
-      id: record.id, kind: "form-record", visitId: "v1", formatVersion: 1, rawAt: record.rawAt, correctedAt: "2026-12-20T09:58:00.000Z", payload: { quantity: 3 },
+      id: record.id, kind: "form-record", visitId: "v1", sequence: record.sequence, formatVersion: record.formatVersion, rawAt: record.rawAt, correctedAt: "2026-12-20T09:58:00.000Z", payload: { quantity: 3 },
     });
   });
 });

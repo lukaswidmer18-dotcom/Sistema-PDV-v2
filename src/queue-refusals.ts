@@ -47,15 +47,15 @@ export async function findRefusals(db: D1Database, companyId: string, promoterId
  * Guarda a cópia de uma recusa. UUID já guardado para este Promotor não é sobrescrito: a primeira recusa é a que vale.
  * A cota e a escolha entre cópia completa e sem conteúdo são decididas no próprio INSERT, então valem também com envios simultâneos.
  */
-export async function saveRefusal(db: D1Database, companyId: string, promoterId: string, { record, outcome }: RefusalCopy): Promise<void> {
+export async function saveRefusal(db: D1Database, companyId: string, promoterId: string, { record, outcome }: RefusalCopy, minimal = false): Promise<void> {
   await db.prepare(`INSERT OR IGNORE INTO queue_refusals
       (id,company_id,promoter_id,visit_id,kind,code,reason,details_json,record_json,format_version,raw_at,corrected_at)
       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,
-        CASE WHEN (SELECT COUNT(*) FROM queue_refusals WHERE company_id=?2 AND promoter_id=?3 AND received_at>datetime('now','-1 day'))<?9 THEN ?10 ELSE ?11 END,
+        CASE WHEN (SELECT COUNT(*) FROM queue_refusals WHERE company_id=?2 AND promoter_id=?3 AND received_at>datetime('now','-1 day'))<?9 AND ?15=0 THEN ?10 ELSE ?11 END,
         ?12,?13,?14)`)
     .bind(record.id, companyId, promoterId, record.visitId, record.kind, outcome.code ?? "invalid_record", outcome.message ?? "O servidor recusou este registro.",
       outcome.details?.length ? JSON.stringify(outcome.details) : null, REFUSAL_FULL_COPIES_PER_DAY,
-      JSON.stringify(refusalCopyOf(record, true)), JSON.stringify(refusalCopyOf(record, false)), record.formatVersion, record.rawAt, record.correctedAt).run();
+      JSON.stringify(refusalCopyOf(record, true)), JSON.stringify(refusalCopyOf(record, false)), record.formatVersion, record.rawAt, record.correctedAt, minimal ? 1 : 0).run();
 }
 
 /** Recusas da Empresa, da mais recente para a mais antiga. */

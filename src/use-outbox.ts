@@ -8,6 +8,8 @@ import { pendingItems, pendingPhotos, toAddInput, type EnqueueInput, type Queued
 import { openLegacyPhotoSource } from "./legacy-photo-outbox";
 import { QueueOutboxStore, type OutboxStore } from "./photo-outbox";
 import { browserStorage, type PendingItem } from "./promoter-drafts";
+import { createDeviceSigner, type DeviceSigner } from "./device-signer";
+import { getDeviceKeyStorage } from "./device-key-idb";
 import { SendGate, logQueueProblem, sendQueue, webLockFor, type SendSummary, type SendTrigger } from "./queue-sender";
 import { readClockOffset } from "./server-clock";
 
@@ -82,6 +84,16 @@ function describeProblem(failed: number, corrupt: number, unreadable: number): s
   if (failed > 0) parts.push(failed === 1 ? "1 item da caixa antiga ainda não passou para a fila nova" : `${failed} itens da caixa antiga ainda não passaram para a fila nova`);
   if (corrupt + unreadable > 0) parts.push(corrupt + unreadable === 1 ? "1 item guardado não pôde ser lido" : `${corrupt + unreadable} itens guardados não puderam ser lidos`);
   return parts.length ? `${parts.join("; ")}. Eles continuam neste aparelho; avise o escritório.` : "";
+}
+
+let sharedSigner: DeviceSigner | null | undefined;
+/** O assinante deste aparelho, um só por página (carrega a chave uma vez). `null` quando o aparelho não tem IndexedDB: o envio segue sem assinar. */
+function deviceSigner(): DeviceSigner | null {
+  if (sharedSigner === undefined) {
+    const storage = getDeviceKeyStorage();
+    sharedSigner = storage ? createDeviceSigner(storage) : null;
+  }
+  return sharedSigner;
 }
 
 /**
@@ -179,7 +191,7 @@ export function useOutbox(userId: string): Outbox {
       // Um ciclo por vez e a espera crescente são do `gate`: abrir, evento online e toque quase juntos não mandam tudo duas vezes.
       try {
         summary = await sendQueue(trigger, {
-          queue, request: requestJson, gate, lock, isCurrent, reportProblem: logQueueProblem,
+          queue, request: requestJson, gate, lock, isCurrent, reportProblem: logQueueProblem, signer: deviceSigner() ?? undefined,
           onStart: () => { started = true; if (mounted.current) setResending(true); },
         });
       } finally {

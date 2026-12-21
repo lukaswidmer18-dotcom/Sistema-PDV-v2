@@ -89,6 +89,10 @@ const ALLOWED_PASSED: Record<string, string> = {
   "index.ts:recordSecurityEvent": "grava security_events (controle)",
   "second-factor-routes.ts:recordSecurityEvent": "registra o reinício do autenticador em security_events (controle)",
   "security-log-routes.ts:listSecurityEvents": "lê security_events (controle) da Empresa do Admin",
+  "device-key-routes.ts:registerDeviceKey": "grava o índice da chave em device_key_index (controle); a chave pública em si vai ao banco da Empresa",
+  "queue-batch-routes.ts:findKeyOwner": "lê device_key_index (controle) para achar a Empresa e o usuário da chave no envio sem sessão",
+  "queue-batch-routes.ts:overSignedSendLimit": "conta o pedido em signed_send_limits (controle)",
+  "queue-batch-routes.ts:findSigningUser": "lê auth_users, companies e customers (controle) do dono da chave",
   "security-log-routes.ts:listUserAccess": "lê auth_users e user_access (controle) da Empresa do Admin",
 };
 

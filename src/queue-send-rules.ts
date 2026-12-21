@@ -31,13 +31,18 @@ export const LOCAL_STOP_MESSAGE = "Não foi possível ler ou gravar a fila neste
 export const UNSUPPORTED_MESSAGE = "O servidor ainda não aceita este tipo de registro; ele continua guardado neste aparelho.";
 const REFUSED_MESSAGE = "O servidor recusou este registro.";
 
+/** O servidor não reconhece este Aparelho pela chave (envio sem sessão) ou já tem outra chave para ele: só a Liberação do Admin resolve. */
+export const KEY_CODES: ReadonlySet<string> = new Set(["device_not_recognized", "device_key_mismatch"]);
+export const KEY_STOP_MESSAGE = "Aparelho não reconhecido. Peça a Liberação ao escritório; os registros continuam guardados neste aparelho.";
+
 /** Mesmos códigos que o servidor trata como "a fila toda espera" (`PAUSE_CODES` em `queue-batch.ts`). */
 export const DEVICE_CODES: ReadonlySet<string> = new Set(["device_sync_only", "device_not_authorized", "password_change_required", "mfa_setup_required"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SENDABLE_STATES: readonly QueueRecord["state"][] = ["saved", "sending"];
 
 export type BatchResult = Pick<BatchOutcome, "id" | "outcome" | "code" | "message" | "details">;
-export type WireRecord = Pick<QueueRecord, "id" | "kind" | "visitId" | "formatVersion" | "rawAt" | "correctedAt" | "payload">;
+/** O que vai ao servidor por registro. `sequence` e `signature` entram na assinatura do Aparelho (`device-signature.ts`); a assinatura só existe depois de assinar. */
+export type WireRecord = Pick<QueueRecord, "id" | "kind" | "visitId" | "sequence" | "formatVersion" | "rawAt" | "correctedAt" | "payload"> & { signature?: string };
 
 export type Selection = {
   /** O que vai no próximo lote, na ordem da fila (o chamador corta em `MAX_BATCH_RECORDS`). */
@@ -76,7 +81,7 @@ export const selectPhotoBytes = (records: readonly QueueRecord[]): QueueRecord[]
   orderQueue(records.filter((record) => record.kind === "photo" && record.registered === true && SENDABLE_STATES.includes(record.state)));
 
 export const toWireRecord = (record: QueueRecord): WireRecord => ({
-  id: record.id, kind: record.kind, visitId: record.visitId, formatVersion: record.formatVersion,
+  id: record.id, kind: record.kind, visitId: record.visitId, sequence: record.sequence, formatVersion: record.formatVersion,
   rawAt: record.rawAt, correctedAt: record.correctedAt, payload: record.payload,
 });
 
@@ -158,6 +163,7 @@ export function classifyFailure(cause: unknown): Stop {
   if (cause instanceof ApiError && cause.kind === "timeout") return { reason: "network", message: TIMEOUT_STOP_MESSAGE };
   if (isNetworkFailure(cause)) return { reason: "network", message: NETWORK_STOP_MESSAGE };
   if (cause instanceof ApiError) {
+    if (cause.code && KEY_CODES.has(cause.code)) return { reason: "device", message: cause.message || KEY_STOP_MESSAGE };
     if (cause.kind === "auth") return { reason: "session", message: SESSION_STOP_MESSAGE };
     if (cause.status === 403 && cause.code && DEVICE_CODES.has(cause.code)) return { reason: "device", message: cause.message || DEVICE_STOP_MESSAGE };
     return { reason: "server", message: cause.message || SERVER_STOP_MESSAGE };
