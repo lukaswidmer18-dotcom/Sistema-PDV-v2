@@ -32,12 +32,12 @@ Atualização de 11/12/2026: existe um Worker e um D1 de homologação separados
 - O cenário tem Admin, Promotor, Região, PDV, Produto e Rotas para 11 e 12/12/2026.
 - Desenvolvimento no modo de homologação: `npm run dev -- --mode staging`.
 - Publicar apenas homologação: `npm exec cf -- deploy --mode staging`.
-- Publicar produção: `npm exec cf -- deploy --mode production`.
+- Publicar produção: automático a cada merge na `main` (`docs/runbooks/publicacao-automatica.md`). Manual só em emergência: `node scripts/migrate-d1.mjs --mode production` e depois `npm exec cf -- deploy --mode production`.
 - Aplicar migrations no D1 de homologação: `npm exec cf -- d1 migrations apply ab281915-7e45-4328-a5e8-1b7d7eaf3c3f --dir db/migrations`.
 - Redefinir senha do Admin, sempre selecionando ambiente: `npm run reset:admin -- --mode staging` ou `npm run reset:admin -- --mode production`.
 - Ativar e preparar a Central Master: `docs/runbooks/acesso-master-central.md`.
 - Verificações locais: `npm test`, `npm run typecheck` e `npm run build`. A cobertura das regras de negócio (meta de 80%) roda com `npm run test:coverage`; como manter a lista de módulos está em `docs/runbooks/qualidade-e-cobertura.md`.
-- CI: `.github/workflows/quality.yml` executa os mesmos testes, typecheck e build em pushes e pull requests; não publica automaticamente.
+- CI/CD: `.github/workflows/quality.yml` executa testes, typecheck e build nos pull requests e nos pushes de outros ramos. Na `main`, `.github/workflows/deploy.yml` roda esses checks e, passando, migra os bancos e publica homologação e depois produção (um degrau só começa se o anterior passou).
 
 Não use dados reais de Promotores nessa homologação. Os tickets jurídicos 16 e 19 seguem pendentes; nao inicie coleta de localização com pessoas reais ate registrar as aprovações.
 

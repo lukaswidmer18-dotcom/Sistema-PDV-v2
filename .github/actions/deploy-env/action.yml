@@ -1,0 +1,60 @@
+name: deploy-env
+description: >-
+  Publica um ambiente: build, migrations nos bancos D1 (controle primeiro, para na primeira falha) e depois o Worker.
+  Ação composta e local: só roda dentro de um job que já declarou `environment:`, que é quem guarda e libera os segredos.
+
+inputs:
+  mode:
+    description: staging ou production
+    required: true
+  cloudflare-api-token:
+    description: Token da Cloudflare do ambiente (segredo do Environment do GitHub)
+    required: true
+  cloudflare-account-id:
+    description: Id da conta Cloudflare
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check mode
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        case "$MODE" in
+          staging|production) ;;
+          *) echo "mode inválido: use staging ou production." >&2; exit 1 ;;
+        esac
+
+    - name: Set up Node.js
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 24
+        cache: npm
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
+
+    - name: Build
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: node node_modules/cf/bin/cf build --mode "$MODE"
+
+    - name: Migrate D1 databases
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+      run: node scripts/migrate-d1.mjs --mode "$MODE"
+
+    - name: Deploy Worker
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+      run: node node_modules/cf/bin/cf deploy --prebuilt --mode "$MODE"
