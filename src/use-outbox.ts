@@ -4,7 +4,7 @@ import { countToSend, type QueueRecord } from "./offline-queue";
 import { getQueueStorage } from "./offline-queue-idb";
 import { migrateLegacyQueues, settleWithin } from "./offline-queue-migration";
 import { OfflineQueue, type QueueStorage } from "./offline-queue-store";
-import { pendingItems, pendingPhotos, toAddInput, type EnqueueInput, type QueuedPhoto } from "./offline-queue-view";
+import { pendingItems, pendingPhotos, pendingRemovals, toAddInput, type EnqueueInput, type QueuedPhoto, type QueuedRemoval } from "./offline-queue-view";
 import { openLegacyPhotoSource } from "./legacy-photo-outbox";
 import { QueueOutboxStore, type OutboxStore } from "./photo-outbox";
 import { browserStorage, type PendingItem } from "./promoter-drafts";
@@ -13,6 +13,7 @@ import { getDeviceKeyStorage } from "./device-key-idb";
 import { pendingFromEarlierDays } from "./package-age";
 import { SendGate, logQueueProblem, sendQueue, webLockFor, type SendSummary, type SendTrigger } from "./queue-sender";
 import { readClockOffset } from "./server-clock";
+import { countSendable, queueBytes, readLastSend, writeLastSend } from "./queue-status";
 
 export type { EnqueueInput, SendSummary, SendTrigger };
 
@@ -21,8 +22,14 @@ export type Outbox = {
   items: PendingItem[];
   /** As fotos ainda não confirmadas, inclusive as recusadas que esperam decisão. */
   photos: QueuedPhoto[];
-  /** Tudo o que o servidor ainda não confirmou, fotos incluídas: o número do chip "N a enviar". */
+  /** Pedidos de remoção ainda não confirmados (nascem ao descartar o que o servidor pode já ter recebido); contam no chip e aparecem na tela Envios. */
+  removals: QueuedRemoval[];
+  /** Tudo o que o servidor ainda não confirmou, fotos e remoções incluídas: o número do chip "N a enviar". */
   count: number;
+  /** Bytes que a fila ocupa no aparelho agora (registros e fotos guardados), para os limites de 150 e 300 MB. */
+  bytes: number;
+  /** Quando o último envio chegou ao servidor neste aparelho (ISO), ou `null` se nunca houve. */
+  lastSentAt: string | null;
   /** A fila já foi lida do aparelho (e as caixas antigas convertidas). Antes disso `items` e `count` ainda estão vazios. */
   ready: boolean;
   resending: boolean;
@@ -46,6 +53,8 @@ export type Outbox = {
   resend: (trigger?: SendTrigger) => Promise<SendSummary | null>;
   /** As fotos ainda não confirmadas, lidas da fila agora (e não do último render): para quem acabou de esperar um envio e precisa do que ficou. */
   readPhotos: () => Promise<QueuedPhoto[]>;
+  /** Quantos registros o envio ainda vai mandar (salvos ou em envio), lidos da fila agora; recusados e "com problema" não entram. */
+  sendableNow: () => Promise<number>;
   /** Quantos registros ainda não confirmados são de dias anteriores a `today` (dia local da Região), lidos da fila agora. */
   earlierDaysPending: (today: string, timeZone: string) => Promise<number>;
 };
@@ -118,6 +127,7 @@ export function useOutbox(userId: string): Outbox {
   const [ready, setReady] = useState(false);
   const [problem, setProblem] = useState("");
   const [resending, setResending] = useState(false);
+  const [lastSent, setLastSent] = useState<{ userId: string; value: string | null }>(() => ({ userId, value: readLastSend(browserStorage(), userId) }));
   // Um controle de envio por fila (por usuário): guardado em ref, e não em memo, porque o React pode descartar um memo e o controle tem estado (espera, pausa).
   const gateRef = useRef<{ queue: OfflineQueue; gate: SendGate } | null>(null);
   if (!gateRef.current || gateRef.current.queue !== queue) gateRef.current = { queue, gate: new SendGate() };
@@ -162,6 +172,10 @@ export function useOutbox(userId: string): Outbox {
   const items = useMemo(() => pendingItems(records), [records]);
   const photos = useMemo(() => pendingPhotos(records), [records]);
   const count = useMemo(() => countToSend(records), [records]);
+  const removals = useMemo(() => pendingRemovals(records), [records]);
+  const bytes = useMemo(() => queueBytes(records), [records]);
+  // Trocou o usuário: no mesmo render já vale o horário do novo, sem mostrar o do anterior.
+  const lastSentAt = lastSent.userId === userId ? lastSent.value : readLastSend(browserStorage(), userId);
 
   const enqueue = useCallback(async (input: EnqueueInput): Promise<boolean> => {
     await loaded.current;
@@ -207,13 +221,23 @@ export function useOutbox(userId: string): Outbox {
       } finally {
         if (started && mounted.current) setResending(false);
       }
+      // Algo que o servidor aceitou (ou já tinha) é o último envio que chegou.
+      if (summary && summary.sent + summary.already > 0) {
+        const stamp = writeLastSend(browserStorage(), userId, new Date());
+        if (mounted.current && activeQueue.current === queue) setLastSent({ userId, value: stamp });
+      }
       if (summary || !waits || !gate.isRunning || attempt >= MAX_WAIT_ROUNDS - 1) return summary;
     }
-  }, [queue, gate, lock, isCurrent]);
+  }, [queue, gate, lock, isCurrent, userId]);
 
   const readPhotos = useCallback(async (): Promise<QueuedPhoto[]> => {
     await loaded.current;
     return pendingPhotos((await queue.load()).records);
+  }, [queue]);
+
+  const sendableNow = useCallback(async (): Promise<number> => {
+    await loaded.current;
+    return countSendable((await queue.load()).records);
   }, [queue]);
 
   const earlierDaysPending = useCallback(async (today: string, timeZone: string): Promise<number> => {
@@ -221,5 +245,5 @@ export function useOutbox(userId: string): Outbox {
     return pendingFromEarlierDays((await queue.load()).records, today, timeZone);
   }, [queue]);
 
-  return { items, photos, count, ready, resending, persistent: queue.persistent, problem, photoStore, enqueue, discard, retry, resend, readPhotos, earlierDaysPending };
+  return { items, photos, removals, count, bytes, lastSentAt, ready, resending, persistent: queue.persistent, problem, photoStore, enqueue, discard, retry, resend, readPhotos, sendableNow, earlierDaysPending };
 }

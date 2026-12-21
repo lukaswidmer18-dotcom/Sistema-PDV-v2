@@ -10,7 +10,7 @@ export function StatusStrip({ gps, pendingCount, onOpenPending }: StripProps) {
   if (!description.chip && pendingCount === 0) return null;
   return <div className="promoter-status-strip">
     {description.chip ? <span className={`status-pill tone-${description.tone}`} role="status" title={description.detail}><MapPin size={14} aria-hidden="true" />{description.chip}</span> : null}
-    {pendingCount > 0 ? <button className="status-pill tone-pending" type="button" onClick={onOpenPending} aria-label={`${pendingChipLabel(pendingCount)}. Abrir envios guardados`}><CloudUpload size={14} aria-hidden="true" /><span className="pill-count" key={pendingCount}>{pendingChipLabel(pendingCount)} · Reenviar</span></button> : null}
+    {pendingCount > 0 ? <button className="status-pill tone-pending" type="button" onClick={onOpenPending} aria-label={`${pendingChipLabel(pendingCount)}. Abrir envios guardados`}><CloudUpload size={14} aria-hidden="true" /><span className="pill-count" key={pendingCount}>{pendingChipLabel(pendingCount)} · Ver envios</span></button> : null}
   </div>;
 }
 

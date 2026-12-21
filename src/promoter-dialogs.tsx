@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { AlertTriangle, CloudUpload, RefreshCw, Trash2, X } from "lucide-react";
-import type { QueuedPhoto } from "./offline-queue-view";
+import { AlertTriangle, Check, Clock, CloudUpload, RefreshCw, Trash2, X } from "lucide-react";
+import type { QueuedPhoto, QueuedRemoval } from "./offline-queue-view";
 import type { PendingItem } from "./promoter-drafts";
+import { itemSendState, sendStateInfo, type SendIcon, type StorageNotice } from "./queue-status";
 import type { StartJustificationKind } from "./route-order";
 import { useBackLayer } from "./use-back-layer";
 import { useShake } from "./use-motion-cues";
@@ -131,39 +132,84 @@ type PendingSheetProps = {
   items: PendingItem[];
   /** Fotos guardadas neste aparelho que o servidor ainda não confirmou; as recusadas podem ser descartadas aqui. */
   photos: QueuedPhoto[];
+  /** Pedidos de remoção ainda não confirmados: contam no chip, então precisam estar na lista. */
+  removals: QueuedRemoval[];
   /** Aviso sobre a fila guardada neste aparelho (item ilegível, armazenamento que não é durável). */
   warning: string;
+  /** A fila foi lida por inteiro e sem item ilegível: só então a tela pode afirmar "Tudo enviado". */
+  settled: boolean;
+  /** A fila ainda está sendo lida do aparelho. */
+  loading: boolean;
   resending: boolean;
   online: boolean;
   notice: string;
+  /** "Último envio às hh:mm"; vazio se este aparelho ainda não enviou nada. */
+  lastSend: string;
+  /** Quanto a fila ocupa no aparelho e o aviso de espaço (vazio abaixo de 150 MB). */
+  storage: StorageNotice;
   onResend: () => void;
   /** Devolve à fila um item "com problema" para o envio tentar de novo. */
   onRetry: (item: { id: string; label: string }) => void;
-  onDiscard: (item: { id: string; label: string; problem?: boolean }) => void;
+  onDiscard: (item: { id: string; label: string; problem?: boolean; rejected?: boolean; registered?: boolean }) => void;
   onClose: () => void;
 };
 
+const STATE_ICONS: Record<SendIcon, typeof Clock> = { clock: Clock, cloud: CloudUpload, check: Check, alert: AlertTriangle };
+
+type Flags = { rejected?: boolean; problem?: boolean };
+
+/**
+ * O estado que a tela mostra. A fila não grava "enviando" (um registro em voo continua "salvo" até o servidor responder), então, enquanto um ciclo
+ * roda, o que ele vai mandar aparece como enviando.
+ */
+const displayState = (item: Flags, resending: boolean) => itemSendState({ ...item, sending: resending && !item.rejected && !item.problem });
+
+/** O ícone do estado do item: relógio (salvo), nuvem (enviando), check (confirmado) ou alerta (recusado, com problema). */
+function StateIcon({ item, resending }: { item: Flags; resending: boolean }) {
+  const Icon = STATE_ICONS[sendStateInfo(displayState(item, resending)).icon];
+  return <Icon size={18} aria-hidden="true" />;
+}
+
 const kindLabel = (item: PendingItem) => item.kind === "form-record" ? "Registro" : item.kind === "checklist-answer" ? "Resposta do Checklist" : item.kind === "finish" ? "Encerramento" : "Encerramento como incompleta";
 
-export function PendingSheet({ items, photos, warning, resending, online, notice, onResend, onRetry, onDiscard, onClose }: PendingSheetProps) {
-  const total = items.length + photos.length;
-  const sendable = items.some((item) => !item.rejected && !item.problem) || photos.some((photo) => !photo.rejected);
-  return <PromoterModal eyebrow="Envios" title={total ? `${total} a enviar` : "Nada a enviar"} onClose={onClose}>
-    <p>O que não chegou ao servidor fica guardado neste aparelho. Reenvie quando houver conexão; nada é apagado sozinho.</p>
+type RowActionsProps = { label: string; flags: Flags; resending: boolean; online: boolean; onRetry?: () => void; onDiscard: () => void };
+
+/** Os botões de um item parado: "Tentar de novo" (só com problema) e "Dispensar aviso" (recusado) ou "Descartar" (com problema). */
+function RowActions({ label, flags, resending, online, onRetry, onDiscard }: RowActionsProps) {
+  if (!flags.rejected && !flags.problem) return null;
+  return <div className="pending-actions">
+    {flags.problem && onRetry ? <button className="ghost-button" type="button" aria-label={`Tentar de novo: ${label}`} onClick={onRetry} disabled={resending || !online}><RefreshCw size={16} aria-hidden="true" />Tentar de novo</button> : null}
+    <button className="ghost-button" type="button" aria-label={flags.rejected ? `Dispensar aviso: ${label}` : `Descartar: ${label}`} onClick={onDiscard}><Trash2 size={16} aria-hidden="true" />{flags.rejected ? "Dispensar aviso" : "Descartar"}</button>
+  </div>;
+}
+
+export function PendingSheet({ items, photos, removals, warning, settled, loading, resending, online, notice, lastSend, storage, onResend, onRetry, onDiscard, onClose }: PendingSheetProps) {
+  const total = items.length + photos.length + removals.length;
+  const moving = (flags: Flags) => !flags.rejected && !flags.problem;
+  const sendable = items.some(moving) || photos.some(moving) || removals.some(moving);
+  const title = total ? `${total} a enviar` : loading ? "Lendo a fila..." : settled ? "Tudo enviado" : "Nada a enviar";
+  const lead = total
+    ? "O que não chegou ao servidor fica guardado neste aparelho. Envie quando houver conexão; nada é apagado sozinho."
+    : loading ? "Conferindo o que está guardado neste aparelho." : settled ? "Tudo o que você registrou já chegou ao servidor." : "Não há envio a mostrar, mas o aviso abaixo diz o que ficou guardado neste aparelho.";
+  return <PromoterModal eyebrow="Envios" title={title} onClose={onClose}>
+    <p>{lead}</p>
+    {lastSend ? <p className="form-note" role="status">{lastSend}</p> : null}
+    {storage.level !== "ok" ? <p className={storage.level === "blocked" ? "form-error" : "form-note"} role={storage.level === "blocked" ? "alert" : "status"}>{storage.message}</p> : null}
     {warning ? <p className="form-error" role="alert">{warning}</p> : null}
     {notice ? <p className="form-note" role="status">{notice}</p> : null}
     {total ? <ul className="pending-list">{items.map((item) => <li key={item.id} className={item.rejected || item.problem ? "rejected" : ""}>
-      {item.rejected || item.problem ? <AlertTriangle size={18} aria-hidden="true" /> : <CloudUpload size={18} aria-hidden="true" />}
-      <div><strong>{item.label}</strong><span>{kindLabel(item)} · {item.rejected ? "recusado pelo servidor" : item.problem ? "com problema, fora da fila" : "a enviar"}</span>{item.error ? <small>{item.error}</small> : null}</div>
-      {item.rejected || item.problem ? <div className="pending-actions">
-        {item.problem ? <button className="ghost-button" type="button" aria-label={`Tentar de novo: ${item.label}`} onClick={() => onRetry(item)} disabled={resending || !online}><RefreshCw size={16} aria-hidden="true" />Tentar de novo</button> : null}
-        <button className="ghost-button" type="button" aria-label={`Descartar: ${item.label}`} onClick={() => onDiscard(item)}><Trash2 size={16} aria-hidden="true" />Descartar</button>
-      </div> : null}
-    </li>)}{photos.map((photo) => <li key={photo.id} className={photo.rejected ? "rejected" : ""}>
-      {photo.rejected ? <AlertTriangle size={18} aria-hidden="true" /> : <CloudUpload size={18} aria-hidden="true" />}
-      <div><strong>{photo.label}</strong><span>Foto · {photo.rejected ? "recusada pelo servidor" : "a enviar"}</span>{photo.error ? <small>{photo.error}</small> : null}</div>
-      {photo.rejected ? <button className="ghost-button" type="button" onClick={() => onDiscard(photo)}><Trash2 size={16} aria-hidden="true" />Descartar</button> : null}
+      <StateIcon item={item} resending={resending} />
+      <div><strong>{item.label}</strong><span>{kindLabel(item)} · {sendStateInfo(displayState(item, resending)).text}</span>{item.error ? <small>{item.rejected ? `Motivo: ${item.error}` : item.error}</small> : null}</div>
+      <RowActions label={item.label} flags={item} resending={resending} online={online} onRetry={() => onRetry(item)} onDiscard={() => onDiscard(item)} />
+    </li>)}{photos.map((photo) => <li key={photo.id} className={photo.rejected || photo.problem ? "rejected" : ""}>
+      <StateIcon item={photo} resending={resending} />
+      <div><strong>{photo.label}</strong><span>Foto · {sendStateInfo(displayState(photo, resending)).text}</span>{photo.error ? <small>{photo.rejected ? `Motivo: ${photo.error}` : photo.error}</small> : null}</div>
+      <RowActions label={photo.label} flags={photo} resending={resending} online={online} onRetry={() => onRetry(photo)} onDiscard={() => onDiscard(photo)} />
+    </li>)}{removals.map((removal) => <li key={removal.id} className={removal.rejected || removal.problem ? "rejected" : ""}>
+      <StateIcon item={removal} resending={resending} />
+      <div><strong>{removal.label}</strong><span>Remoção pedida ao servidor · {sendStateInfo(displayState(removal, resending)).text}</span>{removal.error ? <small>{removal.rejected ? `Motivo: ${removal.error}` : removal.error}</small> : null}</div>
+      <RowActions label={removal.label} flags={removal} resending={resending} online={online} onRetry={() => onRetry(removal)} onDiscard={() => onDiscard(removal)} />
     </li>)}</ul> : null}
-    {sendable ? <button className="primary-button full-width" type="button" onClick={onResend} disabled={resending || !online}>{resending ? "Enviando..." : online ? "Reenviar agora" : "Sem conexão"}</button> : null}
+    {sendable ? <button className="primary-button full-width" type="button" onClick={onResend} disabled={resending || !online}>{resending ? "Enviando..." : online ? "Enviar agora" : "Sem conexão"}</button> : null}
   </PromoterModal>;
 }

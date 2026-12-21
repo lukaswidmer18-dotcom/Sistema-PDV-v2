@@ -12,6 +12,7 @@ import { RouteTab } from "./promoter-route-tab";
 import { JourneyTab } from "./promoter-journey-tab";
 import { HistoryTab } from "./promoter-history-tab";
 import { ProfileTab } from "./promoter-profile-tab";
+import { lastSendLabel } from "./queue-status";
 import { ConsentTermScreen } from "./consent-term-screen";
 
 export function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onLogout: () => void; offlineStart?: boolean }) {
@@ -53,6 +54,8 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
     outdated,
     applyUpdate,
     showIosNotice,
+    queueStorage,
+    timeZone,
   } = view;
   // "Uma vez": o aviso vale para esta abertura e já fica marcado ao aparecer, mesmo que a pessoa feche o app sem tocar em "Entendi".
   const [iosShown] = useState(showIosNotice);
@@ -130,6 +133,25 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
             </button>
           </p>
         ) : null}
+        {queueStorage.level === "warn" || (queueStorage.level === "blocked" && tab !== "Rota") ? (
+          <>
+            <p className={queueStorage.level === "blocked" ? "form-error" : "form-note"} role={queueStorage.level === "blocked" ? "alert" : "status"}>
+              {queueStorage.message}
+            </p>
+            <p className="form-note">
+              <button
+                className="link-button inline"
+                type="button"
+                onClick={() => {
+                  setPendingNotice("");
+                  setShowPending(true);
+                }}
+              >
+                Ver envios
+              </button>
+            </p>
+          </>
+        ) : null}
         <ErrorNotice error={topError} />
         {notice ? (
           <p className="form-note" role="status">
@@ -185,10 +207,15 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
         <PendingSheet
           items={outbox.items}
           photos={outbox.photos}
+          removals={outbox.removals}
+          settled={outbox.ready && !outbox.problem}
+          loading={!outbox.ready}
           warning={[outbox.problem, outbox.persistent ? "" : "Este navegador não guarda a fila em disco: o que está a enviar se perde se você fechar o app. Envie antes de sair."].filter(Boolean).join(" ")}
           resending={outbox.resending}
           online={online}
           notice={pendingNotice}
+          lastSend={lastSendLabel(outbox.lastSentAt, new Date(), timeZone ?? "America/Sao_Paulo")}
+          storage={queueStorage}
           onResend={() => void resendPending()}
           onRetry={(item) => void retryPending(item)}
           onDiscard={(item) => void discardPending(item)}

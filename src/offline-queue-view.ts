@@ -25,12 +25,23 @@ export function pendingItems(records: readonly QueueRecord[]): PendingItem[] {
 }
 
 /** `registered`: o servidor já tem o registro da foto e faltam só os bytes. */
-export type QueuedPhoto = { id: string; visitId: string; label: string; rejected: boolean; registered: boolean; error?: string };
+export type QueuedPhoto = { id: string; visitId: string; label: string; rejected: boolean; registered: boolean; problem: boolean; error?: string };
 
 /** As fotos ainda não confirmadas, na ordem da fila; as recusadas ficam marcadas para a pessoa decidir descartar. */
 export function pendingPhotos(records: readonly QueueRecord[]): QueuedPhoto[] {
   return orderQueue(records.filter((record) => record.kind === "photo" && record.state !== "confirmed")).map((record) => ({
     id: record.id, visitId: record.visitId, label: record.label, rejected: record.state === "rejected", registered: record.registered === true,
+    problem: record.state === "problem",
+    ...(record.error ? { error: record.error } : {}),
+  }));
+}
+
+/** Pedido de remoção ainda não confirmado (nasce ao descartar o que o servidor pode já ter recebido); aparece na tela Envios para o chip bater com a lista. */
+export type QueuedRemoval = { id: string; visitId: string; label: string; rejected: boolean; problem: boolean; error?: string };
+
+export function pendingRemovals(records: readonly QueueRecord[]): QueuedRemoval[] {
+  return orderQueue(records.filter((record) => record.kind === "remove" && record.state !== "confirmed")).map((record) => ({
+    id: record.id, visitId: record.visitId, label: record.label, rejected: record.state === "rejected", problem: record.state === "problem",
     ...(record.error ? { error: record.error } : {}),
   }));
 }

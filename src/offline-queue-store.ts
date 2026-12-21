@@ -105,6 +105,13 @@ export type AddInput = {
   legacy?: { id: string; at: Date };
 };
 
+/** O limite de armazenamento soma `payload.byteSize` das fotos: se quem guardou não o informou (ou informou lixo), vale o tamanho dos bytes de fato guardados. */
+function withStoredSize(input: AddInput): Record<string, unknown> {
+  const size = input.payload.byteSize;
+  const valid = typeof size === "number" && Number.isFinite(size) && size > 0;
+  return input.blob && !valid ? { ...input.payload, byteSize: input.blob.byteLength } : input.payload;
+}
+
 export type QueueDeps = {
   storage: QueueStorage;
   userId: string;
@@ -234,7 +241,7 @@ export class OfflineQueue {
       const existing = await this.allRecords();
       const [sequence, order] = [await this.storage.nextCounter(`seq:${input.visitId}`), await this.storage.nextCounter(`order:${this.userId}`)];
       const record = buildRecord({
-        id: input.id ?? this.newId(), userId: this.userId, visitId: input.visitId, kind: input.kind, label: input.label, payload: input.payload,
+        id: input.id ?? this.newId(), userId: this.userId, visitId: input.visitId, kind: input.kind, label: input.label, payload: withStoredSize(input),
         sequence, order, now: input.legacy?.at ?? this.now(), offset: input.legacy ? null : this.offset(),
         ...(input.state ? { state: input.state } : {}), ...(input.attempts ? { attempts: input.attempts } : {}),
         ...(input.error ? { error: input.error } : {}), ...(input.legacy ? { legacyId: input.legacy.id } : {}),

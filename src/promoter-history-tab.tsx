@@ -1,9 +1,18 @@
 import { formatDate, visitStatusLabel } from "./app-helpers";
 import { Suspense, lazy, useState } from "react";
 import { EmptyState, VisitScorePanel } from "./app-shared";
+import { visitSendStatus } from "./queue-status";
 import type { PromoterView } from "./use-promoter-app";
 
 const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
+
+/** "Enviada" só com a fila lida por inteiro e sem item ilegível; antes disso a tela não afirma nada. */
+function sendColumn(view: PromoterView, visitId: string): string {
+  const { outbox } = view;
+  if (!outbox.ready) return "—";
+  const status = visitSendStatus([...outbox.items, ...outbox.removals], outbox.photos, visitId);
+  return status.sent && outbox.problem ? "—" : status.label;
+}
 
 export function HistoryTab({ view }: { view: PromoterView }) {
   const { history, scoreVisitId, setScoreVisitId, online, loading } = view;
@@ -17,6 +26,7 @@ export function HistoryTab({ view }: { view: PromoterView }) {
               <th>PDV</th>
               <th>Data</th>
               <th>Status</th>
+              <th>Envio</th>
               <th>Caixas</th>
               <th>Nota</th>
               <th>Respostas</th>
@@ -29,6 +39,7 @@ export function HistoryTab({ view }: { view: PromoterView }) {
                 <td>{visit.pdv_name}</td>
                 <td>{formatDate(visit.started_at)}</td>
                 <td>{visitStatusLabel(visit.status)}</td>
+                <td>{sendColumn(view, visit.id)}</td>
                 <td>{visit.boxes_generated ?? "—"}</td>
                 <td>
                   {visit.status === "COMPLETED" ? (

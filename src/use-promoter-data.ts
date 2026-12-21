@@ -257,16 +257,20 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     await resendPending("manual");
   }
 
-  async function discardPending(item: { id: string; label: string; problem?: boolean }) {
+  async function discardPending(item: { id: string; label: string; problem?: boolean; rejected?: boolean; registered?: boolean }) {
+    // Recusa já lida: o aviso sai da tela; o servidor guarda a cópia do que recusou e o Administrador a vê.
+    const dismissal = item.rejected === true;
     const accepted = await confirm({
-      title: "Descartar este envio?",
-      description: item.problem
-        ? `${item.label}: este envio ficou com problema e não será mais enviado. O servidor pode já ter recebido parte dele; confira a Visita antes de refazer o registro.`
-        : `${item.label}: este envio não será mais enviado ao servidor. Confira a Visita e refaça o registro se precisar.`,
-      confirmLabel: "Descartar",
-      destructive: true,
+      title: dismissal ? "Dispensar este aviso?" : "Descartar este envio?",
+      description: dismissal
+        ? `${item.label}: o servidor recusou este envio e ele não entra mais na fila. O aviso sai desta tela; a cópia continua guardada no servidor com o Administrador.${item.registered ? " Como o servidor já tinha o registro da foto, o app pede a remoção dele (aparece em Envios até chegar)." : ""}`
+        : item.problem
+          ? `${item.label}: este envio ficou com problema e não será mais enviado. O servidor pode já ter recebido parte dele; confira a Visita antes de refazer o registro.`
+          : `${item.label}: este envio não será mais enviado ao servidor. Confira a Visita e refaça o registro se precisar.`,
+      confirmLabel: dismissal ? "Dispensar aviso" : "Descartar",
+      destructive: !dismissal,
     });
-    if (accepted && !(await outbox.discard(item.id))) setPendingNotice("Não foi possível descartar este envio neste aparelho. Tente de novo.");
+    if (accepted && !(await outbox.discard(item.id))) setPendingNotice(dismissal ? "Não foi possível dispensar este aviso neste aparelho. Tente de novo." : "Não foi possível descartar este envio neste aparelho. Tente de novo.");
   }
 
   async function requestLogout() {

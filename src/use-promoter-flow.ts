@@ -14,6 +14,7 @@ import { finishedMessage, hasFactsToSendBeforeFinish, photosArriving } from "./o
 import { settleWithin } from "./offline-queue-migration";
 import { previousDaysNotice } from "./package-age";
 import { promoterToday } from "./promoter-logic";
+import { journeyEndPendingNotice, storageNotice } from "./queue-status";
 
 /** `onConsentRefused`: o servidor recusou por causa do Termo de ciência; o app relê o estado do termo para mostrar a tela certa. */
 /** Quanto o início da Jornada espera o envio da pendência de dias anteriores antes de seguir sem ele. */
@@ -155,7 +156,9 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
         }
         setJourney(null);
         setLunch(null);
-        noPositionNotice(position, "Jornada encerrada.");
+        // A contagem é lida agora, depois do encerramento: o envio automático pode ter esvaziado a fila desde o toque. Só conta o que ainda vai ser enviado.
+        const left = await outbox.sendableNow().catch(() => 0);
+        noPositionNotice(position, ["Jornada encerrada.", journeyEndPendingNotice(left)].filter(Boolean).join(" "), left > 0);
         await refreshQuietly();
       } finally {
         setJourneyPhase(null);
@@ -185,6 +188,12 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
   async function start(pdvId: string, reason = ""): Promise<string | null> {
     setError("");
     setNotice("");
+    // Fila grande demais no aparelho: não inicia Visita nova, nem por uma janela de justificativa que ficou aberta. A em andamento segue.
+    const storage = storageNotice(outbox.bytes);
+    if (storage.level === "blocked") {
+      setError(storage.message);
+      return storage.message;
+    }
     if (!online) {
       const message = "Sem conexão: iniciar uma Visita exige internet.";
       setError(message);
