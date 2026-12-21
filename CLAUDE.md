@@ -16,7 +16,7 @@ A implementação inicial existe e está publicada como prévia em `workers.dev`
 - Vocabulário: `GLOSSARY.md`. Decisões de arquitetura: `docs/adr/`.
 - Antes de implementar, confira tickets e ADRs relacionados. Decisões posteriores prevalecem quando revisam decisões anteriores; registre a revisão no mapa e na ADR afetada.
 - A especificação de produto está mapeada, mas falta convertê-la em especificação técnica e tarefas de implementação.
-- Main deve receber mudanças por PR. O pipeline previsto no ticket 26 ainda não existe; não trate a ausência de checks como aprovação de testes.
+- Main deve receber mudanças por PR. **Merge na main publica sozinho em homologação e depois em produção** (`.github/workflows/deploy.yml`; decisão de 21/12/2026, revisão do ticket 26): só faça merge com os checks verdes e com migration compatível com o código antigo. Sem os segredos da Cloudflare no GitHub o deploy falha (`docs/runbooks/publicacao-automatica.md`, que também diz como proteger a main antes de criar os segredos).
 
 ## Agent skills
 

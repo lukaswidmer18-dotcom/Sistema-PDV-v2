@@ -59,6 +59,15 @@ A pesquisa mudou duas coisas já decididas: o Workers Builds não barra merge ne
 | 5. Custo acima de 80% do teto | resumo diário do nosso Worker; reforço no alerta de orçamento da Cloudflare | e-mail |
 | 6. Consulta ou exportação pesada | resumo diário do nosso Worker | e-mail |
 
+### Revisão de 21/12/2026: a main publica sozinha em homologação e em produção
+
+O dono do produto decidiu, para não ter versões diferentes entre ambientes e máquinas: **tudo que entra na `main` sobe para produção**. Isto **revisa** o item 1 da Rodada 1 (produção só por promoção manual, sem deploy direto) e a segunda metade do item 8 da Rodada 2 (workflow manual de produção). Continuam valendo: PR obrigatório com checks verdes para entrar na `main`, GitHub Actions no lugar do Workers Builds, migração antes do Worker, controle primeiro e parada na primeira falha, token da Cloudflare só nos segredos do GitHub.
+
+- **Fluxo:** push na `main` → checks (os mesmos do PR) → homologação (migrations, build, deploy) → produção (idem). Falha em um degrau impede os seguintes. Mudança só de documentação (`docs/`, `.scratch/`, `*.md`) não publica. Uma publicação por vez (`concurrency`).
+- **O que se perde:** a janela de olhar a homologação antes da produção e o roteiro em aparelho real antes de promover (item 5 da Rodada 1) deixam de ser portão; viram conferência depois. Migração que **contrai** (remove ou muda tipo) agora chega à produção junto com o código: vale a regra de expandir e contrair do item 9 (contrair só 30 dias depois, em PR à parte, e o dono revisa esse PR com atenção redobrada). O rollback (painel da Cloudflare, *Workers & Pages > sistema-pdv-v2 > Deployments*, ou `wrangler rollback`) desfaz o Worker, não o banco; o CLI `cf` não tem atalho de rollback.
+- **Implementação:** `.github/workflows/deploy.yml`, a ação `.github/actions/deploy-env`, `scripts/migrate-d1.mjs` e a trava `npm run check:migrations` (da migration 0049 em diante, comando que apaga ou renomeia exige a linha `-- destructive-ok: <motivo>`). Os segredos da Cloudflare ficam nos Environments `staging` e `production` do GitHub, presos ao ramo `main`, e a `main` precisa estar protegida antes de criá-los; passo a passo em `docs/runbooks/publicacao-automatica.md`. Sem os segredos o deploy falha e os checks seguem normais. Revisão de segurança independente feita antes do PR.
+- **Dados reais:** a regra não muda o aviso do mapa: produção ainda não está pronta para dados reais de Promotores (tickets 16 e 19 pendentes).
+
 ### Pendências e riscos registrados
 
 - **Pipeline não testado.** O fluxo do item 8 (deploy por Actions em `workers.dev`, `migrations apply --remote` em 2 bancos, migração que falha, `wrangler rollback`, restauração por Time Travel) e o escopo mínimo do token da Cloudflare só se confirmam com teste real: vai para o teste 9 do ticket 17.

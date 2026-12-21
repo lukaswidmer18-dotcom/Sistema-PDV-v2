@@ -1,0 +1,66 @@
+name: deploy
+
+# Tudo que entra na main sobe sozinho: checks, depois homologação, depois produção (decisão de 21/12/2026, revisa o ticket 26).
+# Falhou um degrau, os seguintes não rodam. Mudança só de documentação não publica (evita versão nova do Worker sem código novo).
+# Os segredos da Cloudflare ficam nos Environments `staging` e `production` do GitHub, restritos ao ramo main
+# (docs/runbooks/publicacao-automatica.md). Nada aqui usa segredo do repositório.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - ".scratch/**"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+# Uma publicação por vez, na ordem de chegada; nunca cancela uma que já começou a migrar bancos.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+env:
+  CF_SEND_TELEMETRY: "false"
+
+jobs:
+  verify:
+    name: verify
+    uses: ./.github/workflows/quality.yml
+
+  staging:
+    name: staging
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Deploy staging
+        uses: ./.github/actions/deploy-env
+        with:
+          mode: staging
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  production:
+    name: production
+    needs: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Deploy production
+        uses: ./.github/actions/deploy-env
+        with:
+          mode: production
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
