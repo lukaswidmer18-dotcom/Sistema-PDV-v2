@@ -6,7 +6,7 @@
 
 ## 1. Estado atual
 
-O Worker de produção esta em `https://sistema-pdv-v2.lukaswidmer18.workers.dev`, versao `d34c1c22-abb9-4728-9290-bc8291e80cd1`; `/api/health` responde com D1 conectado. A homologação separada esta em `https://sistema-pdv-v2-staging.lukaswidmer18.workers.dev`.
+O Worker de produção esta em `https://sistema-pdv-v2.lukaswidmer18.workers.dev`, versao `ee6252b9-de9c-40a1-b971-a6bd7494c2a9` (publicada em 20/12/2026 a partir da `main` em `2516ccd`; antes estava na `d34c1c22…` de 11/12), com as migrations 0001 a 0047 (sem 0025) no banco de controle e no da Empresa Teste. Esse deploy exigiu o segredo `USER_MFA_ENCRYPTION_KEY` no Worker, gravado antes (`verificacao-em-duas-etapas.md`); a cópia da chave fica com o dono do produto. Nenhuma tela foi aberta com usuário logado depois do deploy. A homologação separada esta em `https://sistema-pdv-v2-staging.lukaswidmer18.workers.dev`, versao `e2d1bc31-caef-4777-8f04-7d4f28b20062`, da mesma `main`.
 
 Já existem:
 
