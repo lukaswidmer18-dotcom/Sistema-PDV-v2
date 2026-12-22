@@ -3,7 +3,7 @@
 ## Configuração e segurança
 
 1. Use `MASTER_BOOTSTRAP_SECRET` apenas para criar a primeira conta Master e remova esse segredo do Worker depois do cadastro.
-2. Aplique as migracoes `0010_master_customer_center.sql` ate `0015_require_bootstrap_master_password_change.sql` no D1 de controle. Em cada D1 operacional novo, aplique o conjunto `0001_initial.sql` ate `0015_require_bootstrap_master_password_change.sql`.
+2. As migrações são aplicadas por `scripts/migrate-d1.mjs` (o deploy automático roda o script; ver `publicacao-automatica.md`): ele aplica o que falta no banco de controle e em cada D1 de Empresa registrado em `db/company-databases.json`. Não aplique migration à mão.
 3. A senha definida no bootstrap e temporaria. Contas Master adicionais e redefinicoes tambem recebem um codigo temporario, valido por 7 dias e exibido uma unica vez. O primeiro login obriga a criar uma senha pessoal antes de abrir a Central.
 4. A recuperacao e assistida: outro Master ativo gera o codigo na Central e o entrega ao titular por um canal externo. O titular entra com o proprio nome e o codigo no campo de senha. Nao ha envio automatico de e-mail neste fluxo.
 5. Depois da troca, o login normal usa nome e senha pessoal, sem codigo adicional.
@@ -12,13 +12,31 @@
 
 O D1 de controle guarda Clientes, Empresas, autenticação, sessões e auditoria Master. Cada D1 operacional guarda os cadastros e a execução de uma Empresa. A sessão autenticada determina a Empresa; a API deriva o nome do binding pelo ID interno e não aceita ID de banco enviado pelo navegador.
 
-Na Central, cadastre um Cliente e uma Empresa. Para cada Empresa:
+### Homologação e produção são ambientes separados
 
-1. Crie um D1 no mesmo ambiente Cloudflare e aplique as migrações `0001_initial.sql` até `0014_master_temporary_password.sql`, em ordem.
-2. Insira o espelho local da Empresa no D1 operacional: `INSERT INTO customers (id,name) VALUES ('legacy-' || '<COMPANY_ID>','<CUSTOMER_NAME>');` e `INSERT INTO companies (id,name,customer_id) VALUES ('<COMPANY_ID>','<COMPANY_NAME>','legacy-' || '<CUSTOMER_ID>');`. Use os IDs e nomes exatos da Central.
-3. Registre o binding no repositório: `node scripts/register-company-d1.mjs <production|staging> <COMPANY_ID> <D1_NAME> <D1_ID>`. Revise `db/company-databases.json`, faça commit e publique o Worker do ambiente.
-4. Na Central Master, selecione **Validar banco**. A API confere binding, tabelas e Empresa local antes de marcar o banco como pronto.
-5. Crie o primeiro Admin e, depois, habilite o suporte para a Empresa.
+Cada ambiente tem o próprio banco de controle, os próprios Masters e as próprias Empresas, **com IDs diferentes** (o Sabor da Terra - Campinas é `a3f0fc16-…` na homologação e `f3c09926-…` em produção). Nada se copia sozinho: Cliente, Empresa, banco, usuários e dados de teste feitos na homologação **não existem em produção**. Se a Empresa vai operar nos dois, repita o ciclo abaixo em cada um, usando os IDs e nomes da Central **daquele** ambiente. Foi assim que o Sabor da Terra apareceu em produção pedindo "Validar banco" e sem os dados de teste que já estavam na homologação.
+
+### Ciclo por Empresa
+
+Na Central do ambiente, cadastre um Cliente e uma Empresa. Para cada Empresa:
+
+1. Crie o D1 no mesmo ambiente Cloudflare (`cf d1 create`, nome `sistema-pdv-v2-<prod|stg>-<empresa>`). Não aplique migration à mão: o passo 3 faz isso.
+2. Registre o binding no repositório: `node scripts/register-company-d1.mjs <production|staging> <COMPANY_ID> <D1_NAME> <D1_ID>`. O `COMPANY_ID` é o da Central do **mesmo** ambiente. Revise `db/company-databases.json`.
+3. Crie o esquema: `node scripts/migrate-d1.mjs --mode <production|staging>`. Só aplica o que falta, banco de controle primeiro; os bancos que já estão em dia aparecem como "em dia".
+4. Insira o espelho local da Empresa no D1 operacional, com os IDs e nomes exatos da Central: `INSERT INTO customers (id,name) VALUES ('legacy-' || '<CUSTOMER_ID>','<CUSTOMER_NAME>');` e `INSERT INTO companies (id,name,customer_id) VALUES ('<COMPANY_ID>','<COMPANY_NAME>','legacy-' || '<CUSTOMER_ID>');`. Os dois usam o **ID do Cliente** (a Empresa referencia o Cliente espelho; usar o ID da Empresa no primeiro comando quebra a chave estrangeira).
+5. Faça commit e PR do `db/company-databases.json`. O merge publica na homologação e depois em produção; o binding só passa a existir no Worker depois desse deploy.
+6. Na Central Master do ambiente, selecione **Validar banco**. A API confere binding, tabelas e Empresa local antes de marcar o banco como pronto. Sem o passo 5 publicado ela recusa com "Binding da Empresa não está incluído nesta versão do Worker".
+7. Crie o primeiro Admin e, depois, habilite o suporte para a Empresa.
+
+### Copiar dados de teste de um ambiente para outro
+
+Só quando a pessoa pediu. Ensaie com leitura primeiro (dry-run) e confira as contagens por tabela no fim. Armadilhas já encontradas:
+
+- **IDs trocam.** Substitua o ID da Empresa e o `legacy-<CUSTOMER_ID>` do Cliente espelho em todas as colunas de texto. Ordem de inserção respeita as chaves estrangeiras: Cliente, Empresa, regiões, usuários, produtos, PDVs, checklist, Rotas, Jornadas, Visitas, eventos, fotos, localização, termo e aceites. `visits.package_id` aponta para `field_packages`; sem copiar o pacote, grave `NULL`.
+- **Login lê do controle.** Cada usuário copiado também precisa de uma linha em `auth_users` do banco de controle de destino, com o `company_id` novo. As senhas copiadas valem as mesmas da origem; em produção prefira senhas provisórias novas.
+- **Bytes de foto são imutáveis.** Os triggers `visit_photo_blobs_no_update` e `visit_photo_blobs_delete_only_when_photo_not_kept` proíbem `UPDATE` e apagar a foto de uma visita mantida. Grave a linha de `visit_photo_blobs` completa num único `INSERT`; foto truncada não se conserta sem desfazer a cópia.
+- **Limites do D1 via CLI.** O argumento da linha de comando do Windows aceita cerca de 32 mil caracteres e um `SELECT` composto aceita 5 termos. Para um texto grande, grave pedaços de ~12 mil caracteres numa tabela temporária e faça `INSERT … SELECT group_concat(part, '') FROM (SELECT part FROM <tabela> ORDER BY i)`; depois apague a tabela temporária e confira o SHA-256 dos bytes contra `visit_photos.sha256`.
+- **Desfazer uma cópia que falhou no meio.** Anote antes `cf d1 time-travel get-bookmark <D1_ID>`. Para voltar o banco a um instante anterior à escrita: `cf d1 time-travel restore <D1_ID> --timestamp <ISO-8601 UTC>`; o resultado traz o `previous_bookmark`, que desfaz o próprio restore. Só use num banco que ainda não opera.
 
 Para mover dados de um D1 compartilhado, exporte e importe mantendo IDs e ordem das dependências. Ensaie em staging e confira login, usuários, Rotas, Visitas, fotos e GPS antes do corte.
 
