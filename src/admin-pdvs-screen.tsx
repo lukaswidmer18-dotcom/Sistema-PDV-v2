@@ -6,10 +6,13 @@ import { parseLatLng } from "./pdv-coordinates";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { CoordinatesField, PdvCoordinatesCell } from "./pdv-coordinates-field";
 import { Plus } from "lucide-react";
+import { ListPager, ListSearch } from "./list-pager";
+import { usePagedList } from "./use-paged-list";
 
 export function PdvsScreen() {
   const { confirm, dialog } = useSystemConfirm();
-  const [rows, setRows] = useState<Pdv[]>([]);
+  const list = usePagedList<Pdv>("/api/pdvs", "pdvs");
+  const rows = list.rows;
   const [regions, setRegions] = useState<Region[]>([]);
   const [form, setForm] = useState({
     name: "",
@@ -23,18 +26,14 @@ export function PdvsScreen() {
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function load() {
-    const [pdvData, regionData] = await Promise.all([
-      requestJson<{ pdvs: Pdv[] }>("/api/pdvs"),
-      requestJson<{ regions: Region[] }>("/api/regions"),
-    ]);
-    setRows(pdvData.pdvs);
-    setRegions(regionData.regions);
-    const activeRegion = regionData.regions.find((region) => region.active);
-    if (!form.regionId && activeRegion) setForm((current) => ({ ...current, regionId: activeRegion.id }));
-  }
   useEffect(() => {
-    load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar PDVs"));
+    requestJson<{ regions: Region[] }>("/api/regions")
+      .then((regionData) => {
+        setRegions(regionData.regions);
+        const activeRegion = regionData.regions.find((region) => region.active);
+        if (activeRegion) setForm((current) => (current.regionId ? current : { ...current, regionId: activeRegion.id }));
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar as Regiões"));
   }, []);
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -52,7 +51,7 @@ export function PdvsScreen() {
         body: JSON.stringify(parsed.kind === "ok" ? { ...fields, latitude: parsed.latitude, longitude: parsed.longitude } : fields),
       });
       setForm((current) => ({ ...current, name: "", clifor: "", address: "", city: "", state: "", coordinates: "" }));
-      await load();
+      list.showMatching(fields.clifor);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao criar PDV");
     } finally {
@@ -88,7 +87,7 @@ export function PdvsScreen() {
         method: "PATCH",
         body: JSON.stringify({ regionId, confirmedRouteStopIds: impact.routeStops.map((stop) => stop.route_stop_id) }),
       });
-      await load();
+      list.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao atualizar a Região do PDV");
     }
@@ -97,19 +96,19 @@ export function PdvsScreen() {
     setError("");
     try {
       await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify({ pdvClass }) });
-      await load();
+      list.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao atualizar a Classe do PDV");
     }
   }
   async function saveCoordinates(id: string, coordinates: { latitude: number; longitude: number } | null) {
     await requestJson(`/api/pdvs/${id}`, { method: "PATCH", body: JSON.stringify(coordinates ?? { latitude: null, longitude: null }) });
-    await load();
+    list.reload();
   }
   async function deactivate(id: string) {
     try {
       await requestJson(`/api/pdvs/${id}`, { method: "DELETE" });
-      await load();
+      list.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao desativar PDV");
     }
@@ -165,7 +164,8 @@ export function PdvsScreen() {
           Adicionar PDV
         </button>
       </form>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error || list.error} />
+      <ListSearch label="Buscar PDV (nome, Clifor, cidade ou endereço)" value={list.search} onChange={list.setSearch} />
       <div className="table-wrap pdv-table">
         <table>
           <thead>
@@ -234,8 +234,11 @@ export function PdvsScreen() {
             ))}
           </tbody>
         </table>
-        {!rows.length ? <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." /> : null}
+        {!rows.length && !list.loading ? (list.appliedSearch
+          ? <EmptyState title="Nenhum PDV encontrado" description="Nenhum PDV combina com a busca." />
+          : <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." />) : null}
       </div>
+      <ListPager label="Páginas de PDVs" page={list.page} hasMore={list.hasMore} loading={list.loading} onPage={list.goToPage} />
       {dialog}
     </section>
   );

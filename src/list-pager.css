@@ -1,0 +1,2 @@
+.list-search { display: grid; gap: 4px; max-width: 360px; margin: 12px 0; font-size: .86rem; color: var(--pdv-ink-soft); }
+.list-pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 16px 0; color: var(--pdv-ink-soft); font-size: .86rem; }

@@ -4,6 +4,8 @@ import { type FormEvent, useEffect, useState } from "react";
 import { requestJson } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { Plus } from "lucide-react";
+import { ListPager, ListSearch } from "./list-pager";
+import { usePagedList } from "./use-paged-list";
 
 export function UsersScreen({ user }: { user: User }) {
   const { confirm, dialog } = useSystemConfirm();
@@ -17,7 +19,8 @@ export function UsersScreen({ user }: { user: User }) {
     active: number;
     consent_pending?: boolean;
   };
-  const [rows, setRows] = useState<UserRow[]>([]);
+  const list = usePagedList<UserRow>("/api/users", "users");
+  const rows = list.rows;
   const [regions, setRegions] = useState<Region[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -26,18 +29,14 @@ export function UsersScreen({ user }: { user: User }) {
   const [credential, setCredential] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function load() {
-    const [userData, regionData] = await Promise.all([
-      requestJson<{ users: UserRow[] }>("/api/users"),
-      requestJson<{ regions: Region[] }>("/api/regions"),
-    ]);
-    setRows(userData.users);
-    setRegions(regionData.regions);
-    const activeRegion = regionData.regions.find((region) => region.active);
-    if (!regionId && activeRegion) setRegionId(activeRegion.id);
-  }
   useEffect(() => {
-    load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar usuários"));
+    requestJson<{ regions: Region[] }>("/api/regions")
+      .then((regionData) => {
+        setRegions(regionData.regions);
+        const activeRegion = regionData.regions.find((region) => region.active);
+        if (activeRegion) setRegionId((current) => current || activeRegion.id);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar as Regiões"));
   }, []);
   const needsRegion = role === "supervisor" || roleIsPromoter(role);
   async function create(event: FormEvent) {
@@ -50,9 +49,9 @@ export function UsersScreen({ user }: { user: User }) {
         body: JSON.stringify({ username: name, email, role, regionId: needsRegion ? regionId : undefined }),
       });
       setCredential(data.temporaryPassword);
+      list.showMatching(name);
       setName("");
       setEmail("");
-      await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao criar usuário");
     } finally {
@@ -110,7 +109,7 @@ export function UsersScreen({ user }: { user: User }) {
         confirmedRouteStopIds = impact.routeStops.map((stop) => stop.route_stop_id);
       }
       await requestJson(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify({ ...changes, confirmedRouteStopIds }) });
-      await load();
+      list.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao atualizar usuário");
     }
@@ -160,7 +159,8 @@ export function UsersScreen({ user }: { user: User }) {
           Criar
         </button>
       </form>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error || list.error} />
+      <ListSearch label="Buscar usuário (nome ou e-mail)" value={list.search} onChange={list.setSearch} />
       {credential ? (
         <div className="credential-box compact-credential">
           <strong>Senha provisória — copie agora</strong>
@@ -239,8 +239,11 @@ export function UsersScreen({ user }: { user: User }) {
             ))}
           </tbody>
         </table>
-        {!rows.length ? <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." /> : null}
+        {!rows.length && !list.loading ? (list.appliedSearch
+          ? <EmptyState title="Nenhum usuário encontrado" description="Nenhum usuário combina com a busca." />
+          : <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." />) : null}
       </div>
+      <ListPager label="Páginas de usuários" page={list.page} hasMore={list.hasMore} loading={list.loading} onPage={list.goToPage} />
       {dialog}
     </section>
   );
