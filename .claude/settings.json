@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/sync-main.mjs",
+            "timeout": 40,
+            "statusMessage": "Conferindo o main local com o origin..."
+          }
+        ]
+      }
+    ]
+  }
+}
