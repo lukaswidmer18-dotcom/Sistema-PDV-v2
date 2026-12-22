@@ -170,7 +170,9 @@
     { "file": "src/photo-outbox.ts", "area": "Fila offline do Promotor" },
     { "file": "src/api-client.ts", "area": "Rascunho e sincronização do Promotor" },
 
-    { "file": "src/operational-schema.ts", "area": "Provisionamento do banco da Empresa" }
+    { "file": "src/operational-schema.ts", "area": "Provisionamento do banco da Empresa" },
+
+    { "file": "src/environment-info.ts", "area": "Aviso de ambiente (homologação)" }
   ],
   "excluded": [
     { "pattern": "src/use-*.ts", "reason": "Hooks de tela do React: o fluxo crítico (login, Jornada, Visita, sincronizar) é de responsabilidade do E2E do ticket 10, sem meta de porcentagem." },
