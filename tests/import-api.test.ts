@@ -93,6 +93,20 @@ describe("entrada inválida e limites", () => {
     expect((await client.preview("regions", table(["Nome"]))).json.fileErrors).toEqual(["O arquivo não tem linhas de dados"]);
   });
 
+  it("ignora a linha de exemplo do modelo e avisa; sozinha, o modelo não grava nada", async () => {
+    const example = ["Região Exemplo Norte", "America/Sao_Paulo"];
+    const onlyExample = await client.preview("regions", table(["Nome", "Fuso"], example));
+    expect(onlyExample.json.canCommit).toBe(false);
+    expect(onlyExample.json.fileErrors).toEqual(["O arquivo não tem linhas de dados"]);
+    expect(onlyExample.json.fileWarnings.join(" ")).toContain("A linha 2 é o exemplo do modelo e foi ignorada");
+
+    const mixed = await client.commit("regions", table(["Nome", "Fuso"], example, ["Região Real", ""]));
+    expect(mixed.status).toBe(200);
+    expect(mixed.json.counts.create).toBe(1);
+    expect(count(h, "SELECT COUNT(*) AS n FROM regions")).toBe(1);
+    expect(h.company.sqlite.prepare("SELECT name FROM regions").all()).toEqual([{ name: "Região Real" }]);
+  });
+
   it("avisa quando metade ou mais das linhas tem erro", async () => {
     const response = await client.preview("regions", table(["Nome", "Fuso"], ["A", "lixo"], ["B", "lixo"], ["C", ""]));
     expect(response.json.fileWarnings.join(" ")).toContain("Metade ou mais");

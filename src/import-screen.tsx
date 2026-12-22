@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileSpreadsheet, Download, Upload } from "lucide-react";
 import { useBeforeUnloadGuard } from "./use-back-layer";
-import { IMPORT_LIMITS, IMPORT_ORDER, IMPORT_SPECS, type ImportGrid, type ImportKind } from "./import-domain";
+import { IMPORT_LIMITS, IMPORT_ORDER, IMPORT_SPECS, sameAsText, type ImportGrid, type ImportKind } from "./import-domain";
 import { ApiError } from "./api-client";
 import { commitImport, describeImportError, downloadTemplate, listImports, previewImport, readChosenFile, type BatchSummary, type CommitResult, type PreviewResult } from "./import-client";
 import { CredentialsPanel, PreviewPanel, ResultPanel } from "./import-results";
@@ -74,8 +74,8 @@ export function ImportScreen() {
     <section className="import-panel">
       <div className="import-panel-head"><div><p className="eyebrow">Etapa {IMPORT_ORDER.indexOf(kind) + 1} de {IMPORT_ORDER.length}</p><h2>{spec.label}</h2></div></div>
       <p className="import-summary">{spec.summary}</p>
-      <ul className="import-columns">{spec.columns.map((column) => <li key={column.key}><strong>{column.label}{column.required ? " *" : ""}</strong> {column.hint}</li>)}</ul>
-      <p className="import-note">Até {IMPORT_LIMITS.maxRows} linhas e 5 MB por arquivo{kind === "promoters" ? `; no máximo ${IMPORT_LIMITS.maxPromoters} Promotores por arquivo` : ""}. Cabeçalho na linha 1; só a primeira aba é lida.</p>
+      <ul className="import-columns">{spec.columns.map((column) => <li key={column.key}><strong>{column.label}{column.required ? " *" : ""}</strong> {column.hint}{column.sameAs ? <> <em>{sameAsText(column)}</em></> : null}</li>)}</ul>
+      <p className="import-note">Até {IMPORT_LIMITS.maxRows} linhas e 5 MB por arquivo{kind === "promoters" ? `; no máximo ${IMPORT_LIMITS.maxPromoters} Promotores por arquivo` : ""}. Cabeçalho na linha 1; só a primeira aba é lida. O modelo traz uma linha de exemplo, que o sistema ignora.</p>
       <div className="import-actions">
         <button className="ghost-button" type="button" onClick={() => downloadTemplate(kind)}><Download size={15} aria-hidden="true" /> Baixar modelo (.xlsx)</button>
         <label className="primary-button import-file-button"><Upload size={16} aria-hidden="true" /> {busy === "reading" ? "Lendo…" : busy === "checking" ? "Conferindo…" : "Escolher planilha"}

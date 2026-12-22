@@ -40,10 +40,10 @@ describe("CSV", () => {
 });
 
 describe("modelos .xlsx", () => {
-  it.each(IMPORT_ORDER)("o modelo de %s volta lido com o cabeçalho completo e nenhuma linha", async (kind) => {
+  it.each(IMPORT_ORDER)("o modelo de %s volta lido com o cabeçalho completo e a linha de exemplo", async (kind) => {
     const grid = await readImportFile("modelo.xlsx", buildTemplate(kind));
     expect(grid.headers).toEqual(IMPORT_SPECS[kind].columns.map((column) => column.label));
-    expect(grid.rows).toEqual([]);
+    expect(grid.rows).toEqual([IMPORT_SPECS[kind].columns.map((column) => column.example)]);
     expect(mapHeaders(kind, grid.headers).missing).toEqual([]);
   });
 

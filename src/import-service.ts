@@ -2,7 +2,7 @@
  * Prévia e gravação da carga por planilha (ticket 27, itens 10 e 11). A prévia só lê; a confirmação recalcula o plano com o
  * estado atual do banco e grava tudo numa única `batch()` do D1 (atômica), junto com o registro do lote.
  */
-import { IMPORT_LIMITS, IMPORT_SPECS, extractRows, mapHeaders, type ImportGrid, type ImportKind } from "./import-domain";
+import { IMPORT_LIMITS, IMPORT_SPECS, exampleRowLines, extractRows, mapHeaders, type ImportGrid, type ImportKind } from "./import-domain";
 import { PlanLog, chunk, type ImportCounts, type ImportIssue, type Plan, type PlanActor, type RouteImpact } from "./import-plan";
 import { planProducts, planRegions } from "./import-plan-catalog";
 import { planProductPdvs } from "./import-plan-links";
@@ -49,6 +49,8 @@ async function analyze(scope: ImportScope, input: ImportInput): Promise<Analysis
   if (mapping.duplicated.length) fileErrors.push(`Colunas repetidas no cabeçalho: ${mapping.duplicated.join(", ")}`);
   const fileWarnings: string[] = mapping.unknown.length ? [`Colunas ignoradas (não fazem parte desta planilha): ${mapping.unknown.join(", ")}`] : [];
   const rows = fileErrors.length ? [] : extractRows(kind, grid, mapping);
+  const exampleLines = fileErrors.length ? [] : exampleRowLines(kind, grid, mapping);
+  if (exampleLines.length) fileWarnings.push(`${exampleLines.length === 1 ? `A linha ${exampleLines[0]} é` : `As linhas ${exampleLines.join(", ")} são`} o exemplo do modelo e ${exampleLines.length === 1 ? "foi ignorada" : "foram ignoradas"}`);
   if (!fileErrors.length && !rows.length) fileErrors.push("O arquivo não tem linhas de dados");
   const log = new PlanLog();
   let plan: Plan = { statements: [], fileWarnings: [], impact: [], promoters: [], extra: {} };

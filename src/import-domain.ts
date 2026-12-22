@@ -26,7 +26,9 @@ export const IMPORT_LIMITS = {
   provisionalPasswordDays: 7,
 } as const;
 
-export type ColumnSpec = { key: string; label: string; required: boolean; aliases: readonly string[]; example: string; hint: string; textColumn?: boolean };
+/** Coluna de outra planilha que traz a mesma informação (o rótulo é o da coluna lá); `note` explica a exceção, se houver. */
+export type ColumnSource = { kind: ImportKind; label: string; note?: string };
+export type ColumnSpec = { key: string; label: string; required: boolean; aliases: readonly string[]; example: string; hint: string; textColumn?: boolean; sameAs?: ColumnSource };
 export type ImportSpec = { kind: ImportKind; label: string; summary: string; columns: readonly ColumnSpec[] };
 
 const SITUACAO_HINT = "Ativo ou Inativo. Vazio não muda nada.";
@@ -54,7 +56,7 @@ export const IMPORT_SPECS: Readonly<Record<ImportKind, ImportSpec>> = {
     columns: [
       { key: "clifor", label: "Clifor", required: true, aliases: ["codigo clifor", "codigo do pdv"], example: "000123", hint: "Texto: zeros à esquerda importam.", textColumn: true },
       { key: "nome", label: "Nome", required: true, aliases: ["pdv", "loja"], example: "Mercado Exemplo Centro", hint: "Obrigatório para criar." },
-      { key: "regiao", label: "Região", required: false, aliases: ["nome da regiao"], example: "Região Exemplo Norte", hint: "Nome de uma Região já importada. Sem Região, só o Admin vê o PDV." },
+      { key: "regiao", label: "Região", required: false, aliases: ["nome da regiao"], example: "Região Exemplo Norte", hint: "Nome de uma Região já importada. Sem Região, só o Admin vê o PDV.", sameAs: { kind: "regions", label: "Nome" } },
       { key: "classe", label: "Classe", required: false, aliases: [], example: "B", hint: "A, B ou C. Ainda não é gravada (o cadastro não tem Classe)." },
       { key: "endereco", label: "Endereço", required: false, aliases: [], example: "Rua Exemplo, 100", hint: "Opcional." },
       { key: "bairro", label: "Bairro", required: false, aliases: [], example: "Centro", hint: "Opcional." },
@@ -68,8 +70,8 @@ export const IMPORT_SPECS: Readonly<Record<ImportKind, ImportSpec>> = {
   product_pdvs: {
     kind: "product_pdvs", label: "Produtos por PDV", summary: "Uma linha por par Clifor + Código do Produto. Nunca cria PDV nem Produto.",
     columns: [
-      { key: "clifor", label: "Clifor", required: true, aliases: ["codigo clifor", "codigo do pdv"], example: "000123", hint: "Clifor de um PDV já importado.", textColumn: true },
-      { key: "codigo", label: "Código do Produto", required: true, aliases: ["codigo", "cod produto", "codigo produto", "sku"], example: "PROD-0001", hint: "Código de um Produto já importado.", textColumn: true },
+      { key: "clifor", label: "Clifor", required: true, aliases: ["codigo clifor", "codigo do pdv"], example: "000123", hint: "Clifor de um PDV já importado.", textColumn: true, sameAs: { kind: "pdvs", label: "Clifor" } },
+      { key: "codigo", label: "Código do Produto", required: true, aliases: ["codigo", "cod produto", "codigo produto", "sku"], example: "PROD-0001", hint: "Código de um Produto já importado.", textColumn: true, sameAs: { kind: "products", label: "Código" } },
       { key: "acao", label: "Ação", required: false, aliases: ["acao do vinculo"], example: "Vincular", hint: "Vincular (padrão) ou Desvincular." },
     ],
   },
@@ -77,20 +79,47 @@ export const IMPORT_SPECS: Readonly<Record<ImportKind, ImportSpec>> = {
     kind: "promoters", label: "Promotores", summary: "Só cria. O sistema gera a senha provisória, que aparece uma única vez.",
     columns: [
       { key: "nome", label: "Nome", required: true, aliases: ["promotor"], example: "Maria Exemplo da Silva", hint: "Também é o login, se a coluna Usuário ficar vazia." },
-      { key: "regiao", label: "Região", required: true, aliases: ["nome da regiao"], example: "Região Exemplo Norte", hint: "Nome de uma Região já importada." },
+      { key: "regiao", label: "Região", required: true, aliases: ["nome da regiao"], example: "Região Exemplo Norte", hint: "Nome de uma Região já importada.", sameAs: { kind: "regions", label: "Nome" } },
       { key: "usuario", label: "Usuário", required: false, aliases: ["login"], example: "", hint: "Opcional. Vazio usa o Nome como login." },
     ],
   },
   routes: {
     kind: "routes", label: "Rotas", summary: "Cada par Promotor + data presente no arquivo substitui a lista inteira daquela Rota.",
     columns: [
-      { key: "promotor", label: "Promotor", required: true, aliases: ["usuario", "login"], example: "Maria Exemplo da Silva", hint: "Login do Promotor." },
+      { key: "promotor", label: "Promotor", required: true, aliases: ["usuario", "login"], example: "Maria Exemplo da Silva", hint: "Login do Promotor.", sameAs: { kind: "promoters", label: "Nome", note: "ou a da coluna Usuário, se você a preencheu lá" } },
       { key: "data", label: "Data", required: true, aliases: ["dia"], example: "25/01/2027", hint: "dd/mm/aaaa ou aaaa-mm-dd; de hoje em diante." },
-      { key: "clifor", label: "Clifor", required: true, aliases: ["codigo clifor"], example: "000123", hint: "Clifor de um PDV da Região do Promotor.", textColumn: true },
+      { key: "clifor", label: "Clifor", required: true, aliases: ["codigo clifor"], example: "000123", hint: "Clifor de um PDV da Região do Promotor.", textColumn: true, sameAs: { kind: "pdvs", label: "Clifor" } },
       { key: "ordem", label: "Ordem", required: false, aliases: ["sequencia"], example: "1", hint: "Vazia vale a ordem das linhas; se usar, preencha todas as linhas da Rota." },
     ],
   },
 };
+
+/** Todo texto de exemplo de uma linha de dados do modelo, por chave de coluna. */
+export function exampleCells(kind: ImportKind): Readonly<Record<string, string>> {
+  return Object.fromEntries(IMPORT_SPECS[kind].columns.map((column) => [column.key, column.example]));
+}
+
+/** Frase "mesma informação de" de uma coluna, para o modelo e para a tela; vazia se a coluna não repete nada de outra planilha. */
+export function sameAsText(column: ColumnSpec): string {
+  const source = column.sameAs;
+  if (!source) return "";
+  const target = IMPORT_SPECS[source.kind];
+  return `Mesma informação da coluna "${source.label}" da planilha de ${target.label} (etapa ${IMPORT_ORDER.indexOf(source.kind) + 1})${source.note ? `, ${source.note}` : ""}.`;
+}
+
+/** Frase inversa: onde a informação desta coluna volta a aparecer nas etapas seguintes. */
+export function reusedInText(kind: ImportKind, column: ColumnSpec): string {
+  const uses = IMPORT_ORDER.flatMap((other) => IMPORT_SPECS[other].columns
+    .filter((candidate) => candidate.sameAs?.kind === kind && candidate.sameAs.label === column.label)
+    .map((candidate) => `coluna "${candidate.label}" de ${IMPORT_SPECS[other].label}`));
+  return uses.length ? `Use o mesmo valor na ${uses.join(" e na ")}.` : "";
+}
+
+/** Planilhas que precisam estar importadas antes desta, pela ordem da carga. */
+export function mustComeBefore(kind: ImportKind): ImportKind[] {
+  const needed = new Set(IMPORT_SPECS[kind].columns.flatMap((column) => (column.sameAs ? [column.sameAs.kind] : [])));
+  return IMPORT_ORDER.filter((other) => needed.has(other));
+}
 
 export function isImportKind(value: unknown): value is ImportKind {
   return typeof value === "string" && (IMPORT_ORDER as readonly string[]).includes(value);
@@ -244,15 +273,38 @@ export function checkGridShape(headers: unknown, rows: unknown): GridCheck {
   return { ok: true, grid: { headers: (headers as string[]).map((header) => header.trim()), rows: normalized } };
 }
 
-/** Linhas com conteúdo, com o número da linha da planilha (cabeçalho = 1) e as células pelas chaves das colunas. */
+function cellsOf(keys: readonly string[], raw: readonly string[], mapping: HeaderMapping): Record<string, string> {
+  const cells: Record<string, string> = {};
+  for (const key of keys) cells[key] = key in mapping.index ? raw[mapping.index[key]] ?? "" : "";
+  return cells;
+}
+
+/** A linha de exemplo que vem no modelo: todas as colunas lidas com o texto de exemplo, e ao menos uma com valor. */
+function isExampleRow(kind: ImportKind, cells: Readonly<Record<string, string>>, mapping: HeaderMapping): boolean {
+  const example = exampleCells(kind);
+  const present = IMPORT_SPECS[kind].columns.filter((column) => column.key in mapping.index);
+  return present.some((column) => cells[column.key] !== "") && present.every((column) => cells[column.key] === example[column.key]);
+}
+
+/** Linhas com conteúdo, com o número da linha da planilha (cabeçalho = 1) e as células pelas chaves das colunas. A linha de exemplo do modelo fica de fora. */
 export function extractRows(kind: ImportKind, grid: ImportGrid, mapping: HeaderMapping): ImportRow[] {
   const keys = IMPORT_SPECS[kind].columns.map((column) => column.key);
   const rows: ImportRow[] = [];
   grid.rows.forEach((raw, position) => {
     if (!raw.some(Boolean)) return;
-    const cells: Record<string, string> = {};
-    for (const key of keys) cells[key] = key in mapping.index ? raw[mapping.index[key]] ?? "" : "";
+    const cells = cellsOf(keys, raw, mapping);
+    if (isExampleRow(kind, cells, mapping)) return;
     rows.push({ line: position + 2, cells });
   });
   return rows;
+}
+
+/** Números das linhas (cabeçalho = 1) que são a linha de exemplo do modelo e foram ignoradas. */
+export function exampleRowLines(kind: ImportKind, grid: ImportGrid, mapping: HeaderMapping): number[] {
+  const keys = IMPORT_SPECS[kind].columns.map((column) => column.key);
+  const lines: number[] = [];
+  grid.rows.forEach((raw, position) => {
+    if (raw.some(Boolean) && isExampleRow(kind, cellsOf(keys, raw, mapping), mapping)) lines.push(position + 2);
+  });
+  return lines;
 }
