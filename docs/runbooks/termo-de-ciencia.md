@@ -25,7 +25,9 @@ A caixa "Li e entendi" da Jornada saiu do app e o campo `locationNoticeAccepted`
 
 ## Publicar uma versão (Master)
 
-Pela API, com a sessão do Master (`master-session`), como o `photos/migrate`:
+**Pela Central** (Master logado): seção **Termo de ciência**, uma linha por Empresa com o termo vigente (versão, título, quem publicou e quando). **Publicar termo** (ou **Publicar nova versão**) abre um formulário com título e texto; a confirmação avisa o efeito (sem termo ninguém abre Jornada; versão nova põe todo Promotor da Empresa de volta em "termo pendente"). A seção só atua em Empresa com banco validado.
+
+**Pela API**, com a sessão do Master (`master-session`), como o `photos/migrate` (é o que a Central chama):
 
 ```
 POST /api/master/companies/<id da Empresa>/consent-terms
@@ -46,6 +48,6 @@ POST /api/master/companies/<id da Empresa>/consent-terms
 ## Limites e pendências
 
 - Quem aceita é só o Promotor ("papéis cuja posição o app lê"). Ampliar para Supervisor e Admin é a pergunta C18 do ticket 29, registrada em `.scratch/acesso-e-termo/spec.md`.
-- Não há tela do Master para publicar o termo; a Central ainda não tem esse formulário. Fica como comando por API.
+- A Central publica a versão seguinte, mas não lê o texto de versões antigas nem mostra o texto vigente (a lista do Master vem sem o corpo, por desenho). Para conferir o texto, abra o app como Promotor ou o Perfil.
 - O aceite não está na fila offline: precisa de conexão.
 - O texto fornecido pelo sistema como modelo (finalidade, os quatro momentos de leitura, precisão, prazos, quem vê, onde ficam os dados, como pedir acesso) ainda **não foi escrito**: o conteúdo é do jurídico e o ticket pede só texto de teste.
