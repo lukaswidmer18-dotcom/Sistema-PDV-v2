@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   completedPdvIds,
   pdvIdsWithStatusToday,
@@ -17,13 +18,26 @@ import { canStartJourney, packageAgeLabel } from "./package-age";
 import { shouldShowIosNotice } from "./ios-notice";
 import { storageNotice } from "./queue-status";
 import { useAppUpdate } from "./use-app-update";
+import { startRefusalNotice } from "./offline-journey";
 import type { User } from "./app-types";
 
 export function usePromoterApp(user: User, onLogout: () => void, offlineStart: boolean) {
   const data = usePromoterData(user, onLogout, offlineStart);
-  const consent = useConsentTerm(data.online);
+  const consent = useConsentTerm(data.online, user.id);
   const update = useAppUpdate(data.outbox.count, data.confirm);
-  const flow = usePromoterFlow(user, data, () => void consent.reloadConsent());
+  // O pacote que está no aparelho decide se dá para iniciar a Jornada sem conexão (ticket 06 da fila offline): a Rota de hoje (ou "Dia sem Rota") e até 2 dias.
+  const packageTimeZone = data.packageInfo?.timeZone;
+  const packageToday = data.packageInfo ? promoterToday(packageTimeZone, data.packageInfo.localDate) : "";
+  const hasTodayRoute = routesForDay(data.routes, packageToday).length > 0;
+  const journeyStartInput = {
+    packageGeneratedAt: data.packageInfo?.generatedAt ?? null,
+    hasTodayRoute,
+    dayOff: data.packageInfo ? data.packageInfo.dayOffDates.includes(packageToday) : false,
+    now: new Date(),
+    timeZone: packageTimeZone ?? "America/Sao_Paulo",
+  };
+  const offlineJourneyStart = canStartJourney({ ...journeyStartInput, online: false });
+  const flow = usePromoterFlow(user, data, () => void consent.reloadConsent(), offlineJourneyStart);
   const {
     packageInfo,
     routes,
@@ -70,13 +84,15 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
 
   const packageAge = packageInfo ? packageAgeLabel(packageInfo.generatedAt, packageInfo.timeZone) : "";
 
-  const journeyStart = canStartJourney({
-    online,
-    packageGeneratedAt: packageInfo?.generatedAt ?? null,
-    hasTodayRoute: todaysRoutes.length > 0,
-    now: new Date(),
-    timeZone: packageInfo?.timeZone ?? "America/Sao_Paulo",
-  });
+  const journeyStart = canStartJourney({ ...journeyStartInput, online });
+
+  // O servidor recusou o início da Jornada que o app tinha guardado: a Jornada some da tela e o motivo fica à vista.
+  const journeyRefusal = journey ? "" : startRefusalNotice(outbox.items, today, timeZone ?? "America/Sao_Paulo");
+
+  // Uma recusa pode vir do Termo de ciência (versão nova publicada depois da última leitura): relê o estado dele para a tela certa aparecer.
+  useEffect(() => {
+    if (journeyRefusal && online) void consent.reloadConsent();
+  }, [journeyRefusal, online]);
 
   const showIosNotice = typeof navigator !== "undefined" && shouldShowIosNotice({ userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints, storage: browserStorage() });
 
@@ -111,6 +127,7 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
     queueStorage,
     packageAge,
     journeyStart,
+    journeyRefusal,
     showIosNotice,
     closingPending,
     activeProducts,

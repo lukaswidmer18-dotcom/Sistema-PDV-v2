@@ -12,7 +12,8 @@ import type { User } from "./app-types";
 import type { PromoterData } from "./use-promoter-data";
 import { finishedMessage, hasFactsToSendBeforeFinish, photosArriving } from "./offline-queue-view";
 import { settleWithin } from "./offline-queue-migration";
-import { previousDaysNotice } from "./package-age";
+import { previousDaysNotice, type JourneyStartDecision } from "./package-age";
+import { JOURNEY_FINISHED_OFFLINE_NOTICE, JOURNEY_STARTED_OFFLINE_NOTICE } from "./offline-journey";
 import { promoterToday } from "./promoter-logic";
 import { journeyEndPendingNotice, storageNotice } from "./queue-status";
 
@@ -20,7 +21,11 @@ import { journeyEndPendingNotice, storageNotice } from "./queue-status";
 /** Quanto o início da Jornada espera o envio da pendência de dias anteriores antes de seguir sem ele. */
 const EARLIER_DAYS_SEND_WAIT_MS = 10_000;
 
-export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused: () => void) {
+/**
+ * `offlineJourneyStart`: se o pacote que está no aparelho deixa iniciar a Jornada sem conexão (decisão calculada com `online: false`). O início e o fim da
+ * Jornada vão ao servidor direto quando há rede; sem rede, ou quando a rede cai no meio, viram registros da fila com o mesmo UUID (reenviar não duplica).
+ */
+export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused: () => void, offlineJourneyStart: JourneyStartDecision) {
   const {
     active,
     setNotice,
@@ -36,6 +41,8 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     resendPending,
     online,
     journeyKnown,
+    journeyStartPending,
+    journeyFinishPending,
     setVisits,
     setActive,
     outbox,
@@ -111,23 +118,71 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     await settleWithin(resendPending("manual").catch(() => undefined), EARLIER_DAYS_SEND_WAIT_MS, undefined);
   }
 
+  /** Guarda o início ou o fim da Jornada na fila. O UUID da Jornada vai em `visitId`; o do registro é outro, só deste fato. Devolve false se o aparelho não gravou. */
+  function queueJourneyEvent(kind: "journey-start" | "journey-finish", journeyId: string, payload: Record<string, unknown>, cause: unknown, recordId: string = crypto.randomUUID()): Promise<boolean> {
+    return outbox.enqueue({
+      id: recordId,
+      kind,
+      visitId: journeyId,
+      payload,
+      label: kind === "journey-start" ? "Início da Jornada" : "Fim da Jornada",
+      error: cause ? errorMessage(cause, "") : "Sem conexão",
+    });
+  }
+
+  /** Início guardado neste aparelho: sem rede, ou com a rede caindo no meio do envio. Só vale com o pacote que o app aceita para iniciar sem conexão. */
+  async function startJourneyQueued(journeyId: string, payload: Record<string, unknown>, position: GeoResult, cause: unknown) {
+    if (!offlineJourneyStart.allowed) {
+      setError(offlineJourneyStart.reason);
+      return;
+    }
+    if (!(await queueJourneyEvent("journey-start", journeyId, payload, cause))) {
+      setError("Não foi possível guardar o início da Jornada neste aparelho. Tente de novo.");
+      return;
+    }
+    setTab("Jornada");
+    noPositionNotice(position, JOURNEY_STARTED_OFFLINE_NOTICE, true);
+    // A rede caiu só no meio do envio e já voltou: não espera o ciclo de 60 s.
+    if (online) void resendPending("manual");
+  }
+
   async function startJourney() {
     await withLock(async () => {
       setError("");
       setNotice("");
       setJourneyPhase("reading");
       try {
-        await flushEarlierDays();
+        if (online) {
+          await flushEarlierDays();
+          // O encerramento de uma Jornada anterior ainda na fila tem de chegar antes: com ela aberta no servidor, o início seria recusado.
+          if (journeyFinishPending) await settleWithin(resendPending("manual").catch(() => undefined), EARLIER_DAYS_SEND_WAIT_MS, undefined);
+        }
         const position = await readPosition();
+        // O UUID da Jornada nasce no aparelho: se a resposta se perder, reenviar o mesmo início devolve a Jornada que já existe.
+        const journeyId = crypto.randomUUID();
+        const payload = positionFields(position);
+        if (!online) {
+          await startJourneyQueued(journeyId, payload, position, null);
+          return;
+        }
         setJourneyPhase("sending");
-        const data = await requestJson<{ journey: Journey }>("/api/journeys", {
-          method: "POST",
-          body: JSON.stringify(positionFields(position)),
-        });
-        setJourney(data.journey);
-        setJourneyKnown(true);
-        setTab("Jornada");
-        noPositionNotice(position, "Jornada iniciada.");
+        try {
+          const data = await requestJson<{ journey: Journey }>("/api/journeys", {
+            method: "POST",
+            body: JSON.stringify({ ...payload, clientId: journeyId }),
+          });
+          setJourney(data.journey);
+          setJourneyKnown(true);
+          setTab("Jornada");
+          noPositionNotice(position, "Jornada iniciada.");
+        } catch (cause) {
+          // A rede caiu (ou a sessão venceu) no meio: o início fica na fila com o mesmo UUID e segue sozinho.
+          if (isRetryableLater(cause) && offlineJourneyStart.allowed) {
+            await startJourneyQueued(journeyId, payload, position, cause);
+            return;
+          }
+          throw cause;
+        }
       } catch (cause) {
         setError(errorMessage(cause, "Não foi possível iniciar a Jornada"));
         if (cause instanceof ApiError && (cause.code === "consent_term_required" || cause.code === "consent_term_missing")) onConsentRefused();
@@ -138,6 +193,19 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     });
   }
 
+  /** Encerramento guardado neste aparelho (sem rede, ou o início ainda não chegou). Não exige fila vazia: avisa quantos itens faltam chegar. */
+  async function finishJourneyQueued(journeyId: string, payload: Record<string, unknown>, position: GeoResult, cause: unknown, recordId?: string) {
+    if (!(await queueJourneyEvent("journey-finish", journeyId, payload, cause, recordId))) {
+      setError("Não foi possível guardar o encerramento da Jornada neste aparelho. Tente de novo.");
+      return;
+    }
+    setLunch(null);
+    const left = await outbox.sendableNow().catch(() => 0);
+    noPositionNotice(position, [JOURNEY_FINISHED_OFFLINE_NOTICE, journeyEndPendingNotice(left)].filter(Boolean).join(" "), true);
+    // Com rede (o início só estava no aparelho), manda já, na ordem: início, depois o encerramento.
+    if (online) void resendPending("manual");
+  }
+
   async function finishJourney() {
     if (!journey) return;
     await withLock(async () => {
@@ -146,12 +214,24 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       setJourneyPhase("reading");
       try {
         const position = await readPosition();
+        const payload = positionFields(position);
+        // Sem rede, ou com o início ainda só neste aparelho (o servidor não conhece a Jornada), o encerramento vai pela fila, depois do início.
+        if (!online || journeyStartPending) {
+          await finishJourneyQueued(journey.id, payload, position, null);
+          return;
+        }
         setJourneyPhase("sending");
+        // O encerramento direto leva o mesmo id de registro que a fila usaria: se a resposta se perder e o fim for guardado, o servidor reconhece o reenvio como repetido.
+        const recordId = crypto.randomUUID();
         try {
-          await requestJson(`/api/journeys/${journey.id}/finish`, { method: "PATCH", body: JSON.stringify(positionFields(position)) });
+          await requestJson(`/api/journeys/${journey.id}/finish`, { method: "PATCH", headers: { "x-queue-record-id": recordId }, body: JSON.stringify(payload) });
         } catch (cause) {
+          if (isRetryableLater(cause)) {
+            await finishJourneyQueued(journey.id, payload, position, cause, recordId);
+            return;
+          }
           setError(errorMessage(cause, "Não foi possível encerrar a Jornada"));
-          if (isNetworkFailure(cause) || (cause instanceof ApiError && cause.status === 404)) void refreshJourney();
+          if (cause instanceof ApiError && cause.status === 404) void refreshJourney();
           return;
         }
         setJourney(null);
@@ -168,6 +248,11 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
 
   /** Saída e retorno do Almoço: o servidor grava o próprio relógio; o app não manda horário nem posição. */
   async function registerLunch(step: "leave" | "return") {
+    if (journeyStartPending) {
+      void resendPending("manual");
+      setError("O início da Jornada ainda está sendo enviado. Tente de novo em instantes.");
+      return;
+    }
     await withLock(async () => {
       setError("");
       setNotice("");
@@ -202,6 +287,13 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     if (journeyKnown && !journey) {
       setTab("Jornada");
       const message = "Inicie a Jornada antes da Visita.";
+      setError(message);
+      return message;
+    }
+    if (journeyStartPending) {
+      // O servidor ainda não conhece a Jornada: a Visita seria recusada. Manda o início agora e pede para tentar de novo.
+      void resendPending("manual");
+      const message = "O início da Jornada ainda está sendo enviado. Tente de novo em instantes.";
       setError(message);
       return message;
     }

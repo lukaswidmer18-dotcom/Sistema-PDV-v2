@@ -6,7 +6,7 @@ import { orderQueue, type QueueKind, type QueueRecord } from "./offline-queue";
 import type { AddInput } from "./offline-queue-store";
 import type { PendingItem, PendingKind } from "./promoter-drafts";
 
-const TEXT_KINDS: readonly QueueKind[] = ["form-record", "checklist-answer", "finish", "incomplete"];
+const TEXT_KINDS: readonly QueueKind[] = ["journey-start", "journey-finish", "visit-start", "form-record", "checklist-answer", "finish", "incomplete"];
 
 export function toPendingItem(record: QueueRecord): PendingItem | null {
   if (!TEXT_KINDS.includes(record.kind)) return null;

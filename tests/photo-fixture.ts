@@ -61,8 +61,8 @@ export async function createWorld() {
   sqlite.prepare("INSERT INTO journeys(id,company_id,promoter_id,region_id,local_date,time_zone,started_at) VALUES (?,?,?,?,?,?,datetime('now'))").run("j-p3", "c2", "p3", "r3", today, TIME_ZONE);
 
   const env = { DB: d1, COMPANY_C1: d1, COMPANY_C2: d1 };
-  async function request(userId: string | null, method: string, path: string, body?: BodyInit | Record<string, unknown>): Promise<Response> {
-    const headers: Record<string, string> = {};
+  async function request(userId: string | null, method: string, path: string, body?: BodyInit | Record<string, unknown>, extraHeaders: Record<string, string> = {}): Promise<Response> {
+    const headers: Record<string, string> = { ...extraHeaders };
     if (userId) headers.cookie = `session=token-${userId}`;
     let payload: BodyInit | undefined;
     if (body instanceof FormData) payload = body;

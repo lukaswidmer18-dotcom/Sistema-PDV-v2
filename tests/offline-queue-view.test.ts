@@ -45,6 +45,12 @@ describe("toPendingItem / pendingItems", () => {
     expect(pendingRemovals(records).length + pendingItems(records).length + pendingPhotos(records).length).toBe(countToSend(records));
   });
 
+  it("início e fim da Jornada e início da Visita são itens da fila: aparecem em Envios e contam no chip", () => {
+    const records = [rec({ kind: "journey-start", visitId: "j1", order: 1, label: "Início da Jornada" }), rec({ kind: "visit-start", visitId: "v9", order: 2, label: "Início da Visita" }), rec({ kind: "journey-finish", visitId: "j1", order: 3, label: "Fim da Jornada" })];
+    expect(pendingItems(records).map((item) => [item.kind, item.visitId])).toEqual([["journey-start", "j1"], ["visit-start", "v9"], ["journey-finish", "j1"]]);
+    expect(pendingItems(records).length + pendingPhotos(records).length + pendingRemovals(records).length).toBe(countToSend(records));
+  });
+
   it("foto e remoção não são itens de texto: ficam fora dessa visão", () => {
     expect(toPendingItem(rec({ kind: "photo" }))).toBeNull();
     expect(toPendingItem(rec({ kind: "remove" }))).toBeNull();

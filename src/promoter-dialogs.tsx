@@ -170,7 +170,11 @@ function StateIcon({ item, resending }: { item: Flags; resending: boolean }) {
   return <Icon size={18} aria-hidden="true" />;
 }
 
-const kindLabel = (item: PendingItem) => item.kind === "form-record" ? "Registro" : item.kind === "checklist-answer" ? "Resposta do Checklist" : item.kind === "finish" ? "Encerramento" : "Encerramento como incompleta";
+const KIND_LABELS: Record<PendingItem["kind"], string> = {
+  "journey-start": "Início da Jornada", "journey-finish": "Fim da Jornada", "visit-start": "Início da Visita", "form-record": "Registro",
+  "checklist-answer": "Resposta do Checklist", finish: "Encerramento", incomplete: "Encerramento como incompleta",
+};
+const kindLabel = (item: PendingItem) => KIND_LABELS[item.kind];
 
 type RowActionsProps = { label: string; flags: Flags; resending: boolean; online: boolean; onRetry?: () => void; onDiscard: () => void };
 
