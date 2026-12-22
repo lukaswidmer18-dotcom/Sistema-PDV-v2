@@ -47,7 +47,7 @@ POST /api/master/companies/<id da Empresa>/consent-terms
 
 ## Limites e pendências
 
-- Quem aceita é só o Promotor ("papéis cuja posição o app lê"). Ampliar para Supervisor e Admin é a pergunta C18 do ticket 29, registrada em `.scratch/acesso-e-termo/spec.md`.
+- **Decisão de 22/12/2026 (C18 do ticket 29):** o texto é **por Empresa** e o aceite é **por Promotor**. Não há texto por Promotor, Região ou Cliente. Quem aceita hoje é só o Promotor ("papéis cuja posição o app lê"); Admin e Supervisor poderão aceitar depois, mas isso não bloqueia as Rotas. Ampliar é ajuste de configuração, a fazer quando o dono do produto pedir.
 - A Central publica a versão seguinte, mas não lê o texto de versões antigas nem mostra o texto vigente (a lista do Master vem sem o corpo, por desenho). Para conferir o texto, abra o app como Promotor ou o Perfil.
 - O aceite não está na fila offline: precisa de conexão.
 - O texto fornecido pelo sistema como modelo (finalidade, os quatro momentos de leitura, precisão, prazos, quem vê, onde ficam os dados, como pedir acesso) ainda **não foi escrito**: o conteúdo é do jurídico e o ticket pede só texto de teste.
