@@ -3,17 +3,14 @@ import { type Pdv, type Product } from "./app-types";
 import { formatCurrency, requestJson } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { CheckCircle2, Plus } from "lucide-react";
+import { ListPager, ListSearch } from "./list-pager";
+import { usePagedList } from "./use-paged-list";
 
 export function ProductsScreen() {
-  const [rows, setRows] = useState<Product[]>([]);
+  const list = usePagedList<Product>("/api/products", "products");
+  const rows = list.rows;
   const [form, setForm] = useState({ name: "", brand: "", sku: "", suggestedPrice: "" });
   const [error, setError] = useState("");
-  async function load() {
-    setRows((await requestJson<{ products: Product[] }>("/api/products")).products);
-  }
-  useEffect(() => {
-    load().catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar produtos"));
-  }, []);
   async function create(event: FormEvent) {
     event.preventDefault();
     try {
@@ -21,8 +18,8 @@ export function ProductsScreen() {
         method: "POST",
         body: JSON.stringify({ ...form, suggestedPrice: form.suggestedPrice === "" ? null : Number(form.suggestedPrice) }),
       });
+      list.showMatching(form.sku);
       setForm({ name: "", brand: "", sku: "", suggestedPrice: "" });
-      await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao criar produto");
     }
@@ -57,7 +54,8 @@ export function ProductsScreen() {
           <Plus size={17} /> Adicionar
         </button>
       </form>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error || list.error} />
+      <ListSearch label="Buscar produto (nome, marca ou código)" value={list.search} onChange={list.setSearch} />
       <div className="table-wrap">
         <table>
           <thead>
@@ -81,8 +79,11 @@ export function ProductsScreen() {
             ))}
           </tbody>
         </table>
-        {!rows.length ? <EmptyState title="Nenhum produto" description="Cadastre produtos para usar nas visitas." /> : null}
+        {!rows.length && !list.loading ? (list.appliedSearch
+          ? <EmptyState title="Nenhum produto encontrado" description="Nenhum produto combina com a busca." />
+          : <EmptyState title="Nenhum produto" description="Cadastre produtos para usar nas visitas." />) : null}
       </div>
+      <ListPager label="Páginas de produtos" page={list.page} hasMore={list.hasMore} loading={list.loading} onPage={list.goToPage} />
     </section>
   );
 }

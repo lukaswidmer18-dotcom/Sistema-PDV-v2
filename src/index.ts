@@ -42,6 +42,7 @@ import { isCompanySwitchOn } from "./company-switches";
 import { hideJourneyEventsInHistory, hideJourneyStartInLive } from "./gps-policy";
 import { createSecondFactorRoutes } from "./second-factor-routes";
 import { createSecurityLogRoutes } from "./security-log-routes";
+import { listSqlParts, pageOf, parseListPage } from "./list-page";
 import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
 import { createMasterChallenge, masterRecoveryCodesRemaining, redeemMasterChallenge } from "./master-second-factor";
 import { decryptSecret, encryptSecret, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, importCipherKey, matchTotpStep, normalizeRecoveryCode, otpauthUri, roleNeedsSecondFactor } from "./second-factor";
@@ -955,7 +956,18 @@ app.patch("/regions/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-app.get("/users", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT u.id,u.username,u.email,u.role,u.region_id,r.name AS region_name,u.active,u.created_at,c.name AS company_name FROM users u JOIN companies c ON c.id=u.company_id LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id WHERE u.company_id=?1 ORDER BY u.username").bind(actor.company_id).all<{ id: string; role: Role }>(); const pending = await pendingPromoterIds(operationDatabase(c), actor.company_id, ["promotor", "promotor_terceiro"]); return c.json({ users: rows.results.map((user) => ({ ...user, consent_pending: pending.has(user.id) })) }); });
+app.get("/users", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const paging = parseListPage((name) => c.req.query(name));
+  if (!paging.ok) return bad(c, paging.error);
+  const parts = listSqlParts(paging.request, ["u.username", "u.email"], 2);
+  const rows = await operationDatabase(c).prepare(`SELECT u.id,u.username,u.email,u.role,u.region_id,r.name AS region_name,u.active,u.created_at,c.name AS company_name FROM users u JOIN companies c ON c.id=u.company_id LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id WHERE u.company_id=?1${parts.where} ORDER BY u.username,u.id${parts.tail}`).bind(actor.company_id, ...parts.values).all<{ id: string; role: Role }>();
+  const { rows: users, ...meta } = pageOf(rows.results, paging.request);
+  const pending = users.length ? await pendingPromoterIds(operationDatabase(c), actor.company_id, ["promotor", "promotor_terceiro"]) : new Set<string>();
+  return c.json({ users: users.map((user) => ({ ...user, consent_pending: pending.has(user.id) })), ...meta });
+});
 app.post("/users", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1085,7 +1097,17 @@ app.patch("/users/:id", async (c) => {
 app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); const removed = await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); if (Number(removed.meta?.changes ?? 0) === 0) return bad(c, "Usuário não encontrado", 404); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
 app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,username,role,region_id FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
 
-app.get("/pdvs", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.pdv_class,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1 ORDER BY p.name").bind(actor.company_id).all(); return c.json({ pdvs: rows.results }); });
+app.get("/pdvs", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const paging = parseListPage((name) => c.req.query(name));
+  if (!paging.ok) return bad(c, paging.error);
+  const parts = listSqlParts(paging.request, ["p.name", "p.clifor", "p.city", "p.address"], 2);
+  const rows = await operationDatabase(c).prepare(`SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.pdv_class,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1${parts.where} ORDER BY p.name,p.id${parts.tail}`).bind(actor.company_id, ...parts.values).all();
+  const { rows: pdvs, ...meta } = pageOf(rows.results, paging.request);
+  return c.json({ pdvs, ...meta });
+});
 app.post("/pdvs", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1221,7 +1243,17 @@ app.delete("/pdvs/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-app.get("/products", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,name,brand,sku,suggested_price,active FROM products WHERE company_id=?1 ORDER BY name").bind(actor.company_id).all(); return c.json({ products: rows.results }); });
+app.get("/products", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const paging = parseListPage((name) => c.req.query(name));
+  if (!paging.ok) return bad(c, paging.error);
+  const parts = listSqlParts(paging.request, ["name", "brand", "sku"], 2);
+  const rows = await operationDatabase(c).prepare(`SELECT id,name,brand,sku,suggested_price,active FROM products WHERE company_id=?1${parts.where} ORDER BY name,id${parts.tail}`).bind(actor.company_id, ...parts.values).all();
+  const { rows: products, ...meta } = pageOf(rows.results, paging.request);
+  return c.json({ products, ...meta });
+});
 app.post("/products", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);

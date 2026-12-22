@@ -15,6 +15,10 @@ type Read = { path: string; own?: string };
 const ADMIN_READS: Read[] = [
   { path: "/api/regions", own: OWN_MARK },
   { path: "/api/pdvs", own: OWN_MARK },
+  { path: "/api/pdvs?page=1&pageSize=100", own: OWN_MARK },
+  { path: `/api/pdvs?q=${OWN_MARK}`, own: OWN_MARK },
+  { path: `/api/products?q=${OWN_MARK}`, own: OWN_MARK },
+  { path: `/api/users?q=${OWN_MARK}`, own: OWN_MARK },
   { path: "/api/products", own: OWN_MARK },
   { path: "/api/users", own: OWN_MARK },
   { path: "/api/promoters", own: OWN_MARK },
@@ -77,6 +81,17 @@ describe("a Empresa A só lê dado da Empresa A", () => {
       expectNoForeignData(result.text);
     });
   }
+
+  it("Admin: buscar pela marca da B ou do banco de controle nas listas paginadas não acha nada", async () => {
+    for (const path of ["/api/pdvs", "/api/products", "/api/users"]) {
+      for (const mark of [OTHER_COMPANY_MARK, POISON_MARK]) {
+        const result = await w.h.request(`${path}?q=${mark}&page=1&pageSize=100`, { token: w.a.admin.token });
+        expect(result.status, result.text.slice(0, 200)).toBe(200);
+        const rows = Object.values(result.json).find(Array.isArray) as unknown[];
+        expect(rows, `${path} ?q=${mark}`).toEqual([]);
+      }
+    }
+  });
 
   it("Admin: sugestões de PDV para a Rota vêm só da Empresa A", async () => {
     const result = await w.h.request(`/api/frequency/suggestions?promoterId=${w.a.ids.promoter}&date=${day}`, { token: w.a.admin.token });
