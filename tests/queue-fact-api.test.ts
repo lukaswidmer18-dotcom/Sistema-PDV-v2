@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { localDateInTimeZone } from "../src/visit-domain";
 import app from "../src/index";
-import { createWorld, type TestWorld } from "./photo-fixture";
+import { createWorld, makeJpeg, sha256, type TestWorld } from "./photo-fixture";
 
 /**
  * Jornada e Visita julgadas pelo instante do fato (spec fila-offline, tarefa 06): o início e o fim chegam pelo lote com UUID próprio, o servidor
@@ -48,6 +48,11 @@ const journeyStart = (journeyId: string, fact: Fact) => item("journey-start", jo
 const journeyFinish = (journeyId: string, fact: Fact) => item("journey-finish", journeyId, {}, fact);
 const visitStart = (visitId: string, fact: Fact) => item("visit-start", visitId, { pdvId: world.pdvId, justification: "Visita fora da sequência para teste" }, fact);
 const visitFinish = (visitId: string, fact: Fact, noProductsFound = true) => item("finish", visitId, { boxesGenerated: 0, noProductsFound }, fact);
+/** Foto da fachada pelo lote: o encerramento só vale com ela, com ou sem checklist. */
+const facade = (visitId: string, fact: Fact): Item => {
+  const bytes = makeJpeg(4096, 41);
+  return item("photo", visitId, { photoKind: "facade", checklistItemId: null, sha256: sha256(bytes), byteSize: bytes.length, capturedAtClient: fact.rawAt.toISOString() }, fact);
+};
 
 describe("início de Jornada pelo lote", () => {
   it("grava a Jornada com o UUID do aparelho e o instante do fato, não o da chegada", async () => {
@@ -138,7 +143,7 @@ describe("reenvio e envios simultâneos do mesmo registro", () => {
     const [a, b] = await Promise.all([send([start]), send([start])]);
     expect([a[0].outcome, b[0].outcome].every((outcome) => outcome === "accepted" || outcome === "duplicate")).toBe(true);
     expect(count("SELECT COUNT(*) AS n FROM visits WHERE promoter_id='p1'")).toBe(1);
-    await send([visitFinish(visitId, at(day, 30))]);
+    await send([facade(visitId, at(day, 20)), visitFinish(visitId, at(day, 30))]);
     const finish = journeyFinish(journeyId, at(day, 40));
     const [c, d] = await Promise.all([send([finish]), send([finish])]);
     expect([c[0].outcome, d[0].outcome].every((outcome) => outcome === "accepted" || outcome === "duplicate")).toBe(true);
@@ -151,9 +156,9 @@ describe("um dia inteiro feito sem sinal e enviado depois", () => {
     const journeyId = uuid(), visitId = uuid();
     const form = item("form-record", visitId, { kind: "validity", productId: "prod-1", expirationDate: "2027-01-10", quantity: 3, extras: {} }, at(day, 20));
     const results = await send([
-      journeyStart(journeyId, at(day)), visitStart(visitId, at(day, 10)), form, visitFinish(visitId, at(day, 30), false), journeyFinish(journeyId, at(day, 40)),
+      journeyStart(journeyId, at(day)), visitStart(visitId, at(day, 10)), facade(visitId, at(day, 15)), form, visitFinish(visitId, at(day, 30), false), journeyFinish(journeyId, at(day, 40)),
     ]);
-    expect(results.map((result) => result.outcome)).toEqual(["accepted", "accepted", "accepted", "accepted", "accepted"]);
+    expect(results.map((result) => result.outcome)).toEqual(["accepted", "accepted", "accepted", "accepted", "accepted", "accepted"]);
 
     const plus = (minutes: number) => dbTime(new Date(day.getTime() + minutes * MINUTE + 1000));
     const localDate = localDateInTimeZone(day, TIME_ZONE);
@@ -168,9 +173,9 @@ describe("um dia inteiro feito sem sinal e enviado depois", () => {
   it("reenviar o dia inteiro não duplica nada", async () => {
     const day = noonLocal(1);
     const journeyId = uuid(), visitId = uuid();
-    const records = [journeyStart(journeyId, at(day)), visitStart(visitId, at(day, 10)), visitFinish(visitId, at(day, 30)), journeyFinish(journeyId, at(day, 40))];
+    const records = [journeyStart(journeyId, at(day)), visitStart(visitId, at(day, 10)), facade(visitId, at(day, 20)), visitFinish(visitId, at(day, 30)), journeyFinish(journeyId, at(day, 40))];
     await send(records);
-    expect((await send(records)).map((result) => result.outcome)).toEqual(["duplicate", "duplicate", "duplicate", "duplicate"]);
+    expect((await send(records)).map((result) => result.outcome)).toEqual(["duplicate", "duplicate", "duplicate", "duplicate", "duplicate"]);
     expect(count("SELECT COUNT(*) AS n FROM journeys WHERE promoter_id='p1'")).toBe(1);
     expect(count("SELECT COUNT(*) AS n FROM visits WHERE promoter_id='p1'")).toBe(1);
   });
@@ -210,8 +215,8 @@ describe("marcas do relógio: aceitas, nunca recusadas", () => {
   it("envio com mais de dois dias de atraso é aceito e marcado como atrasado", async () => {
     const day = noonLocal(3);
     const journeyId = uuid(), visitId = uuid();
-    const results = await send([journeyStart(journeyId, at(day)), visitStart(visitId, at(day, 10)), visitFinish(visitId, at(day, 30))]);
-    expect(results.map((result) => result.outcome)).toEqual(["accepted", "accepted", "accepted"]);
+    const results = await send([journeyStart(journeyId, at(day)), visitStart(visitId, at(day, 10)), facade(visitId, at(day, 20)), visitFinish(visitId, at(day, 30))]);
+    expect(results.map((result) => result.outcome)).toEqual(["accepted", "accepted", "accepted", "accepted"]);
     expect(row<{ start_clock_marks: string }>("SELECT start_clock_marks FROM journeys WHERE id=?", journeyId).start_clock_marks).toBe('["late"]');
     expect(row("SELECT start_clock_marks,end_clock_marks FROM visits WHERE id=?", visitId)).toEqual({ start_clock_marks: '["late"]', end_clock_marks: '["late"]' });
   });
@@ -248,7 +253,7 @@ describe("marcas do relógio: aceitas, nunca recusadas", () => {
   it("encerramento com instante antes do início fica no início, sem duração negativa", async () => {
     const day = noonLocal(1);
     const journeyId = uuid(), visitId = uuid();
-    await send([journeyStart(journeyId, at(day)), visitStart(visitId, at(day, 10)), visitFinish(visitId, at(day, 5))]);
+    await send([journeyStart(journeyId, at(day)), visitStart(visitId, at(day, 10)), facade(visitId, at(day, 11)), visitFinish(visitId, at(day, 5))]);
     const saved = row<{ started_at: string; completed_at: string }>("SELECT started_at,completed_at FROM visits WHERE id=?", visitId);
     expect(saved.completed_at).toBe(saved.started_at);
   });

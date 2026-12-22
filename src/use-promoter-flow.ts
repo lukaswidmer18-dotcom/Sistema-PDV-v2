@@ -86,11 +86,11 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
 
   const busyRef = useRef(false);
 
-  const [photoGate, setPhotoGate] = useState<PhotoGate>({ ready: false, missing: [] });
+  const [photoGate, setPhotoGate] = useState<PhotoGate>({ ready: false, missing: [], facadeDone: false });
 
   useEffect(() => {
     const draft = active ? readFinishDraft(browserStorage(), user.id, active.id) : null;
-    setPhotoGate({ ready: false, missing: [] });
+    setPhotoGate({ ready: false, missing: [], facadeDone: false });
     setBoxes(draft?.boxes || "0");
     setNoProducts(draft?.noProducts ?? false);
     setAllAvailable(draft?.allAvailable ?? false);

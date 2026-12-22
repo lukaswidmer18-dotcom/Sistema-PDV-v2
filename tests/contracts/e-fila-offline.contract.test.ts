@@ -128,6 +128,8 @@ contract("e", "o servidor recebe a fila sem duplicar, sem cruzar Empresas e sem 
 
   it("reenviar o mesmo UUID pelo lote não cria linha nem evento novo, e vale para formulário e encerramento", async () => {
     const visit = await world.startVisit("p1");
+    // A fachada abre e fecha a Visita: sem ela o encerramento é recusado.
+    expect((await world.upload("p1", visit.id, { kind: "facade" })).ok).toBe(true);
     const batch = [entry(visit.id, "form-record", validity), entry(visit.id, "finish", { boxesGenerated: 1, noProductsFound: false })];
     expect((await send("p1", batch)).map((result) => result.outcome)).toEqual(["accepted", "accepted"]);
     const events = rows("SELECT COUNT(*) AS n FROM visit_events");
@@ -182,6 +184,8 @@ contract("e", "o ciclo de envio do app contra o servidor: esvazia, não duplica 
 
   it("registros feitos sem sinal chegam sozinhos quando o sinal volta; repetir depois de perder a resposta não duplica", async () => {
     const visit = await world.startVisit("p1");
+    // A fachada abre e fecha a Visita: sem ela o encerramento é recusado.
+    expect((await world.upload("p1", visit.id, { kind: "facade" })).ok).toBe(true);
     const queue = open(new MemoryQueueStorage());
     await queue.add({ visitId: visit.id, kind: "form-record", label: "Validade · Leite 1 L", payload: validity });
     await queue.add({ visitId: visit.id, kind: "finish", label: "Encerramento", payload: { boxesGenerated: 1, noProductsFound: false } });
@@ -279,6 +283,8 @@ contract("e", "o ciclo de envio do app contra o servidor: esvazia, não duplica 
 
   it("um registro recusado no meio fica visível com o motivo e os outros seguem, com a cópia guardada para o Admin", async () => {
     const visit = await world.startVisit("p1");
+    // A fachada abre e fecha a Visita: sem ela o encerramento é recusado.
+    expect((await world.upload("p1", visit.id, { kind: "facade" })).ok).toBe(true);
     const queue = open(new MemoryQueueStorage());
     await queue.add({ visitId: visit.id, kind: "form-record", label: "Validade · Leite 1 L", payload: validity });
     const bad = await queue.add({ visitId: visit.id, kind: "form-record", label: "Validade · Produto de outro PDV", payload: { ...validity, productId: "nao-vinculado" } });

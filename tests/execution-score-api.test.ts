@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAppHarness, type AppHarness, type TestUser } from "./app-harness";
 import { snapshotRevision } from "./route-seed";
+import { addPhoto } from "./scheduled-fixture";
 import { recalculateVisitScore, scoreCompletedVisit } from "../src/execution-score-storage";
 
 let h: AppHarness;
@@ -11,6 +12,8 @@ const day = "2026-12-10";
 function startVisit(promoterId: string, pdvId: string, id = uuid(), date = day) {
   h.company.sqlite.prepare(`INSERT INTO visits(id,company_id,promoter_id,pdv_id,status,started_at,local_date,time_zone)
     VALUES (?,?,?,?,'IN_PROGRESS',?,?,'America/Sao_Paulo')`).run(id, "c1", promoterId, pdvId, `${date} 12:00:00`, date);
+  // Fachada tirada: sem ela o encerramento é recusado.
+  addPhoto(h.company.sqlite, { id: uuid(), visitId: id, capturedAt: `${date} 12:01:00` });
   return id;
 }
 async function record(user: TestUser, visitId: string, body: Record<string, unknown>) {

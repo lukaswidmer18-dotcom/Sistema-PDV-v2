@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAppHarness, type AppHarness, type TestUser } from "./app-harness";
 import { snapshotRevision } from "./route-seed";
+import { addPhoto } from "./scheduled-fixture";
 
 /**
  * Versão do pacote de campo (spec fila-offline, tarefa 06, parte 2), pelo Worker real: o pacote registra o que entregou, e a Visita iniciada
@@ -221,6 +222,8 @@ describe("Produtos fixados na Visita", () => {
         method: "POST", token: promoter.token, body: { kind: "validity", productId: "pr1", expirationDate: "2027-06-01", quantity: 2 },
       });
       expect(validity.status, validity.text).toBe(201);
+      // A fachada abre e fecha a Visita: sem ela o encerramento é recusado.
+      addPhoto(h.company.sqlite, { id: crypto.randomUUID(), visitId, capturedAt: "2026-12-10 12:00:00" });
       const finished = await h.request(`/api/visits/${visitId}/finish`, { method: "PATCH", token: promoter.token, body: { boxesGenerated: 1, noProductsFound: false, allAvailable: true } });
       expect(finished.status, finished.text).toBe(200);
       const result = await h.request(`/api/visits/${visitId}/score`, { token: admin.token });

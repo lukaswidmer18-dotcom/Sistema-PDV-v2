@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildRecord, type QueueKind, type QueueRecord } from "../src/offline-queue";
 import { planResults, readResults, selectForBatch, toWireRecord } from "../src/queue-send-rules";
-import { createWorld, type TestWorld } from "./photo-fixture";
+import { createWorld, makeJpeg, sha256, type TestWorld } from "./photo-fixture";
 
 /**
  * Contrato entre o registro que o app monta e o servidor (ticket 06 da fila offline, parte 4): início e fim da Jornada feitos no aparelho
@@ -107,17 +107,20 @@ describe("início e fim da Jornada pela fila", () => {
     const visitId = uuid();
     const day = new Date(Date.now() - 3_600_000);
     const at = (minutes: number) => new Date(day.getTime() + minutes * 60_000);
+    const bytes = makeJpeg(4096, 51);
     const records = [
       made("journey-start", journeyId, {}, day),
       made("visit-start", visitId, { pdvId: world.pdvId, justification: "PDV fora da Rota, pedido da coordenação.", packageId: null }, at(5)),
+      // A fachada abre e fecha a Visita: sem ela o encerramento é recusado.
+      made("photo", visitId, { photoKind: "facade", checklistItemId: null, sha256: sha256(bytes), byteSize: bytes.length, capturedAtClient: at(10).toISOString() }, at(10)),
       made("finish", visitId, { boxesGenerated: 2, noProductsFound: true, allAvailable: false }, at(30)),
     ];
-    expect((await post(records)).results.map((result) => result.outcome)).toEqual(["accepted", "accepted", "accepted"]);
+    expect((await post(records)).results.map((result) => result.outcome)).toEqual(["accepted", "accepted", "accepted", "accepted"]);
     const row = world.sqlite.prepare("SELECT status,journey_id,sequence_justification,boxes_generated FROM visits WHERE id=?").get(visitId) as { status: string; journey_id: string; sequence_justification: string; boxes_generated: number };
     expect(row).toMatchObject({ status: "COMPLETED", journey_id: journeyId, boxes_generated: 2 });
     expect(row.sequence_justification).toContain("pedido da coordenação");
     // O reenvio do lote inteiro não cria Visita nova nem encerra de novo.
-    expect((await post(records)).results.map((result) => result.outcome)).toEqual(["duplicate", "duplicate", "duplicate"]);
+    expect((await post(records)).results.map((result) => result.outcome)).toEqual(["duplicate", "duplicate", "duplicate", "duplicate"]);
     expect((world.sqlite.prepare("SELECT COUNT(*) AS n FROM visits WHERE promoter_id='p1'").get() as { n: number }).n).toBe(1);
   });
 

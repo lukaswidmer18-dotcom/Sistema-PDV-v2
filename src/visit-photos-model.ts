@@ -201,7 +201,7 @@ export function buildProgress(snapshot: VisitPhotosSnapshot, pending: readonly P
   const facadeWaiting = countFor(pending, "facade", null);
   const facadeQueued = queuedFor(pending, "facade", null);
   const facade: StepProgress = {
-    key: "facade", position: 0, kind: "facade", checklistItemId: null, label: FACADE_LABEL, required: hasChecklist, min: 1, max: 1,
+    key: "facade", position: 0, kind: "facade", checklistItemId: null, label: FACADE_LABEL, required: true, min: 1, max: 1,
     confirmed: facadeConfirmed, waiting: facadeWaiting, queued: facadeQueued, locked: false,
     complete: facadeConfirmed + facadeQueued >= 1, canAdd: facadeConfirmed + facadeWaiting < 1,
   };
@@ -231,8 +231,9 @@ export function buildProgress(snapshot: VisitPhotosSnapshot, pending: readonly P
   }) : [];
 
   const missing: string[] = [];
+  // A fachada abre o trabalho em toda Visita, com ou sem checklist.
+  if (!facade.complete) missing.push(FACADE_LABEL);
   if (hasChecklist) {
-    if (!facade.complete) missing.push(FACADE_LABEL);
     const ordered = [...items.map((item) => ({ position: item.position, step: item })), ...answerItems.map((item) => ({ position: item.position, step: item }))]
       .sort((a, b) => a.position - b.position);
     for (const { step } of ordered) {

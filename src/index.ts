@@ -2047,7 +2047,6 @@ app.patch("/visits/:id/finish", async (c) => {
   if(allAvailable && Number(formCounts?.stockout_count??0)>0)
     return bad(c,"Há Ruptura registrada nesta Visita. Desmarque 'Todos disponíveis' para concluir",422);
 
-  // Keep the online demo completable until photo and checklist capture are wired to strict completion.
   if (visit.checklist_version_id) {
     if (!visit.time_zone) return bad(c, "Fuso da Região não definido para esta Visita", 409);
     const localDate = localDateInTimeZone(visit.started_at, visit.time_zone);
@@ -2120,6 +2119,10 @@ app.patch("/visits/:id/finish", async (c) => {
     return c.json({ ok: true, localDate });
   }
 
+  // Sem checklist publicado a fachada também é obrigatória: é ela que abre o trabalho do Promotor na Visita.
+  const facadeOnly = await operationDatabase(c).prepare("SELECT COUNT(*) AS count FROM visit_photos WHERE company_id=?1 AND visit_id=?2 AND photo_type='facade' AND upload_state IN ('WAITING','RECEIVED')")
+    .bind(actor.company_id, visit.id).first<{ count: number }>();
+  if (Number(facadeOnly?.count ?? 0) < 1) return c.json({ error: "A Visita ainda não pode ser concluída", details: ["Foto de fachada obrigatória"] }, 422);
   if (visit.local_date) {
     const duplicated = await refuseIfDuplicateVisit(c, actor, visit, visit.local_date);
     if (duplicated) return duplicated;

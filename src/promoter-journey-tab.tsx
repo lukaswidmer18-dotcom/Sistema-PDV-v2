@@ -81,6 +81,15 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               <MapPin size={16} /> GPS: {gpsDetail}
             </p>
           ) : null}
+          <Suspense
+            fallback={
+              <div className="screen-skeleton" aria-label="Carregando etapas">
+                <span className="skeleton-block large" />
+              </div>
+            }
+          >
+            <VisitChecklist key={active.id} visitId={active.id} online={online} startPending={visitStartPending} outbox={outbox} onReadinessChange={setPhotoGate} />
+          </Suspense>
           <section className="expected-products" aria-label="Produtos do PDV">
             <p className="eyebrow">Produtos vinculados</p>
             {activeProducts.length ? (
@@ -96,6 +105,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               <p className="form-note">Nenhum Produto vinculado a este PDV.</p>
             )}
           </section>
+          {photoGate.facadeDone ? (
           <Suspense
             fallback={
               <div className="screen-skeleton" aria-label="Carregando formulários">
@@ -119,15 +129,11 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               onRefresh={() => load({ allowCache: false })}
             />
           </Suspense>
-          <Suspense
-            fallback={
-              <div className="screen-skeleton" aria-label="Carregando etapas">
-                <span className="skeleton-block large" />
-              </div>
-            }
-          >
-            <VisitChecklist key={active.id} visitId={active.id} online={online} startPending={visitStartPending} outbox={outbox} onReadinessChange={setPhotoGate} />
-          </Suspense>
+          ) : (
+            <section className="panel" aria-label="Registros da visita">
+              <p className="form-note" role="status">Tire a foto da fachada acima para liberar os registros e o encerramento desta Visita.</p>
+            </section>
+          )}
           {closingPending ? (
             <div className="closing-pending" role="status">
               <p>
@@ -147,6 +153,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
             </div>
           ) : null}
           <form className="record-form" onSubmit={finish}>
+            <fieldset disabled={!photoGate.facadeDone} style={{ display: "contents", border: 0, margin: 0, padding: 0 }}>
             <label>
               Caixas abertas
               <input
@@ -200,6 +207,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
             ) : !allAvailableOn && !noProducts ? (
               <p className="form-note">Sem Ruptura listada nem "Todos disponíveis", a Disponibilidade da nota fica 0.</p>
             ) : null}
+            </fieldset>
             <ErrorNotice error={visitError} />
             <button className="primary-button" type="submit" disabled={visitPhase !== null || Boolean(closingPending) || !photoGate.ready}>
               <CheckCircle2 size={17} />

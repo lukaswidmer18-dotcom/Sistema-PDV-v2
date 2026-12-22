@@ -21,6 +21,8 @@ const run = async (records: Sent[], user = "p1") => { const response = await sen
 
 const validity = (productId = "prod-1", extra: Record<string, unknown> = {}) => ({ kind: "validity", productId, expirationDate: "2027-01-10", quantity: 3, extras: {}, ...extra });
 const count = (sql: string, ...args: string[]) => (world.sqlite.prepare(sql).get(...args) as { n: number }).n;
+/** Só a Visita com a foto da fachada encerra, com ou sem checklist. */
+const withFacade = async (visitId: string) => { expect((await world.upload("p1", visitId, { kind: "facade" })).ok).toBe(true); };
 
 describe("POST /queue/batch: quem pode usar e o que é corpo inválido", () => {
   it("exige sessão e perfil de Promotor", async () => {
@@ -111,6 +113,7 @@ describe("POST /queue/batch: remoção", () => {
 describe("POST /queue/batch: encerramento", () => {
   it("encerra a Visita e, no mesmo lote, o registro que vem depois é recusado porque a Visita já fechou", async () => {
     const visit = await world.startVisit("p1");
+    await withFacade(visit.id);
     const closing = record(visit.id, "finish", { boxesGenerated: 2, noProductsFound: true });
     const late = record(visit.id, "form-record", validity());
     const results = await run([closing, late]);
@@ -138,6 +141,7 @@ describe("POST /queue/batch: encerramento", () => {
 describe("POST /queue/batch: reenviar o encerramento não vira recusa", () => {
   it("o mesmo encerramento completo, reenviado, volta como duplicado e guarda quem fechou a Visita", async () => {
     const visit = await world.startVisit("p1");
+    await withFacade(visit.id);
     const closing = record(visit.id, "finish", { boxesGenerated: 2, noProductsFound: true });
     expect(await run([closing])).toEqual([{ id: closing.id, outcome: "accepted" }]);
     expect(await run([closing])).toEqual([{ id: closing.id, outcome: "duplicate" }]);
@@ -153,6 +157,7 @@ describe("POST /queue/batch: reenviar o encerramento não vira recusa", () => {
 
   it("outro registro tentando encerrar uma Visita que já fechou é recusado como Visita encerrada", async () => {
     const visit = await world.startVisit("p1");
+    await withFacade(visit.id);
     const first = record(visit.id, "finish", { boxesGenerated: 2, noProductsFound: true });
     const second = record(visit.id, "incomplete", { reason: "Loja fechada" });
     await run([first]);
@@ -169,6 +174,7 @@ describe("POST /queue/batch: reenviar o encerramento não vira recusa", () => {
 
   it("o encerramento direto pela rota atual continua igual e não grava quem fechou", async () => {
     const visit = await world.startVisit("p1");
+    await withFacade(visit.id);
     expect((await world.request("p1", "PATCH", `/visits/${visit.id}/finish`, { boxesGenerated: 1, noProductsFound: true })).status).toBe(200);
     expect(world.sqlite.prepare("SELECT closing_record_id FROM visits WHERE id=?").get(visit.id)).toEqual({ closing_record_id: null });
     const again = await world.request("p1", "PATCH", `/visits/${visit.id}/finish`, { boxesGenerated: 1, noProductsFound: true });
@@ -428,6 +434,7 @@ describe("POST /queue/batch: registro malformado não derruba o lote", () => {
 describe("POST /queue/batch: reenviar o lote inteiro depois que a Visita fechou (resposta perdida)", () => {
   it("formulário, remoção e encerramento já aplicados voltam como duplicado; nada é recusado nem guardado", async () => {
     const visit = await world.startVisit("p1");
+    await withFacade(visit.id);
     const kept = record(visit.id, "form-record", validity("prod-1"));
     const dropped = record(visit.id, "form-record", validity("prod-2"));
     const removal = record(visit.id, "remove", { targetId: dropped.id, targetKind: "form-record" });

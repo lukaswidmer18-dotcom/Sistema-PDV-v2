@@ -104,11 +104,23 @@ describe("buildProgress", () => {
     expect(progress.items[0]).toMatchObject({ confirmed: 1, waiting: 1, canAdd: false });
   });
 
-  it("sem checklist publicado a fachada é opcional e não bloqueia", () => {
+  it("sem checklist publicado a fachada continua obrigatória e trava o encerramento", () => {
     const progress = buildProgress(snapshot([], [], false), []);
     expect(progress.hasChecklist).toBe(false);
-    expect(progress.facade.required).toBe(false);
+    expect(progress.facade).toMatchObject({ required: true, complete: false });
+    expect(progress.missing).toEqual(["Foto da fachada"]);
+    expect(progress.ready).toBe(false);
+  });
+
+  it("sem checklist publicado, com a fachada tirada, a Visita fica pronta", () => {
+    const progress = buildProgress(snapshot([], [photo("f", null)], false), []);
+    expect(progress.facade.complete).toBe(true);
     expect(progress.ready).toBe(true);
+  });
+
+  it("a fachada guardada na fila do aparelho já conta (abre o trabalho sem rede)", () => {
+    const progress = buildProgress(snapshot([], [], false), [pending("facade", null, "queued")]);
+    expect(progress.facade.complete).toBe(true);
   });
 
   it("item obrigatório sem min_photos explícito vale no mínimo uma foto", () => {
