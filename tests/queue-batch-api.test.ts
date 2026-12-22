@@ -369,7 +369,7 @@ describe("POST /queue/batch: foto em duas etapas", () => {
 describe("POST /queue/batch: o que o lote ainda não aceita", () => {
   it("tipo desconhecido (app mais novo que o servidor) também é 'não suportado', nunca 400 nem recusa", async () => {
     const visit = await world.startVisit("p1");
-    const future = record(visit.id, "journey-start", { x: 1 });
+    const future = record(visit.id, "justification", { x: 1 });
     expect((await run([future, record(visit.id, "form-record", validity())])).map((entry) => entry.outcome)).toEqual(["unsupported", "accepted"]);
     expect(count("SELECT COUNT(*) AS n FROM queue_refusals")).toBe(0);
   });

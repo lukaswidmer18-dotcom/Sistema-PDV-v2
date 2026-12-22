@@ -46,7 +46,9 @@ export type BatchOutcome = {
   details?: string[];
 };
 
-export type BatchRequest = { method: "POST" | "PATCH" | "DELETE"; path: string; body: Record<string, unknown>; recordId: string };
+/** Quando o fato aconteceu, como o aparelho o mediu (bruto e corrigido): a rota do fato o usa no lugar da hora da chegada (`fact-time.ts`). */
+export type BatchFact = { rawAt: string; correctedAt: string | null };
+export type BatchRequest = { method: "POST" | "PATCH" | "DELETE"; path: string; body: Record<string, unknown>; recordId: string; fact?: BatchFact };
 export type DispatchResult = { status: number; body: Record<string, unknown> };
 export type Dispatch = (request: BatchRequest) => Promise<DispatchResult>;
 
@@ -56,7 +58,16 @@ const PATH_SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;
 const KIND_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 /** Instante em ISO 8601 com fuso, no formato que `toISOString()` do aparelho produz. Texto livre iria inteiro para a cópia da recusa. */
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
-const isIso = (value: unknown): value is string => typeof value === "string" && ISO_INSTANT.test(value) && !Number.isNaN(Date.parse(value));
+/** Instante plausível: ano de 2020 a 2100. Fora disso o valor não é um relógio errado, é lixo, e não serve de dia local nem de ordem. */
+const MIN_INSTANT_YEAR = 2020;
+const MAX_INSTANT_YEAR = 2100;
+const isIso = (value: unknown): value is string => {
+  if (typeof value !== "string" || !ISO_INSTANT.test(value)) return false;
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return false;
+  const year = new Date(time).getUTCFullYear();
+  return year >= MIN_INSTANT_YEAR && year <= MAX_INSTANT_YEAR;
+};
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export type ParsedBatch = { ok: true; records: BatchRecord[] } | { ok: false; error: string };
@@ -108,6 +119,10 @@ export function requestFor(record: BatchRecord): BatchRequest | null {
   const visit = `/visits/${record.visitId}`;
   const recordId = record.id;
   switch (record.kind) {
+    // Início e fim de Jornada e início de Visita: o UUID do fato (`visitId`) é o identificador da Jornada ou da Visita, então o reenvio devolve a original.
+    case "journey-start": return { method: "POST", path: "/journeys", body: { ...record.payload, clientId: record.visitId }, recordId };
+    case "journey-finish": return { method: "PATCH", path: `/journeys/${record.visitId}/finish`, body: record.payload, recordId };
+    case "visit-start": return { method: "POST", path: "/visits", body: { ...record.payload, clientId: record.visitId }, recordId };
     case "form-record": return { method: "POST", path: `${visit}/form-records`, body: { ...record.payload, clientId: recordId }, recordId };
     case "checklist-answer": return { method: "POST", path: `${visit}/checklist-answers`, body: { ...record.payload, clientId: recordId }, recordId };
     case "finish": return { method: "PATCH", path: `${visit}/finish`, body: record.payload, recordId };
@@ -144,6 +159,8 @@ export function outcomeFor(record: BatchRecord, result: DispatchResult): BatchOu
   if (status === 403 && code && PAUSE_CODES.has(code)) return later(code);
   // "Servidor ocupado" (tempo esgotado, muitas requisições) não é defeito do registro: o app espera sem contar tentativa contra ele.
   if (status === 408 || status === 429) return later("busy");
+  // App velho demais para a rota: o fato já aconteceu, então o registro fica guardado até o app atualizar (nunca é recusado nem apagado).
+  if (status === 426 || code === "app_outdated") return later("app_outdated");
   if (status >= 500) return later("server");
   if (code === "concurrent_submit") return later(code);
   // Remover o que já foi removido: o efeito pedido já aconteceu.
@@ -210,7 +227,7 @@ async function attempt(record: BatchRecord, dispatch: Dispatch, log: (entry: Bat
   try {
     const verdict = judge ? await judge(record) : null;
     if (verdict) return verdict;
-    return outcomeFor(record, await dispatch(request));
+    return outcomeFor(record, await dispatch({ ...request, fact: { rawAt: record.rawAt, correctedAt: record.correctedAt } }));
   } catch (cause) {
     log({ event: "queue_batch_dispatch_failed", recordId: record.id, ...describeCause(cause) });
     return { id: record.id, outcome: "retry_later", code: "server", message: FAILED_CALL };

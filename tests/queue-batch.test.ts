@@ -3,10 +3,42 @@ import { MAX_BATCH_RECORDS, outcomeFor, parseBatch, processBatch, refusalCopyOf,
 
 const ID = "6f1b6d3e-8a52-4d1f-9c4b-2a7e5c0d9f11";
 const VISIT = "visita-1";
+const JOURNEY = "jornada-1";
 
 const record = (overrides: Partial<BatchRecord> = {}): BatchRecord => ({
   id: ID, kind: "form-record", visitId: VISIT, formatVersion: 1,
   rawAt: "2026-12-20T12:00:00.000Z", correctedAt: "2026-12-20T12:00:02.000Z", payload: { kind: "validity", productId: "p" }, ...overrides,
+});
+
+describe("requestFor: Jornada e Visita (tarefa 06)", () => {
+  it("início de Jornada e de Visita levam o UUID do fato como identificador, para o reenvio devolver o original", () => {
+    expect(requestFor(record({ kind: "journey-start", visitId: JOURNEY, payload: { latitude: -23.5 } })))
+      .toEqual({ method: "POST", path: "/journeys", body: { latitude: -23.5, clientId: JOURNEY }, recordId: ID });
+    expect(requestFor(record({ kind: "visit-start", visitId: VISIT, payload: { pdvId: "pdv-1", justification: "Fora da ordem" } })))
+      .toEqual({ method: "POST", path: "/visits", body: { pdvId: "pdv-1", justification: "Fora da ordem", clientId: VISIT }, recordId: ID });
+  });
+
+  it("o conteúdo não escolhe o identificador: o `clientId` que viesse nele é trocado pelo do registro", () => {
+    expect(requestFor(record({ kind: "journey-start", visitId: JOURNEY, payload: { clientId: "outro" } }))?.body.clientId).toBe(JOURNEY);
+    expect(requestFor(record({ kind: "visit-start", visitId: VISIT, payload: { clientId: "outro" } }))?.body.clientId).toBe(VISIT);
+  });
+
+  it("fim de Jornada chama a rota da própria Jornada, e identificador fora do formato não vira chamada", () => {
+    expect(requestFor(record({ kind: "journey-finish", visitId: JOURNEY, payload: {} }))).toEqual({ method: "PATCH", path: `/journeys/${JOURNEY}/finish`, body: {}, recordId: ID });
+    expect(requestFor(record({ kind: "journey-finish", visitId: "../x" }))).toBeNull();
+  });
+
+  it("o lote entrega à rota o instante do fato do registro (bruto e corrigido)", async () => {
+    const seenFact: unknown[] = [];
+    await processBatch([record({ kind: "journey-start", visitId: JOURNEY, payload: {} })], async (request) => { seenFact.push(request.fact); return { status: 201, body: {} }; });
+    expect(seenFact).toEqual([{ rawAt: "2026-12-20T12:00:00.000Z", correctedAt: "2026-12-20T12:00:02.000Z" }]);
+  });
+
+  it("registro sem correção entrega só o bruto", async () => {
+    const seenFact: unknown[] = [];
+    await processBatch([record({ correctedAt: null })], async (request) => { seenFact.push(request.fact); return { status: 201, body: {} }; });
+    expect(seenFact).toEqual([{ rawAt: "2026-12-20T12:00:00.000Z", correctedAt: null }]);
+  });
 });
 
 describe("requestFor: cada tipo de registro vira a chamada da rota que já existe", () => {
@@ -52,7 +84,7 @@ describe("requestFor: cada tipo de registro vira a chamada da rota que já exist
   });
 
   it("não monta chamada para o que o lote ainda não aceita (remoção de outra coisa, tipo novo) nem com Visita ou alvo fora do formato", () => {
-    expect(requestFor(record({ kind: "journey-start" }))).toBeNull();
+    expect(requestFor(record({ kind: "justification" }))).toBeNull();
     expect(requestFor(record({ kind: "remove", payload: { targetId: "alvo", targetKind: "checklist-answer" } }))).toBeNull();
     expect(requestFor(record({ kind: "remove", payload: { targetId: "../x", targetKind: "photo" } }))).toBeNull();
     expect(requestFor(record({ visitId: "a/b" }))).toBeNull();
@@ -62,6 +94,13 @@ describe("requestFor: cada tipo de registro vira a chamada da rota que já exist
 });
 
 const result = (status: number, body: Record<string, unknown> = {}): DispatchResult => ({ status, body });
+
+describe("outcomeFor: app velho demais", () => {
+  it("426 app_outdated é tente depois: o fato já aconteceu, o registro fica guardado e nunca é recusado", () => {
+    const outdated = { error: "Atualize o aplicativo", code: "app_outdated" };
+    expect(outcomeFor(record({ kind: "visit-start" }), result(426, outdated))).toEqual({ id: ID, outcome: "retry_later", code: "app_outdated", message: "Atualize o aplicativo" });
+  });
+});
 
 describe("outcomeFor: o que a resposta da rota quer dizer para o registro", () => {
   it("2xx é aceito; 2xx marcado como repetição é duplicado", () => {
@@ -144,7 +183,7 @@ describe("processBatch: um por vez, na ordem, e a falha passageira não deixa o 
 
   it("registro de tipo que o lote ainda não aceita volta como 'não suportado', sem chamar rota e sem parar o lote: não é recusa, o app não pode descartá-lo", async () => {
     seen.length = 0;
-    const out = await processBatch([ok("a", { kind: "journey-start" }), ok("b")], dispatchFrom({}));
+    const out = await processBatch([ok("a", { kind: "justification" }), ok("b")], dispatchFrom({}));
     expect(out[0]).toMatchObject({ id: "a", outcome: "unsupported", code: "unsupported_record" });
     expect(out[0]?.message).toMatch(/não/i);
     expect(out[1]).toEqual({ id: "b", outcome: "accepted" });
@@ -277,8 +316,8 @@ describe("parseBatch: o corpo do lote", () => {
   });
 
   it("tipo bem formado que o servidor não conhece (app mais novo) não é defeito: passa e volta como 'não suportado'", () => {
-    expect(parseBatch({ records: [{ ...valid, kind: "journey-start" }] })).toMatchObject({ ok: true, records: [{ kind: "journey-start" }] });
-    expect(parseBatch({ records: [{ ...valid, kind: "journey-start" }] })).not.toHaveProperty("records.0.problem");
+    expect(parseBatch({ records: [{ ...valid, kind: "justification" }] })).toMatchObject({ ok: true, records: [{ kind: "justification" }] });
+    expect(parseBatch({ records: [{ ...valid, kind: "justification" }] })).not.toHaveProperty("records.0.problem");
   });
 
   it("conteúdo grande demais vira defeito só daquele registro, sem o conteúdo: a cópia de uma recusa não pode encher o banco da Empresa", () => {
