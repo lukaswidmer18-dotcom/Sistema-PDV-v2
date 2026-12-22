@@ -17,7 +17,8 @@ import { CaptureButton, PhotoThumbs, type PhotoUi, type StepPhotos } from "./vis
 import { progressLabel, queuedAnswersFor, waitingBlockMessage, type ServerPhoto, type StepProgress } from "./visit-photos-model";
 import "./visit-checklist.css";
 
-export type PhotoGate = { ready: boolean; missing: string[] };
+/** `facadeDone`: a fachada (já na fila do aparelho conta) abre o trabalho do Promotor: registros e encerramento. */
+export type PhotoGate = { ready: boolean; missing: string[]; facadeDone: boolean };
 
 type Props = { visitId: string; online: boolean; /** O início da Visita ainda não chegou ao servidor: respostas vão pela fila. */ startPending?: boolean; outbox: Outbox; onReadinessChange: (gate: PhotoGate) => void };
 
@@ -77,8 +78,8 @@ export function VisitChecklist({ visitId, online, startPending = false, outbox, 
   const { progress, snapshot } = api;
 
   useEffect(() => {
-    if (progress) onReadinessChange({ ready: progress.ready, missing: progress.missing });
-    else onReadinessChange({ ready: false, missing: [api.loadError ? "Não foi possível carregar as etapas da Visita" : "Carregando as etapas da Visita"] });
+    if (progress) onReadinessChange({ ready: progress.ready, missing: progress.missing, facadeDone: progress.facade.complete });
+    else onReadinessChange({ ready: false, missing: [api.loadError ? "Não foi possível carregar as etapas da Visita" : "Carregando as etapas da Visita"], facadeDone: false });
   }, [progress, api.loadError, onReadinessChange]);
 
   function pick(step: StepProgress) {
@@ -130,7 +131,7 @@ export function VisitChecklist({ visitId, online, startPending = false, outbox, 
     {api.loadError ? <div className="vs-load-error"><p className="form-error" role="alert">{api.loadError}</p><button className="ghost-button" type="button" onClick={() => void api.reload()}><RefreshCw size={15} aria-hidden="true" /> Carregar de novo</button></div> : null}
     {!progress && !api.loadError ? <div className="screen-skeleton" aria-label="Carregando etapas"><span className="skeleton-block large" /></div> : null}
     {progress ? <>
-      {!progress.hasChecklist ? <p className="form-note">Esta Visita não tem checklist publicado. A foto da fachada é opcional e nenhum item de foto é exigido para encerrar.</p> : null}
+      {!progress.hasChecklist ? <p className="form-note">Esta Visita não tem checklist publicado. Só a foto da fachada é exigida para encerrar.</p> : null}
       <StepCard ui={ui} step={progress.facade} photos={photosOf(progress.facade)} />
       {[...progress.items, ...progress.answerItems].sort((a, b) => a.position - b.position).map((step) => "itemId" in step
         ? <AnswerCard key={step.key} step={step} answers={answers} visitId={visitId} photo={step.photo ? { photos: photosOf(step.photo), ui } : undefined} />

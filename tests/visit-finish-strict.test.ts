@@ -63,9 +63,23 @@ describe("encerramento estrito", () => {
     expect((await finish(visit.id)).status).toBe(422);
   });
 
-  it("Visita sem checklist publicado segue a conclusão simples", async () => {
+  it("Visita sem checklist publicado também exige a foto da fachada para concluir", async () => {
     const visit = await world.startVisit("p1");
+    const refused = await finish(visit.id);
+    expect(refused.status).toBe(422);
+    expect(await world.json<{ error: string; details: string[] }>(refused)).toEqual({ error: "A Visita ainda não pode ser concluída", details: ["Foto de fachada obrigatória"] });
+    expect(world.sqlite.prepare("SELECT status FROM visits WHERE id=?").get(visit.id)).toEqual({ status: "IN_PROGRESS" });
+
+    await world.upload("p1", visit.id, { kind: "facade" });
     expect((await finish(visit.id)).status).toBe(200);
+    expect(world.sqlite.prepare("SELECT status FROM visits WHERE id=?").get(visit.id)).toEqual({ status: "COMPLETED" });
+  });
+
+  it("fachada removida deixa de contar também sem checklist", async () => {
+    const visit = await world.startVisit("p1");
+    const photo = await world.json<{ photo: { id: string } }>(await world.upload("p1", visit.id, { kind: "facade" }));
+    await world.request("p1", "DELETE", `/visits/${visit.id}/photos/${photo.photo.id}`);
+    expect((await finish(visit.id)).status).toBe(422);
   });
 });
 

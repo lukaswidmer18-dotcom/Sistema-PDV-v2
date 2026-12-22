@@ -75,8 +75,10 @@ describe("Visita duplicada", () => {
     const b = uuid();
     await send([item("journey-start", uuid(), {}, at(day)), visitStart(a, at(day, 5))]);
     expect((await closeForgottenVisits(world.d1, "c1", new Date())).closed).toBe(1);
-    const completed = await send([visitStart(b, at(day, 60)), finish(b, at(day, 90))]);
-    expect(completed.map((result) => result.outcome)).toEqual(["accepted", "accepted"]);
+    // As duas Visitas têm fachada: sem ela o encerramento é recusado antes de chegar à conferência de duplicada.
+    expect((await send([facade(a, at(day, 6)).record])).map((result) => result.outcome)).toEqual(["accepted"]);
+    const completed = await send([visitStart(b, at(day, 60)), facade(b, at(day, 61)).record, finish(b, at(day, 90))]);
+    expect(completed.map((result) => result.outcome)).toEqual(["accepted", "accepted", "accepted"]);
     return { day, a, b };
   }
 
@@ -105,8 +107,8 @@ describe("Visita duplicada", () => {
     const day = noonLocal(2);
     const first = uuid();
     const second = uuid();
-    const results = await send([item("journey-start", uuid(), {}, at(day)), visitStart(first, at(day, 5)), finish(first, at(day, 30)), visitStart(second, at(day, 60))]);
-    expect(results[3]).toMatchObject({ outcome: "refused", message: "Esse PDV já foi concluído hoje" });
+    const results = await send([item("journey-start", uuid(), {}, at(day)), visitStart(first, at(day, 5)), facade(first, at(day, 6)).record, finish(first, at(day, 30)), visitStart(second, at(day, 60))]);
+    expect(results[4]).toMatchObject({ outcome: "refused", message: "Esse PDV já foi concluído hoje" });
   });
 
   it("o mesmo PDV em outro dia não é duplicada", async () => {
@@ -116,10 +118,10 @@ describe("Visita duplicada", () => {
     const first = uuid();
     const second = uuid();
     const results = await send([
-      item("journey-start", journeyOne, {}, at(dayOne)), visitStart(first, at(dayOne, 5)), finish(first, at(dayOne, 30)), item("journey-finish", journeyOne, {}, at(dayOne, 600)),
-      item("journey-start", uuid(), {}, at(dayTwo)), visitStart(second, at(dayTwo, 5)), finish(second, at(dayTwo, 30)),
+      item("journey-start", journeyOne, {}, at(dayOne)), visitStart(first, at(dayOne, 5)), facade(first, at(dayOne, 6)).record, finish(first, at(dayOne, 30)), item("journey-finish", journeyOne, {}, at(dayOne, 600)),
+      item("journey-start", uuid(), {}, at(dayTwo)), visitStart(second, at(dayTwo, 5)), facade(second, at(dayTwo, 6)).record, finish(second, at(dayTwo, 30)),
     ]);
-    expect(results.map((result) => result.outcome)).toEqual(Array(7).fill("accepted"));
+    expect(results.map((result) => result.outcome)).toEqual(Array(9).fill("accepted"));
     expect(count("SELECT COUNT(*) AS n FROM visits WHERE promoter_id='p1' AND status='COMPLETED'")).toBe(2);
     expect(flag(first, "duplicate_visit")).toBe(0);
   });

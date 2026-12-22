@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { closeForgottenJourneys, closeForgottenVisits, FORGOTTEN_VISIT_REASON, SYSTEM_CLOSED_FLAG_REASON } from "../src/scheduled-jobs";
 import { forgottenAfter } from "../src/scheduled-time";
 import { localDateInTimeZone } from "../src/visit-domain";
-import { createWorld, type TestWorld } from "./photo-fixture";
+import { createWorld, makeJpeg, sha256, type TestWorld } from "./photo-fixture";
 
 /**
  * Encerramento das 03:00 julgado pelo instante do fato (spec fila-offline, tarefa 06): o Promotor sem sinal faz registros e o encerramento antes do
@@ -39,6 +39,11 @@ const send = async (records: Item[]): Promise<Result[]> => {
   const response = await world.request("p1", "POST", "/queue/batch", { records: records.map(wire) });
   expect(response.status).toBe(200);
   return (await world.json<{ results: Result[] }>(response)).results;
+};
+/** Foto da fachada pelo lote: o encerramento só vale com ela, com ou sem checklist. */
+const facade = (visitId: string, fact: Fact, seed = 31): Item => {
+  const bytes = makeJpeg(4096, seed);
+  return item("photo", visitId, { photoKind: "facade", checklistItemId: null, sha256: sha256(bytes), byteSize: bytes.length, capturedAtClient: fact.rawAt.toISOString() }, fact);
 };
 const row = <T = Record<string, unknown>>(sql: string, ...args: string[]) => world.sqlite.prepare(sql).get(...args) as T;
 const count = (sql: string, ...args: string[]) => (world.sqlite.prepare(sql).get(...args) as { n: number }).n;
@@ -103,6 +108,7 @@ describe("registro feito antes do corte e enviado depois", () => {
     await send([
       item("journey-start", journeyId, {}, at(day)),
       item("visit-start", visitId, { pdvId: world.pdvId, justification: "Visita fora da sequência para teste" }, at(day, 5)),
+      facade(visitId, at(day, 10)),
       item("finish", visitId, { boxesGenerated: 0, noProductsFound: true }, at(day, 40)),
     ]);
     expect(visitRow(visitId).status).toBe("COMPLETED");
@@ -144,8 +150,9 @@ describe("encerramento da Visita feito antes do corte", () => {
   it("vale com o horário original e tira a marca de encerrada pelo sistema", async () => {
     const day = await systemClosedDay();
     const record = validity(day.visitId, day.before(30));
+    const photo = facade(day.visitId, day.before(20));
     const finish = item("finish", day.visitId, { boxesGenerated: 2, noProductsFound: false }, day.before(90));
-    expect(await send([record, finish])).toEqual([{ id: record.id, outcome: "accepted" }, { id: finish.id, outcome: "accepted" }]);
+    expect(await send([photo, record, finish])).toEqual([{ id: photo.id, outcome: "accepted" }, { id: record.id, outcome: "accepted" }, { id: finish.id, outcome: "accepted" }]);
     const closed = visitRow(day.visitId);
     expect(closed).toMatchObject({ status: "COMPLETED", incomplete_reason: null, closing_record_id: finish.id });
     expect(closed.completed_at).toBe(day.before(90).correctedAt.toISOString().replace("T", " ").slice(0, 19));
@@ -155,7 +162,7 @@ describe("encerramento da Visita feito antes do corte", () => {
   it("reenviar o mesmo encerramento devolve repetição", async () => {
     const day = await systemClosedDay();
     const finish = item("finish", day.visitId, { boxesGenerated: 0, noProductsFound: true }, day.before(60));
-    await send([finish]);
+    await send([facade(day.visitId, day.before(30)), finish]);
     expect(await send([finish])).toEqual([{ id: finish.id, outcome: "duplicate" }]);
   });
 
