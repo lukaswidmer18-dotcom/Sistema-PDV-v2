@@ -1,4 +1,5 @@
 import type { FormKind } from "./form-fields-model";
+import { VISIT_OPEN_FOR_RECORDS_SQL, visitAcceptsRecord } from "./late-closure";
 
 const RECORD_TABLES: Record<FormKind, string> = { validity: "visit_validities", stockout: "visit_stockouts", price: "visit_price_checks" };
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -67,14 +68,15 @@ async function findRemovalById(db: D1Database, input: { companyId: string; promo
  * registro de eventos. O evento original fica (o log é só de acréscimo); somem a linha do registro e as respostas extras.
  * Com `removalId` (UUID do registro da fila) o evento leva esse id, e repetir a mesma remoção, mesmo depois da Visita fechar, devolve `already_removed`.
  */
-export async function removeFormRecord(db: D1Database, input: { companyId: string; promoterId: string; visitId: string; recordId: string; removalId?: string }): Promise<RemoveFormRecordResult> {
+export async function removeFormRecord(db: D1Database, input: { companyId: string; promoterId: string; visitId: string; recordId: string; removalId?: string; fact?: { at: Date; rawAt: Date; receivedAt: Date } }): Promise<RemoveFormRecordResult> {
   if (input.removalId) {
     const done = await findRemovalById(db, { ...input, removalId: input.removalId });
     if (done) return { status: "already_removed", eventId: done };
   }
-  const visit = await db.prepare("SELECT id FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'")
-    .bind(input.visitId, input.companyId, input.promoterId).first<{ id: string }>();
-  if (!visit) return { status: "visit_not_found" };
+  const visit = await db.prepare(`SELECT id,status FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND ${VISIT_OPEN_FOR_RECORDS_SQL}`)
+    .bind(input.visitId, input.companyId, input.promoterId).first<{ id: string; status: string }>();
+  // Visita encerrada pelo sistema: a remoção feita antes do corte ainda vale (o Promotor a fez sem sinal); depois do corte, não.
+  if (!visit || !(await visitAcceptsRecord(db, input.companyId, visit.id, visit.status, input.fact?.at ?? new Date()))) return { status: "visit_not_found" };
   for (const kind of Object.keys(RECORD_TABLES) as FormKind[]) {
     const found = await db.prepare(`SELECT id,event_id,product_id FROM ${RECORD_TABLES[kind]} WHERE id=?1 AND company_id=?2 AND visit_id=?3`)
       .bind(input.recordId, input.companyId, input.visitId).first<{ id: string; event_id: string; product_id: string }>();
@@ -87,7 +89,7 @@ export async function removeFormRecord(db: D1Database, input: { companyId: strin
         db.prepare(`DELETE FROM ${RECORD_TABLES[kind]} WHERE id=?1 AND company_id=?2 AND visit_id=?3`).bind(found.id, input.companyId, input.visitId),
         db.prepare(`INSERT INTO visit_events (id,company_id,visit_id,sequence_number,event_type,happened_at,format_version,payload_json)
           VALUES (?1,?2,?3,COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1),'record_removed',?4,1,?5)`)
-          .bind(removalEventId, input.companyId, input.visitId, new Date().toISOString(), payload),
+          .bind(removalEventId, input.companyId, input.visitId, (input.fact?.at ?? new Date()).toISOString(), payload),
       ]);
     } catch (cause) {
       // A mesma remoção chegando duas vezes ao mesmo tempo: a outra já gravou o evento com este id.

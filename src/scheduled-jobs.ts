@@ -13,6 +13,9 @@ import { purgeExpiredLocationData } from "./gps-access";
 import { purgeDegustationPdf } from "./degustation-storage";
 import { RETENTION_MONTHS, forgottenAfter, monthsBefore, normalizeDbTimestamp, toDbTimestamp, utcDate } from "./scheduled-time";
 import { localDateInTimeZone } from "./visit-domain";
+import { FORGOTTEN_VISIT_REASON, SYSTEM_CLOSED_FLAG_REASON } from "./late-closure";
+
+export { FORGOTTEN_VISIT_REASON, SYSTEM_CLOSED_FLAG_REASON };
 
 export const SCHEDULED_LIMITS = {
   /** Quantas Jornadas ou Visitas esquecidas são encerradas por execução. */
@@ -30,9 +33,7 @@ export const SCHEDULED_LIMITS = {
 export const REFUSAL_RETENTION_DAYS = 90;
 export type ScheduledLimits = { [Key in keyof typeof SCHEDULED_LIMITS]: number };
 
-export const FORGOTTEN_VISIT_REASON = "Esquecida: encerrada pelo sistema";
 export const FORGOTTEN_JOURNEY_REASON = "esquecida";
-export const SYSTEM_CLOSED_FLAG_REASON = "closed_by_system";
 
 export type CloseCounters = { closed: number; /** Vencidas que ficaram para a próxima execução (lote cheio). */ remaining: number; /** Não encerradas por motivo seguro (ver cada função). */ skipped: number };
 export type PurgeCounters = { purged: number; failed: number; more: boolean };

@@ -22,6 +22,8 @@ export type FactInstant = {
   rawAt: Date;
   receivedAt: Date;
   marks: FactMark[];
+  /** O instante veio do lote da fila (assinado, pela chamada interna do Worker), não de um pedido direto do cliente. */
+  fromQueue: boolean;
 };
 
 export type FactInput = { rawAt: string; correctedAt?: string | null };
@@ -37,12 +39,12 @@ export function resolveFactInstant(input: FactInput, receivedAt: Date): FactInst
   const at = future ? receivedAt : claimed;
   if (corrected && Math.abs(corrected.getTime() - rawAt.getTime()) > CLOCK_DIVERGENCE_MS) marks.push("divergent");
   if (receivedAt.getTime() - at.getTime() > LATE_DELIVERY_MS) marks.push("late");
-  return { at, rawAt, receivedAt, marks };
+  return { at, rawAt, receivedAt, marks, fromQueue: true };
 }
 
 /** O instante de um pedido que não veio da fila: o fato é a própria chegada, sem marca. */
 export function arrivalInstant(now: Date): FactInstant {
-  return { at: now, rawAt: now, receivedAt: now, marks: [] };
+  return { at: now, rawAt: now, receivedAt: now, marks: [], fromQueue: false };
 }
 
 /** As marcas como o banco as guarda (lista em JSON); `null` quando não há nenhuma. */

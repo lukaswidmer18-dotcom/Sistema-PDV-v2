@@ -11,6 +11,7 @@ describe("resolveFactInstant", () => {
     expect(fact.rawAt.toISOString()).toBe(iso(-3_600_000));
     expect(fact.receivedAt).toEqual(received);
     expect(fact.marks).toEqual([]);
+    expect(fact.fromQueue).toBe(true);
   });
 
   it("sem correção (aparelho nunca falou com o servidor) o fato é o instante bruto", () => {
@@ -50,7 +51,7 @@ describe("resolveFactInstant", () => {
 describe("arrivalInstant e colunas", () => {
   it("pedido que não veio da fila: o fato é a chegada, sem marca", () => {
     const fact = arrivalInstant(received);
-    expect(fact).toEqual({ at: received, rawAt: received, receivedAt: received, marks: [] });
+    expect(fact).toEqual({ at: received, rawAt: received, receivedAt: received, marks: [], fromQueue: false });
   });
 
   it("formata os instantes no formato do banco (UTC, sem fuso)", () => {

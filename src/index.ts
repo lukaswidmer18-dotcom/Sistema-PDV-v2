@@ -21,6 +21,8 @@ import { parseDraftItems } from "./checklist-domain";
 import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "./checklist-storage";
 import { createPhotoRoutes } from "./photo-routes";
 import { createChecklistAnswerRoutes } from "./checklist-answer-routes";
+import { findDuplicateCompletedVisit, flagDuplicateVisit, markSequenceSafely } from "./visit-review-marks";
+import { SYSTEM_CLOSED_FLAG_REASON, VISIT_OPEN_FOR_RECORDS_SQL, journeyClosureCutoff, happenedBeforeCutoff, visitAcceptsRecord } from "./late-closure";
 import { createQueueBatchRoutes } from "./queue-batch-routes";
 import { APP_OUTDATED_MESSAGE, APP_VERSION_HEADER, MIN_APP_VERSION_HEADER, isBelowMinimum, minAppVersionOf } from "./app-version";
 import { createDeviceKeyRoutes } from "./device-key-routes";
@@ -140,6 +142,26 @@ async function closingReplay(c: AuthContext, actor: UserRow, visitId: string): P
   return closed ? c.json({ ok: true, duplicate: true }) : null;
 }
 const VISIT_ALREADY_CLOSED = { error: "Visita não encontrada ou já encerrada", code: "visit_closed" } as const;
+/**
+ * O encerramento do Promotor (feito antes do corte, enviado depois) substituiu o da rotina das 03:00: a marca "encerrada pelo sistema" ainda aberta
+ * deixa de valer e sai da revisão. Marca já resolvida pelo Admin fica como está (o banco não deixa apagá-la).
+ */
+async function clearSystemClosedFlag(db: D1Database, companyId: string, visitId: string): Promise<void> {
+  // O encerramento já valeu: uma falha aqui não o desfaz nem vira 500 para o aparelho (que reenviaria), só fica no log.
+  try {
+    await db.prepare(`DELETE FROM visit_review_flags WHERE company_id=?1 AND visit_id=?2 AND reason=?3 AND active=1
+      AND EXISTS (SELECT 1 FROM visits WHERE id=?2 AND company_id=?1 AND closing_record_id IS NOT NULL)`).bind(companyId, visitId, SYSTEM_CLOSED_FLAG_REASON).run();
+  } catch (error) { console.error("Falha ao limpar a marca de encerramento do sistema", error instanceof Error ? error.message : "erro desconhecido"); }
+}
+const DUPLICATE_VISIT_REFUSAL = { error: "Já existe uma Visita completa para este PDV neste dia", code: "duplicate_visit" } as const;
+/** A segunda Visita completa do mesmo Promotor, PDV e dia é recusada (com cópia guardada pelo lote) e a primeira recebe a marca para o Admin. */
+async function refuseIfDuplicateVisit(c: AuthContext, actor: { company_id: string; id: string }, visit: { id: string; pdv_id: string }, localDate: string): Promise<Response | null> {
+  const duplicate = await findDuplicateCompletedVisit(operationDatabase(c), { companyId: actor.company_id, promoterId: actor.id, pdvId: visit.pdv_id, localDate, visitId: visit.id });
+  if (!duplicate) return null;
+  await flagDuplicateVisit(operationDatabase(c), actor.company_id, duplicate.id);
+  return c.json(DUPLICATE_VISIT_REFUSAL, 409);
+}
+const isUniqueViolation = (error: unknown): boolean => /UNIQUE constraint failed/i.test(error instanceof Error ? error.message : "");
 /**
  * Envio sem sessão da fila (spec fila-offline, tarefa 03): depois de conferir a assinatura, o lote chama a rota do fato por dentro do Worker como o
  * dono da chave. Só esta chamada interna carrega o segredo abaixo, que nasce no primeiro uso, vive só na memória deste Worker e nunca sai dele:
@@ -1400,26 +1422,30 @@ app.patch("/journeys/:id/finish", async (c) => {
   });
   if (coordinates.length) return bad(c, coordinates[0], 422);
   if (!validAccuracy(body.accuracy)) return bad(c, "Precisão de localização inválida", 422);
-  const journey = await operationDatabase(c).prepare("SELECT started_at,ended_at,ended_record_id FROM journeys WHERE id=?1 AND company_id=?2 AND promoter_id=?3")
-    .bind(c.req.param("id"), actor.company_id, actor.id).first<{ started_at: string; ended_at: string | null; ended_record_id: string | null }>();
+  const journey = await operationDatabase(c).prepare("SELECT started_at,ended_at,ended_record_id,ended_by_system,local_date,time_zone FROM journeys WHERE id=?1 AND company_id=?2 AND promoter_id=?3")
+    .bind(c.req.param("id"), actor.company_id, actor.id).first<{ started_at: string; ended_at: string | null; ended_record_id: string | null; ended_by_system: number; local_date: string; time_zone: string }>();
   // Reenvio do registro que já encerrou esta Jornada: o efeito pedido já aconteceu.
   if (journey?.ended_at && queueRecordId(c) && journey.ended_record_id === queueRecordId(c)) return c.json({ ok: true, duplicate: true, endedAt: journey.ended_at });
-  const activeVisit = await operationDatabase(c).prepare("SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2 AND status='IN_PROGRESS' LIMIT 1")
-    .bind(actor.company_id, actor.id).first();
+  // Só as Visitas desta Jornada travam o encerramento: o fato de ontem chega depois de o Promotor já ter iniciado a Visita de hoje.
+  const activeVisit = await operationDatabase(c).prepare("SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2 AND status='IN_PROGRESS' AND (journey_id=?3 OR journey_id IS NULL) LIMIT 1")
+    .bind(actor.company_id, actor.id, c.req.param("id")).first();
   if (activeVisit) return bad(c, "Encerre a Visita em andamento antes de encerrar a Jornada", 409);
   if (await hasOpenLunch(operationDatabase(c), actor.company_id, c.req.param("id"))) return c.json({ error: "Registre o retorno do Almoço antes de encerrar a Jornada", code: "lunch_open" }, 409);
   await dropLocationWithoutConsent(c, actor, body);
-  const closing = closingInstants(factInstant(c), journey?.started_at ?? "");
+  const fact = factInstant(c);
+  const closing = closingInstants(fact, journey?.started_at ?? "");
   const endedAt = closing.at;
+  // Jornada que o sistema encerrou às 03:00: o encerramento feito antes do corte vale, com o horário original, mesmo chegando dias depois.
+  const replacesSystemEnd = journey?.ended_at && journey.ended_by_system === 1 && happenedBeforeCutoff(journeyClosureCutoff(journey), fact.at) ? 1 : 0;
   const result = await operationDatabase(c).prepare(`UPDATE journeys SET ended_at=?1,ended_latitude=?2,ended_longitude=?3,ended_accuracy=?4,
-      ended_raw_at=?8,ended_received_at=?9,end_clock_marks=?10,ended_record_id=?11
-    WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND ended_at IS NULL
+      ended_raw_at=?8,ended_received_at=?9,end_clock_marks=?10,ended_record_id=?11,ended_by_system=0,end_reason=NULL
+    WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND (ended_at IS NULL OR (ended_by_system=1 AND ?12=1))
       AND NOT EXISTS (SELECT 1 FROM journey_lunches l WHERE l.journey_id=journeys.id AND l.company_id=journeys.company_id AND l.returned_at IS NULL
         AND EXISTS (SELECT 1 FROM lunch_settings s WHERE s.company_id=journeys.company_id AND s.enabled=1))`)
     .bind(endedAt, typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
       typeof body.accuracy === "number" ? body.accuracy : null,
-      c.req.param("id"), actor.company_id, actor.id, closing.rawAt, closing.receivedAt, closing.marks, queueRecordId(c)).run();
+      c.req.param("id"), actor.company_id, actor.id, closing.rawAt, closing.receivedAt, closing.marks, queueRecordId(c), replacesSystemEnd).run();
   if (Number(result.meta.changes) !== 1) {
     // Dois envios do mesmo registro ao mesmo tempo: o que perdeu a corrida acha a Jornada que o outro encerrou.
     const closed = queueRecordId(c)
@@ -1827,6 +1853,7 @@ app.post("/visits/:id/form-records", async (c) => {
   const clientId=parseClientId(body.clientId);
   if(clientId===null)return bad(c,"Identificador do envio inválido");
   const db=operationDatabase(c);
+  const fact=factInstant(c);
   const visit=await db.prepare("SELECT id,pdv_id,status,products_snapshot_at FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3")
     .bind(c.req.param("id"),actor.company_id,actor.id).first<{id:string;pdv_id:string;status:string;products_snapshot_at:string|null}>();
   if(!visit)return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
@@ -1837,7 +1864,8 @@ app.post("/visits/:id/form-records", async (c) => {
     // Criado e depois removido: o reenvio da criação não pode recriar o registro (nem virar "Visita encerrada" se a Visita já fechou).
     if(await wasFormRecordRemoved(db,actor.company_id,visit.id,clientId))return c.json({id:clientId,duplicate:true,removed:true});
   }
-  if(visit.status!=="IN_PROGRESS")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
+  // Visita que o sistema encerrou às 03:00 ainda aceita o que o Promotor fez antes do corte (ele estava sem sinal); depois do corte, não.
+  if(!(await visitAcceptsRecord(db,actor.company_id,visit.id,visit.status,fact.at)))return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   // O vínculo atual continua exigido (a chave do banco liga o registro a ele). Visita com a lista de Produtos fixada no início só aceita Produto que já estava nela:
   // vínculo feito depois do início não entra no universo da nota daquela Visita.
   const product=await db.prepare(`SELECT 1 AS ok FROM product_pdvs pp JOIN products p ON p.id=pp.product_id AND p.company_id=?3 AND p.active=1
@@ -1880,10 +1908,12 @@ app.post("/visits/:id/form-records", async (c) => {
       .bind(recordId,actor.company_id,visit.id,eventId,productId,visit.pdv_id,observedPrice,competitorName,competitorPrice);
     corePayload={observedPrice,competitorName,competitorPrice};
   }
-  const fact=factInstant(c);
   const happenedAt=fact.at.toISOString();
+  // O evento só entra com a Visita ainda aberta para registros: se o encerramento passou entre a conferência e a escrita, o registro do núcleo
+  // (que exige o evento) falha junto, o lote desfaz tudo e o reenvio é recusado como Visita encerrada.
   const event=db.prepare(`INSERT INTO visit_events (id,company_id,visit_id,sequence_number,event_type,happened_at,format_version,payload_json,raw_at,received_at)
-    VALUES (?1,?2,?3,COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1),?4,?5,1,?6,?7,?8)`)
+    SELECT ?1,?2,?3,COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1),?4,?5,1,?6,?7,?8
+    WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND ${VISIT_OPEN_FOR_RECORDS_SQL})`)
     .bind(eventId,actor.company_id,visit.id,eventType,happenedAt,JSON.stringify({productId,...corePayload,extras:Object.fromEntries(answers.map((answer)=>[answer.key,answer.value]))}),fact.rawAt.toISOString(),fact.receivedAt.toISOString());
   const extraStatements=answers.map((answer)=>db.prepare("INSERT INTO visit_form_extra_answers (id,company_id,visit_id,event_id,form_kind,field_key,label_snapshot,answer_type,answer_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)")
     .bind(crypto.randomUUID(),actor.company_id,visit.id,eventId,kind,answer.key,answer.label,answer.answerType,JSON.stringify(answer.value)));
@@ -1903,13 +1933,14 @@ app.post("/visits/:id/form-records", async (c) => {
     }
     throw cause;
   }
+  if(visit.status==="INCOMPLETE")await markSequenceSafely(db,actor.company_id,visit.id);
   return c.json({id:recordId,eventId},201);
 });
 app.delete("/visits/:id/form-records/:recordId", async (c) => {
   const actor=await requireUser(c);
   if(!actor)return c.json({error:"Não autenticado"},401);
   if(!roleIsPromoter(actor.role))return c.json({error:"Somente Promotores removem registros da própria Visita"},403);
-  const result=await removeFormRecord(operationDatabase(c),{companyId:actor.company_id,promoterId:actor.id,visitId:c.req.param("id"),recordId:c.req.param("recordId"),removalId:queueRecordId(c)??undefined});
+  const result=await removeFormRecord(operationDatabase(c),{companyId:actor.company_id,promoterId:actor.id,visitId:c.req.param("id"),recordId:c.req.param("recordId"),removalId:queueRecordId(c)??undefined,fact:factInstant(c)});
   if(result.status==="already_removed")return c.json({ok:true,duplicate:true,eventId:result.eventId});
   if(result.status==="visit_not_found")return c.json({error:"Visita não encontrada ou encerrada",code:"visit_closed"},404);
   if(result.status==="record_not_found")return c.json({error:"Registro não encontrado; atualize a lista",code:"record_not_found"},404);
@@ -1934,9 +1965,10 @@ app.patch("/visits/:id/finish", async (c) => {
     return bad(c, "Corpo da requisição inválido");
   }
   const visit = await operationDatabase(c).prepare(
-    "SELECT id,pdv_id,journey_id,local_date,started_at,checklist_version_id,time_zone FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'",
+    `SELECT id,status,pdv_id,journey_id,local_date,started_at,checklist_version_id,time_zone FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND ${VISIT_OPEN_FOR_RECORDS_SQL}`,
   ).bind(c.req.param("id"), actor.company_id, actor.id).first<{
     id: string;
+    status: string;
     pdv_id: string;
     journey_id: string | null;
     local_date: string | null;
@@ -1946,7 +1978,10 @@ app.patch("/visits/:id/finish", async (c) => {
   }>();
   if (!visit) return (await closingReplay(c, actor, c.req.param("id"))) ?? c.json(VISIT_ALREADY_CLOSED, 404);
   // O fim da Visita é o instante do fato (encerramento feito sem sinal), nunca antes do início.
-  const closing = closingInstants(factInstant(c), visit.started_at);
+  const fact = factInstant(c);
+  // Visita que o sistema encerrou às 03:00: o encerramento feito antes do corte vale, com o horário original; feito depois, é recusado.
+  if (!(await visitAcceptsRecord(operationDatabase(c), actor.company_id, visit.id, visit.status, fact.at))) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 404);
+  const closing = closingInstants(fact, visit.started_at);
 
   const boxes = body.boxesGenerated;
   if (!Number.isInteger(boxes) || Number(boxes) < 0
@@ -2025,38 +2060,58 @@ app.patch("/visits/:id/finish", async (c) => {
     validationErrors.push(...photoPairingErrors);
     if (validationErrors.length) return c.json({ error: "A Visita ainda não pode ser concluída", details: validationErrors }, 422);
 
-    const duplicate = await operationDatabase(c).prepare(`SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2
-      AND pdv_id=?3 AND local_date=?4 AND status='COMPLETED' AND annulled_at IS NULL AND id<>?5 LIMIT 1`)
-      .bind(actor.company_id, actor.id, visit.pdv_id, localDate, visit.id).first();
-    if (duplicate) return bad(c, "Já existe uma Visita completa para este PDV neste dia", 409);
+    const duplicated = await refuseIfDuplicateVisit(c, actor, visit, localDate);
+    if (duplicated) return duplicated;
 
     try {
     const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=?12,local_date=?1,
         boxes_generated=?2,no_products_found=?3,end_latitude=?4,end_longitude=?5,end_accuracy=?6,all_available=?10,closing_record_id=?11,
-        completed_raw_at=?13,completed_received_at=?14,end_clock_marks=?15
-        WHERE id=?7 AND company_id=?8 AND promoter_id=?9 AND status='IN_PROGRESS'`)
+        completed_raw_at=?13,completed_received_at=?14,end_clock_marks=?15,incomplete_reason=NULL
+        WHERE id=?7 AND company_id=?8 AND promoter_id=?9 AND ${VISIT_OPEN_FOR_RECORDS_SQL}`)
         .bind(localDate, Number(boxes), body.noProductsFound ? 1 : 0,
           typeof body.latitude === "number" ? body.latitude : null,
           typeof body.longitude === "number" ? body.longitude : null,
           typeof body.accuracy === "number" ? body.accuracy : null,
           visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0, queueRecordId(c), closing.at, closing.rawAt, closing.receivedAt, closing.marks).run();
       if (Number(updated.meta.changes) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
-    } catch {
+    } catch (error) {
+      // Duas Visitas do mesmo dia concluídas ao mesmo tempo passam as duas pela conferência; o índice único pega a segunda.
+      if (isUniqueViolation(error)) {
+        const duplicated = await refuseIfDuplicateVisit(c, actor, visit, localDate);
+        if (duplicated) return duplicated;
+      }
       return c.json({ error: "Não foi possível concluir a Visita" }, 500);
     }
+    if (visit.status === "INCOMPLETE") await clearSystemClosedFlag(operationDatabase(c), actor.company_id, visit.id);
+    await markSequenceSafely(operationDatabase(c), actor.company_id, visit.id);
     await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
     return c.json({ ok: true, localDate });
   }
 
-  const updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=?11,boxes_generated=?1,
+  if (visit.local_date) {
+    const duplicated = await refuseIfDuplicateVisit(c, actor, visit, visit.local_date);
+    if (duplicated) return duplicated;
+  }
+  let updated: D1Result;
+  try {
+    updated = await operationDatabase(c).prepare(`UPDATE visits SET status='COMPLETED',completed_at=?11,boxes_generated=?1,
     no_products_found=?2,end_latitude=?3,end_longitude=?4,end_accuracy=?5,all_available=?9,closing_record_id=?10,
-    completed_raw_at=?12,completed_received_at=?13,end_clock_marks=?14 WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND status='IN_PROGRESS'`)
+    completed_raw_at=?12,completed_received_at=?13,end_clock_marks=?14,incomplete_reason=NULL WHERE id=?6 AND company_id=?7 AND promoter_id=?8 AND ${VISIT_OPEN_FOR_RECORDS_SQL}`)
     .bind(Number(boxes), body.noProductsFound ? 1 : 0,
       typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
       typeof body.accuracy === "number" ? body.accuracy : null,
       visit.id, actor.company_id, actor.id, allAvailable ? 1 : 0, queueRecordId(c), closing.at, closing.rawAt, closing.receivedAt, closing.marks).run();
+  } catch (error) {
+    if (visit.local_date && isUniqueViolation(error)) {
+      const duplicated = await refuseIfDuplicateVisit(c, actor, visit, visit.local_date);
+      if (duplicated) return duplicated;
+    }
+    throw error;
+  }
   if (Number(updated.meta.changes) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
+  if (visit.status === "INCOMPLETE") await clearSystemClosedFlag(operationDatabase(c), actor.company_id, visit.id);
+  await markSequenceSafely(operationDatabase(c), actor.company_id, visit.id);
   await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true });
 });
@@ -2087,11 +2142,13 @@ app.patch("/visits/:id/incomplete", async (c) => {
   if (coordinateErrors.length) return c.json({ error: coordinateErrors[0] }, 422);
   await dropLocationWithoutConsent(c, actor, body);
 
-  const visit = await operationDatabase(c).prepare(`SELECT id,journey_id,local_date,started_at,time_zone,checklist_version_id
-    FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND status='IN_PROGRESS'`)
+  const visit = await operationDatabase(c).prepare(`SELECT id,status,journey_id,local_date,started_at,time_zone,checklist_version_id
+    FROM visits WHERE id=?1 AND company_id=?2 AND promoter_id=?3 AND ${VISIT_OPEN_FOR_RECORDS_SQL}`)
     .bind(c.req.param("id"), actor.company_id, actor.id)
-    .first<{ id: string; journey_id: string | null; local_date: string | null; started_at: string; time_zone: string | null; checklist_version_id: string | null }>();
+    .first<{ id: string; status: string; journey_id: string | null; local_date: string | null; started_at: string; time_zone: string | null; checklist_version_id: string | null }>();
   if (!visit) return (await closingReplay(c, actor, c.req.param("id"))) ?? c.json(VISIT_ALREADY_CLOSED, 404);
+  const fact = factInstant(c);
+  if (!(await visitAcceptsRecord(operationDatabase(c), actor.company_id, visit.id, visit.status, fact.at))) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 404);
 
   const v2Visit = Boolean(visit.journey_id || visit.local_date || visit.checklist_version_id);
   const localDate = v2Visit && visit.time_zone ? localDateInTimeZone(visit.started_at, visit.time_zone) : null;
@@ -2103,11 +2160,11 @@ app.patch("/visits/:id/incomplete", async (c) => {
     : null;
   const needsAdminReview = v2Visit && Number(facade?.count ?? 0) === 0;
 
-  const closing = closingInstants(factInstant(c), visit.started_at);
+  const closing = closingInstants(fact, visit.started_at);
   const statements = [operationDatabase(c).prepare(`UPDATE visits SET status='INCOMPLETE',completed_at=?9,
       local_date=COALESCE(?1,local_date),incomplete_reason=?2,end_latitude=?3,end_longitude=?4,closing_record_id=?8,
       completed_raw_at=?10,completed_received_at=?11,end_clock_marks=?12
-      WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND status='IN_PROGRESS'`)
+      WHERE id=?5 AND company_id=?6 AND promoter_id=?7 AND ${VISIT_OPEN_FOR_RECORDS_SQL}`)
     .bind(localDate, reason, typeof body.latitude === "number" ? body.latitude : null,
       typeof body.longitude === "number" ? body.longitude : null,
       visit.id, actor.company_id, actor.id, queueRecordId(c), closing.at, closing.rawAt, closing.receivedAt, closing.marks)];
@@ -2119,6 +2176,8 @@ app.patch("/visits/:id/incomplete", async (c) => {
   }
   const results = await operationDatabase(c).batch(statements);
   if (Number(results[0]?.meta?.changes ?? 0) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
+  if (visit.status === "INCOMPLETE") await clearSystemClosedFlag(operationDatabase(c), actor.company_id, visit.id);
+  await markSequenceSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true, status: "INCOMPLETE", ...(localDate ? { localDate } : {}) });
 });
 
@@ -2291,7 +2350,7 @@ app.delete("/degustation/requests/:id/pdf", async (c) => {
   const purged = await purgeDegustationPdf(db, auth.actor.company_id, id);
   return purged ? c.json({ ok: true }) : c.json({ error: "Só dá para excluir o anexo de um pedido já analisado, e uma vez." }, 409);
 });
-app.route("/", createChecklistAnswerRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
+app.route("/", createChecklistAnswerRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter, factInstant }));
 /** Chama por dentro do Worker a rota que trata o registro. `extraHeaders` e `dropCookies` são só do envio sem sessão. */
 function dispatchQueueRecord(c: AuthContext, request: { method: "POST" | "PATCH" | "DELETE"; path: string; body: Record<string, unknown>; recordId: string; fact?: { rawAt: string; correctedAt: string | null } }, extraHeaders: Record<string, string>, dropCookies = false): Promise<Response> {
   const headers = new Headers(c.req.raw.headers);
@@ -2325,7 +2384,7 @@ app.route("/", createQueueBatchRoutes<{ Bindings: Bindings; Variables: { company
   dispatchAs: (c, request, user) => dispatchQueueRecord(c, request, { [INTERNAL_SECRET_HEADER]: internalSecret(), [INTERNAL_USER_HEADER]: user.id }, true),
 }));
 app.route("/", createDeviceKeyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
-app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
+app.route("/", createPhotoRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, factInstant, createStorage: (db, c) => (c.env.PHOTOS ? new R2PhotoStorage(db, c.env.PHOTOS) : new D1PhotoStorage(db)) }));
 
 app.route("/", createFrequencyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createSecondFactorRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({
