@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type PromoterTab } from "./promoter-types";
 import { warmPromoterChunks } from "./offline-shell";
 import { type Journey, type RouteRow, type Visit } from "./app-types";
@@ -11,10 +11,11 @@ import { useOutbox } from "./use-outbox";
 import { useJourneyGps } from "./use-journey-gps";
 import { useSystemConfirm } from "./system-dialog";
 import { useBackLayer, useBeforeUnloadGuard, useRootBackGuard } from "./use-back-layer";
-import { browserStorage, pruneDrafts } from "./promoter-drafts";
+import { browserStorage, pruneDrafts, type PendingItem } from "./promoter-drafts";
 import { requestJson } from "./app-helpers";
 import { errorMessage, isAuthError, isNetworkFailure } from "./api-client";
 import { describeResend, startAutoSend, type SendTrigger } from "./queue-sender";
+import { overlayJourney } from "./offline-journey";
 import type { User } from "./app-types";
 
 export function usePromoterData(user: User, onLogout: () => void, offlineStart: boolean) {
@@ -32,7 +33,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const [pdvs, setPdvs] = useState<FieldPackage["pdvs"]>([]);
 
-  const [packageInfo, setPackageInfo] = useState<{ localDate: string; timeZone: string; generatedAt: string } | null>(null);
+  const [packageInfo, setPackageInfo] = useState<{ localDate: string; timeZone: string; generatedAt: string; packageId: string | null; dayOffDates: string[] } | null>(null);
 
   const [fieldProducts, setFieldProducts] = useState<FieldPackage["products"]>([]);
 
@@ -80,7 +81,18 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const outbox = useOutbox(user.id);
 
-  const gps = useJourneyGps(journey, online, locationEnabled);
+  // Início e fim de Jornada que acabaram de sair da fila: ficam valendo na tela até a releitura do servidor, para a Jornada não piscar nem reaparecer.
+  const [settlingJourneyItems, setSettlingJourneyItems] = useState<PendingItem[]>([]);
+
+  // O que o servidor sabe da Jornada, mais o que a fila diz ter começado ou terminado neste aparelho (ainda não enviado).
+  const journeyView = useMemo(() => {
+    const queued = new Set(outbox.items.map((item) => item.id));
+    const items = [...settlingJourneyItems.filter((item) => !queued.has(item.id)), ...outbox.items];
+    return overlayJourney(journey, items, packageInfo?.timeZone ?? "America/Sao_Paulo");
+  }, [journey, outbox.items, settlingJourneyItems, packageInfo?.timeZone]);
+
+  // A posição só vai a uma Jornada que o servidor já conhece e que o Promotor não encerrou: depois do encerramento (mesmo guardado) não se rastreia mais.
+  const gps = useJourneyGps(journeyView.finishPending ? null : journey, online, locationEnabled);
 
   const { confirm, dialog } = useSystemConfirm();
 
@@ -103,7 +115,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     setRoutes(data.routes);
     setVisits(data.visits);
     setPdvs(data.pdvs ?? []);
-    setPackageInfo({ localDate: data.promoter.localDate, timeZone: data.promoter.timeZone, generatedAt: data.generatedAt });
+    setPackageInfo({ localDate: data.promoter.localDate, timeZone: data.promoter.timeZone, generatedAt: data.generatedAt, packageId: data.packageId ?? null, dayOffDates: data.dayOffDates ?? [] });
     setFieldProducts(data.products);
     setFormFields(data.formFields ?? coreFields);
     setFormRecords(data.formRecords ?? []);
@@ -181,13 +193,19 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   async function resendPending(trigger?: SendTrigger) {
     let summary: Awaited<ReturnType<typeof outbox.resend>>;
+    const journeyItems = outbox.items.filter((item) => item.kind === "journey-start" || item.kind === "journey-finish");
+    if (journeyItems.length > 0) setSettlingJourneyItems(journeyItems);
     try {
       summary = await outbox.resend(trigger);
     } catch {
+      setSettlingJourneyItems([]);
       setPendingNotice("Não foi possível ler os envios guardados neste aparelho. Tente de novo.");
       return;
     }
-    if (!summary || !alive.current) return;
+    if (!summary || !alive.current) {
+      setSettlingJourneyItems([]);
+      return;
+    }
     const message = describeResend(summary);
     setPendingNotice(message);
     if (summary.sent > 0 || summary.already > 0) {
@@ -197,6 +215,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
       // Item parado não aparece sozinho: o chip segue "N a enviar". Avisa na tela, uma vez, quando o ciclo o tira do caminho.
       setNotice(message);
     }
+    setSettlingJourneyItems([]);
   }
 
   useEffect(() => {
@@ -257,7 +276,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     await resendPending("manual");
   }
 
-  async function discardPending(item: { id: string; label: string; problem?: boolean; rejected?: boolean; registered?: boolean }) {
+  async function discardPending(item: { id: string; label: string; kind?: string; problem?: boolean; rejected?: boolean; registered?: boolean }) {
     // Recusa já lida: o aviso sai da tela; o servidor guarda a cópia do que recusou e o Administrador a vê.
     const dismissal = item.rejected === true;
     const accepted = await confirm({
@@ -266,7 +285,11 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
         ? `${item.label}: o servidor recusou este envio e ele não entra mais na fila. O aviso sai desta tela; a cópia continua guardada no servidor com o Administrador.${item.registered ? " Como o servidor já tinha o registro da foto, o app pede a remoção dele (aparece em Envios até chegar)." : ""}`
         : item.problem
           ? `${item.label}: este envio ficou com problema e não será mais enviado. O servidor pode já ter recebido parte dele; confira a Visita antes de refazer o registro.`
-          : `${item.label}: este envio não será mais enviado ao servidor. Confira a Visita e refaça o registro se precisar.`,
+          : item.kind === "journey-start"
+            ? `${item.label}: este envio não será mais enviado ao servidor. Se o encerramento desta Jornada também estiver na fila, o servidor vai recusá-lo.`
+            : item.kind === "journey-finish"
+              ? `${item.label}: este envio não será mais enviado ao servidor. A Jornada volta a aparecer aberta; encerre-a de novo se precisar.`
+              : `${item.label}: este envio não será mais enviado ao servidor. Confira a Visita e refaça o registro se precisar.`,
       confirmLabel: dismissal ? "Dispensar aviso" : "Descartar",
       destructive: !dismissal,
     });
@@ -298,7 +321,9 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     fieldProducts,
     formFields,
     formRecords,
-    journey,
+    journey: journeyView.journey,
+    journeyStartPending: journeyView.startPending,
+    journeyFinishPending: journeyView.finishPending,
     setJourney,
     journeyKnown,
     setJourneyKnown,

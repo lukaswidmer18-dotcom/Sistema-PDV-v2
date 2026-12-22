@@ -5,6 +5,7 @@ import { lazy, Suspense } from "react";
 import { browserStorage, saveFinishDraft } from "./promoter-drafts";
 import { entryScreen } from "./consent-term-domain";
 import { LUNCH_OPEN_NOTE, lunchPanel } from "./lunch-panel";
+import { JOURNEY_FINISHED_PENDING_NOTE, JOURNEY_START_PENDING_NOTE } from "./offline-journey";
 import type { PromoterView } from "./use-promoter-app";
 
 const CLOSING_PROBLEM_TEXT = "O envio deste encerramento parou e continua guardado neste aparelho. Em Ver envios, tente de novo ou avise o escritório.";
@@ -47,6 +48,9 @@ export function JourneyTab({ view }: { view: PromoterView }) {
     journeyPhase,
     startJourney,
     journeyStart,
+    journeyStartPending,
+    journeyFinishPending,
+    journeyRefusal,
     consent,
     openConsent,
     lunchEnabled,
@@ -219,6 +223,11 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               {journeyWarning}
             </p>
           ) : null}
+          {journeyStartPending ? (
+            <p className="form-note" role="status">
+              {JOURNEY_START_PENDING_NOTE}
+            </p>
+          ) : null}
           {lunchState.kind !== "hidden" ? (
             <section className="lunch-panel" aria-label="Almoço">
               <p className="eyebrow">Almoço</p>
@@ -254,7 +263,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               {LUNCH_OPEN_NOTE}
             </p>
           ) : null}
-          <button className="primary-button" type="button" onClick={() => void finishJourney()} disabled={!online || journeyPhase !== null || lunchBusy || lunchState.kind === "out"}>
+          <button className="primary-button" type="button" onClick={() => void finishJourney()} disabled={journeyPhase !== null || lunchBusy || lunchState.kind === "out"}>
             <CheckCircle2 size={17} />
             {journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Encerrando..." : "Encerrar Jornada"}
           </button>
@@ -291,6 +300,16 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               {journeyStart.reason}
             </p>
           ) : null}
+          {journeyFinishPending ? (
+            <p className="form-note" role="status">
+              {JOURNEY_FINISHED_PENDING_NOTE}
+            </p>
+          ) : null}
+          {journeyRefusal ? (
+            <p className="form-note" role="alert">
+              {journeyRefusal}
+            </p>
+          ) : null}
           {entry === "show_term" ? (
             <button className="primary-button" type="button" onClick={openConsent} disabled={journeyPhase !== null}>
               <ShieldCheck size={17} />
@@ -301,7 +320,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               className="primary-button"
               type="button"
               onClick={() => void startJourney()}
-              disabled={!online || journeyPhase !== null || entry !== "journey"}
+              disabled={!journeyStart.allowed || journeyPhase !== null || entry !== "journey"}
             >
               <CalendarDays size={17} />
               {journeyPhase === "reading" ? "Lendo posição..." : journeyPhase === "sending" ? "Iniciando..." : "Iniciar Jornada"}

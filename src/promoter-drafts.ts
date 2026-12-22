@@ -5,7 +5,7 @@
  */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export type PendingKind = "form-record" | "checklist-answer" | "finish" | "incomplete";
+export type PendingKind = "journey-start" | "journey-finish" | "visit-start" | "form-record" | "checklist-answer" | "finish" | "incomplete";
 export type PendingItem = {
   id: string;
   kind: PendingKind;
@@ -38,7 +38,7 @@ export type FormDraft = {
 export type FinishDraft = { boxes: string; noProducts: boolean; /** "Todos disponíveis" da etapa de Ruptura. */ allAvailable: boolean; incompleteReason: string };
 type DraftsDocument = { version: 1; forms: Record<string, FormDraft>; finish: Record<string, FinishDraft> };
 
-const PENDING_KINDS: readonly PendingKind[] = ["form-record", "checklist-answer", "finish", "incomplete"];
+const PENDING_KINDS: readonly PendingKind[] = ["journey-start", "journey-finish", "visit-start", "form-record", "checklist-answer", "finish", "incomplete"];
 export const outboxKey = (userId: string) => `primor:outbox:v1:${userId}`;
 export const draftsKey = (userId: string) => `primor:drafts:v1:${userId}`;
 

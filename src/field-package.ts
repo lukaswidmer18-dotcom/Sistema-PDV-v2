@@ -43,6 +43,10 @@ export type FieldChecklistItem = {
 
 export type FieldPackage = {
   generatedAt: string;
+  /** Versão do pacote que o servidor gravou ao entregá-lo (a Visita a leva ao começar); pode faltar em pacote salvo por versão antiga. */
+  packageId?: string;
+  /** Datas (dia local da Região) em que o Promotor tem "Dia sem Rota"; pode faltar em pacote salvo por versão antiga. */
+  dayOffDates?: string[];
   validUntil: string;
   promoter: { id: string; regionId: string; regionName: string; timeZone: string; localDate: string };
   routeWindow: { from: string; through: string };
