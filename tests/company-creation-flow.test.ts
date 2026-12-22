@@ -39,7 +39,9 @@ describe("Empresa nova pelo comando técnico", () => {
   it("recusa provisionar enquanto o Worker publicado não tem o binding, e explica", async () => {
     const result = await h.request(`/api/master/companies/${companyId}/provision`, { method: "POST", masterToken: master });
     expect(result.status).toBe(409);
-    expect(result.json.error).toMatch(/binding/i);
+    expect(result.json.code).toBe("company_binding_missing");
+    expect(result.json.error).toMatch(/ainda não tem o banco desta Empresa/i);
+    expect(result.json.error).toMatch(/company-databases\.json/);
     expect(control("SELECT d1_provisioned AS p FROM companies WHERE id=?", companyId)).toEqual({ p: 0 });
   });
 
