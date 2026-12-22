@@ -13,6 +13,7 @@
  * (sem bytes, sem contar espaço) e `receive` grava os bytes depois e a passa a `RECEIVED`. O registro vale para encerrar a Visita; os bytes
  * podem chegar depois do encerramento, porque a foto foi registrada enquanto a Visita estava em andamento.
  */
+import { VISIT_OPEN_FOR_RECORDS_SQL } from "./late-closure";
 import { PHOTO_COMPANY_CAP_BYTES, PHOTO_WATERMARK_VERSION, sha256OfBytes, type PhotoKind, type PhotoStorageUsage } from "./photo-domain";
 
 /** `WAITING`: registrada, esperando os bytes. `RECEIVED`: com os bytes. `REJECTED`: removida. `EXPIRED`: passou da retenção. */
@@ -45,6 +46,8 @@ export interface SavePhotoInput {
   sha256: string;
   bytes: Uint8Array;
   capturedAtClient: string | null;
+  /** Quando o fato aconteceu (instante do aparelho, corrigido) no registro pela fila; sem isto vale a chegada. */
+  factAt?: Date;
 }
 
 /** O registro da foto sem os bytes: o hash e o tamanho dizem o que os bytes terão de ser. */
@@ -94,7 +97,8 @@ export interface PhotoStorage {
   count(companyId: string, visitId: string, filter?: PhotoCountFilter): Promise<number>;
   usage(companyId: string): Promise<PhotoStorageUsage>;
   /** Remove a foto de uma Visita em andamento. Devolve false se não existe, já foi removida ou a Visita já encerrou. */
-  remove(companyId: string, visitId: string, photoId: string): Promise<boolean>;
+  /** `removedAt`: o instante do fato quando a remoção vem da fila; sem ele, a chegada. */
+  remove(companyId: string, visitId: string, photoId: string, removedAt?: Date): Promise<boolean>;
 }
 
 type PhotoRow = {
@@ -230,12 +234,12 @@ export class D1PhotoStorage implements PhotoStorage {
 
     const photoId = crypto.randomUUID();
     const eventId = crypto.randomUUID();
-    const capturedAt = new Date().toISOString();
+    const capturedAt = (input.factAt ?? new Date()).toISOString();
     const metadataDigest = await sha256OfBytes(new TextEncoder().encode([input.visitId, input.kind, input.checklistItemId ?? "", input.clientId, input.sha256, input.byteSize, capturedAt].join("|")));
     const payload = JSON.stringify({ photoId, kind: input.kind, checklistItemId: input.checklistItemId, clientId: input.clientId, sha256: input.sha256, byteSize: input.byteSize });
     const { companyId, visitId } = input;
     // As mesmas regras valem no evento e na foto: se o limite do item ou o estado da Visita recusa, nenhum dos dois entra e o batch não deixa evento solto.
-    const guard = `EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND status='IN_PROGRESS')
+    const guard = `EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND ${VISIT_OPEN_FOR_RECORDS_SQL})
       AND (SELECT COUNT(*) FROM visit_photos WHERE company_id=?2 AND visit_id=?3 AND photo_type=?6 AND checklist_item_id IS ?7 AND upload_state IN ${ACTIVE_STATES}) < ?8`;
     try {
       await this.db.batch([
@@ -274,8 +278,8 @@ export class D1PhotoStorage implements PhotoStorage {
     if (replay) return replay;
     const sameContent = await this.findActiveByHash(input.companyId, input.visitId, input.sha256);
     if (sameContent) return { status: "duplicate_content", photo: sameContent };
-    const visit = await this.db.prepare("SELECT status FROM visits WHERE id=?1 AND company_id=?2").bind(input.visitId, input.companyId).first<{ status: string }>();
-    if (!visit || visit.status !== "IN_PROGRESS") return { status: "rejected", reason: "visit_closed" };
+    const visit = await this.db.prepare(`SELECT ${VISIT_OPEN_FOR_RECORDS_SQL} AS open FROM visits WHERE id=?1 AND company_id=?2`).bind(input.visitId, input.companyId).first<{ open: number }>();
+    if (!visit || !visit.open) return { status: "rejected", reason: "visit_closed" };
     const onTarget = await this.count(input.companyId, input.visitId, { kind: input.kind, ...(input.checklistItemId ? { checklistItemId: input.checklistItemId } : {}) });
     if (onTarget >= input.maxForTarget) return { status: "rejected", reason: "max_photos" };
     throw new Error("O registro da foto não foi gravado e o motivo não pôde ser identificado");
@@ -357,17 +361,17 @@ export class D1PhotoStorage implements PhotoStorage {
     return { status: "ok", photo: toStoredPhoto(row), bytes };
   }
 
-  async remove(companyId: string, visitId: string, photoId: string): Promise<boolean> {
-    const removedAt = new Date().toISOString();
+  async remove(companyId: string, visitId: string, photoId: string, at?: Date): Promise<boolean> {
+    const removedAt = (at ?? new Date()).toISOString();
     const results = await this.db.batch([
       this.db.prepare(`INSERT INTO visit_events (id,company_id,visit_id,sequence_number,event_type,happened_at,format_version,payload_json)
         SELECT ?1,?2,?3,COALESCE((SELECT MAX(sequence_number)+1 FROM visit_events WHERE company_id=?2 AND visit_id=?3),1),'record_removed',?4,1,
           json_object('photoId',p.id,'kind',p.photo_type,'checklistItemId',p.checklist_item_id,'sha256',p.sha256,'byteSize',p.byte_size)
         FROM visit_photos p WHERE p.id=?5 AND p.company_id=?2 AND p.visit_id=?3 AND p.upload_state IN ${ACTIVE_STATES}
-          AND EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND status='IN_PROGRESS')`)
+          AND EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND ${VISIT_OPEN_FOR_RECORDS_SQL})`)
         .bind(crypto.randomUUID(), companyId, visitId, removedAt, photoId),
       this.db.prepare(`UPDATE visit_photos SET upload_state='REJECTED',removed_at=?4 WHERE id=?1 AND company_id=?2 AND visit_id=?3 AND upload_state IN ${ACTIVE_STATES}
-        AND EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND status='IN_PROGRESS')`)
+        AND EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND ${VISIT_OPEN_FOR_RECORDS_SQL})`)
         .bind(photoId, companyId, visitId, removedAt),
       this.db.prepare("DELETE FROM visit_photo_blobs WHERE photo_id=?1 AND company_id=?2 AND EXISTS (SELECT 1 FROM visit_photos WHERE id=?1 AND company_id=?2 AND upload_state='REJECTED')")
         .bind(photoId, companyId),

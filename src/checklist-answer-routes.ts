@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { parseClientId } from "./form-record-storage";
 import { recordChecklistAnswer } from "./checklist-answer-storage";
+import type { FactInstant } from "./fact-time";
 
 export type ChecklistAnswerEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type ChecklistAnswerActor = { id: string; company_id: string; role: string };
@@ -18,6 +19,8 @@ export interface ChecklistAnswerRouteDeps<E extends ChecklistAnswerEnv> {
   requireUser: (c: Context<E>) => Promise<ChecklistAnswerActor | null>;
   operationDatabase: (c: Context<E>) => D1Database;
   roleIsPromoter: (role: never) => boolean;
+  /** Quando o fato aconteceu (instante do aparelho corrigido, no envio pela fila); sem isto vale a chegada. */
+  factInstant?: (c: Context<E>) => FactInstant;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -43,6 +46,7 @@ export function createChecklistAnswerRoutes<E extends ChecklistAnswerEnv>(deps: 
 
     const result = await recordChecklistAnswer(deps.operationDatabase(c), {
       companyId: actor.company_id, promoterId: actor.id, visitId: c.req.param("id"), itemId: body.itemId.toLowerCase(), answer: body.answer, clientId,
+      ...(deps.factInstant ? { fact: deps.factInstant(c) } : {}),
     });
     switch (result.status) {
       case "recorded": return c.json({ id: result.answerId, eventId: result.eventId, replaced: result.replaced }, 201);

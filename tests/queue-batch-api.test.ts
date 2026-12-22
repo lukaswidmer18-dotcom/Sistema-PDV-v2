@@ -331,12 +331,12 @@ describe("POST /queue/batch: foto em duas etapas", () => {
   it("recusa com código e motivo em português, guarda a cópia sem bytes e os registros seguintes seguem", async () => {
     await world.publishChecklist([{ label: "Exposição", required: false, minPhotos: 0, maxPhotos: 1 }]);
     const visit = await world.startVisit("p1");
-    const [item] = await world.itemIds(visit.id);
-    const early = record(visit.id, "photo", photoPayload(makeJpeg(4096, 24), { photoKind: "checklist", checklistItemId: item }));
+    // Foto de item de outro checklist: recusa de regra de negócio (a foto de item antes da fachada, vinda da fila, é aceita e marcada: fila-offline/06).
+    const early = record(visit.id, "photo", photoPayload(makeJpeg(4096, 24), { photoKind: "checklist", checklistItemId: crypto.randomUUID() }));
     const good = record(visit.id, "form-record", validity());
     const results = await run([early, good]);
-    expect(results[0]).toMatchObject({ id: early.id, outcome: "refused", code: "facade_required" });
-    expect(results[0]?.message).toMatch(/fachada/i);
+    expect(results[0]).toMatchObject({ id: early.id, outcome: "refused", code: "item_not_found" });
+    expect(results[0]?.message).toMatch(/checklist/i);
     expect(results[1]).toEqual({ id: good.id, outcome: "accepted" });
     const copy = world.sqlite.prepare("SELECT kind,record_json FROM queue_refusals WHERE id=?").get(early.id) as { kind: string; record_json: string };
     expect(copy.kind).toBe("photo");

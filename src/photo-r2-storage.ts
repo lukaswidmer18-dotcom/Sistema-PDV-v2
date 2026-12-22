@@ -182,10 +182,10 @@ export class R2PhotoStorage implements PhotoStorage {
     return { status: "ok", photo: toStoredPhoto(row), bytes };
   }
 
-  async remove(companyId: string, visitId: string, photoId: string): Promise<boolean> {
+  async remove(companyId: string, visitId: string, photoId: string, removedAt?: Date): Promise<boolean> {
     const row = await this.db.prepare("SELECT object_key,captured_at FROM visit_photos WHERE id=?1 AND company_id=?2 AND visit_id=?3 AND upload_state IN ('WAITING','RECEIVED')")
       .bind(photoId, companyId, visitId).first<{ object_key: string | null; captured_at: string }>();
-    const removed = await this.legacy.remove(companyId, visitId, photoId);
+    const removed = await this.legacy.remove(companyId, visitId, photoId, removedAt);
     // Foto que ainda esperava os bytes não tem chave na linha, mas um envio cruzado pode ter gravado o objeto: a chave é determinística, então sempre se apaga a dela.
     if (removed && row && !row.object_key?.startsWith(LEGACY_KEY_PREFIX)) await this.discardObject(row.object_key ?? photoObjectKey(companyId, row.captured_at, photoId));
     return removed;

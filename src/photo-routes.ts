@@ -21,6 +21,9 @@ import { D1PhotoStorage, type PhotoStorage, type ReceivePhotoResult, type Stored
 import { readJsonObject } from "./json-body";
 import { loadVisitChecklistAnswers } from "./checklist-answer-storage";
 import { parseStoredChoices } from "./checklist-answer-domain";
+import type { FactInstant } from "./fact-time";
+import { visitAcceptsRecord } from "./late-closure";
+import { markSequenceSafely } from "./visit-review-marks";
 
 export type PhotoEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type PhotoActor = { id: string; company_id: string; role: string };
@@ -32,6 +35,8 @@ export interface PhotoRouteDeps<E extends PhotoEnv> {
   roleIsPromoter: (role: never) => boolean;
   /** Escolhe o armazenamento: R2 quando o bucket está ligado ao Worker, D1 caso contrário (e teto pequeno nos testes). */
   createStorage?: (db: D1Database, c: Context<E>) => PhotoStorage;
+  /** Quando o fato aconteceu (o envio pela fila leva o instante do aparelho); sem isto vale a chegada. */
+  factInstant?: (c: Context<E>) => FactInstant;
 }
 
 const PRIVATE_HEADERS = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" } as const;
@@ -117,7 +122,7 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
    * As regras de negócio de uma foto nova (fachada primeiro, uma fachada, item do checklist da Visita, máximo por item, teto da Empresa), as
    * mesmas para o envio completo e para o registro sem bytes. Devolve o item do checklist (para o limite do alvo) ou o motivo da recusa.
    */
-  async function checkPhotoRules(db: D1Database, storage: PhotoStorage, actor: PhotoActor, visit: VisitRow, fields: PhotoFields, size: { incomingBytes: number; enforceCap: boolean }) {
+  async function checkPhotoRules(db: D1Database, storage: PhotoStorage, actor: PhotoActor, visit: VisitRow, fields: PhotoFields, size: { incomingBytes: number; enforceCap: boolean; /** Registro da fila: o instante do fato decide a ordem, então foto de item antes da fachada entra (a Visita é marcada, não recusada). */ queued?: boolean }) {
     let item: { active: boolean; maxPhotos: number; acceptsPhotos: boolean } | null = null;
     if (fields.kind === "checklist" && visit.checklist_version_id) {
       const row = await db.prepare("SELECT active,max_photos,answer_type,photo_required FROM checklist_items WHERE id=?1 AND company_id=?2 AND checklist_version_id=?3")
@@ -130,7 +135,7 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
       storage.usage(actor.company_id),
     ]);
     const rejection = evaluatePhotoRules({
-      kind: fields.kind, hasChecklist: Boolean(visit.checklist_version_id), item, facadeCount, itemPhotoCount,
+      kind: fields.kind, hasChecklist: Boolean(visit.checklist_version_id), item, facadeCount: size.queued && fields.kind === "checklist" ? Math.max(facadeCount, 1) : facadeCount, itemPhotoCount,
       // O registro não leva bytes: o teto da Empresa vale quando eles chegam.
       usedBytes: size.enforceCap ? usage.usedBytes : 0, incomingBytes: size.incomingBytes, capBytes: size.enforceCap ? usage.capBytes : Number.MAX_SAFE_INTEGER,
     });
@@ -219,16 +224,21 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
         ? c.json({ photo: publicPhoto(existing), replay: true }, 200, PRIVATE_HEADERS)
         : fail(c, 409, "client_conflict", "Este identificador já foi usado por outra foto. Tire a foto de novo.");
     }
-    if (visit.status !== "IN_PROGRESS") return fail(c, 409, "visit_closed", "Esta Visita já foi encerrada; não é possível registrar fotos.");
+    // Visita que o sistema encerrou às 03:00 ainda aceita a foto tirada antes do corte (o Promotor estava sem sinal); o instante do fato é o da foto.
+    const fact = deps.factInstant?.(c);
+    if (!(await visitAcceptsRecord(db, actor.company_id, visit.id, visit.status, fact?.at ?? new Date()))) return fail(c, 409, "visit_closed", "Esta Visita já foi encerrada; não é possível registrar fotos.");
 
-    const { rejection, maxForTarget } = await checkPhotoRules(db, storage, actor, visit, fields, { incomingBytes: fields.byteSize, enforceCap: false });
+    const { rejection, maxForTarget } = await checkPhotoRules(db, storage, actor, visit, fields, { incomingBytes: fields.byteSize, enforceCap: false, queued: fact?.fromQueue === true });
     if (rejection) return failWith(c, rejection);
     const result = await storage.register({
       companyId: actor.company_id, visitId: visit.id, kind: fields.kind, checklistItemId: fields.checklistItemId, maxForTarget,
       clientId: fields.clientId, sha256: fields.declaredSha256, byteSize: fields.byteSize, capturedAtClient: fields.capturedAtClient,
+      ...(fact ? { factAt: fact.at } : {}),
     });
     switch (result.status) {
-      case "saved": return c.json({ photo: publicPhoto(result.photo), replay: false }, 201, PRIVATE_HEADERS);
+      case "saved":
+        if (visit.status === "INCOMPLETE") await markSequenceSafely(db, actor.company_id, visit.id);
+        return c.json({ photo: publicPhoto(result.photo), replay: false }, 201, PRIVATE_HEADERS);
       case "replay": return c.json({ photo: publicPhoto(result.photo), replay: true }, 200, PRIVATE_HEADERS);
       case "client_conflict": return fail(c, 409, "client_conflict", "Este identificador já foi usado por outra foto. Tire a foto de novo.");
       case "duplicate_content": return fail(c, 409, "duplicate_photo", "Esta mesma foto já foi enviada nesta Visita. Tire uma foto nova.");
@@ -279,8 +289,8 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
     const photo = isUuid(clientId) ? await storage.findByClientId(actor.company_id, visit.id, clientId) : null;
     // Foto que não existe mais já está "removida": o lote trata este código como pedido cumprido.
     if (!photo || (photo.state !== "WAITING" && photo.state !== "RECEIVED")) return fail(c, 404, "record_not_found", "Foto não encontrada ou já removida.");
-    if (visit.status !== "IN_PROGRESS") return fail(c, 409, "visit_closed", "A Visita já foi encerrada; as fotos não podem mais ser removidas.");
-    if (await storage.remove(actor.company_id, visit.id, photo.id)) return c.json({ ok: true }, 200, PRIVATE_HEADERS);
+    if (!(await visitAcceptsRecord(db, actor.company_id, visit.id, visit.status, deps.factInstant?.(c).at ?? new Date()))) return fail(c, 409, "visit_closed", "A Visita já foi encerrada; as fotos não podem mais ser removidas.");
+    if (await storage.remove(actor.company_id, visit.id, photo.id, deps.factInstant?.(c).at)) return c.json({ ok: true }, 200, PRIVATE_HEADERS);
     // Nada mudou. Se a foto ainda existe, a Visita encerrou entre a conferência e a escrita: dizer "já removida" faria o aparelho largar o pedido.
     const still = await storage.findByClientId(actor.company_id, visit.id, clientId);
     if (still && (still.state === "WAITING" || still.state === "RECEIVED")) return fail(c, 409, "visit_closed", "A Visita já foi encerrada; as fotos não podem mais ser removidas.");
