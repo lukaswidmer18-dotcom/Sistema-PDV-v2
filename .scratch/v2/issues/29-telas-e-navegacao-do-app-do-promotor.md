@@ -65,7 +65,7 @@ Feito em 09/12/2026 por um agente que leu os tickets 05, 06, 08 a 15, 20, 23 a 2
 - C15. Câmera negada: sem ela a Foto de fachada não sai e nada abre (09 i2); só resta encerrar como incompleta. nd.
 - C16. Segunda Visita completa no mesmo PDV e dia: o banco recusa (09 i1), mas como a Rota mostra o PDV já visitado hoje é nd.
 - C17. Pedidos de Liberação do Supervisor no app: ver acima, nd.
-- C18. Termo de ciência do Supervisor: 11 i8 vale para quem tem posição lida; 24 i7 põe o termo no primeiro acesso de todo usuário. Ambíguo.
+- C18. Termo de ciência do Supervisor: 11 i8 vale para quem tem posição lida; 24 i7 põe o termo no primeiro acesso de todo usuário. Ambíguo. **Decidido em 22/12/2026:** texto por Empresa, aceite por Promotor; por ora só o Promotor aceita (ver Comments).
 - C19. Histórico além de 7 dias, filtro de período do Ranking e foto expirada (12 meses) no app: nd. Preço sugerido visível durante a Pesquisa de preço: nd.
 - C20. (painel, fora do app) "Mapa ao vivo" no menu e os chips "Em trânsito", "Visita suspeita" e "GPS simulado detectado" na referência do painel contradizem 20 i3 e i8, 10 i1 e 06 i2; vai para o ticket do painel, não aqui.
 
@@ -197,3 +197,4 @@ O dono do produto muda se discordar.
 - 09/12/2026: o dono do produto respondeu "sim para todos" à Rodada 1 (Q1 a Q6). Registrada acima.
 - 09/12/2026: o dono do produto respondeu "sim para todos" à Rodada 2 (Q7 a Q14). Registrada acima. Ao registrar, vi que o item 12 (Histórico) foi perguntado com "nem posição", contra o ticket 11 item 7; a correção vai na Rodada 3.
 - 09/12/2026: o dono do produto respondeu "sim para todos" à Rodada 3 (Q15 a Q22). Resolvido: a frontier ficou vazia. Ajustei `design/` (referencia.html e DESIGN.md) como combinado no item 3 e anotei as consequências nos tickets 06, 08, 09, 10, 11, 12, 17, 20, 21, 24 e 25.
+- 22/12/2026 (C18): o dono do produto decidiu que o **texto do termo é por Empresa** e o **aceite é por Promotor** (usuário, versão, instante e Aparelho); não há texto por Promotor, Região ou Cliente. Por enquanto só o Promotor aceita; Admin e Supervisor poderão aceitar depois, e isso não bloqueia as Rotas. Já é assim no código desde `acesso-e-termo/01`, e a Central Master publica o texto (seção "Termo de ciência"). Ampliar o aceite é ajuste de configuração ("papéis cuja posição o app lê"), a fazer quando ele pedir.

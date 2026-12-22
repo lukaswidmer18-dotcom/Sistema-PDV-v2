@@ -47,6 +47,6 @@ A assinatura de avisos (push) pertence à spec de notificações e ainda não ex
 ## Limites conhecidos
 
 - Conferido no navegador local (Chrome, simulador de D1, dados fictícios) e por testes de API e de lógica pura. Não conferido em aparelho real nem na homologação.
-- O Supervisor não vê o Termo: o servidor só pede o aceite ao Promotor (pergunta C18 da spec). Ampliar é decisão do dono do produto.
+- O Supervisor não vê o Termo: o servidor só pede o aceite ao Promotor (pergunta C18 da spec, decidida em 22/12/2026: por enquanto só o Promotor aceita). Ampliar é decisão do dono do produto, e ele já disse que Supervisor e Admin poderão aceitar depois.
 - A Liberação do Admin foi simulada por SQL na conferência do navegador; o caminho real tem testes em `tests/device-api.test.ts` e `tests/first-access-api.test.ts`.
 - O Supervisor usa o painel (`AdminApp`) depois da sequência; só as etapas de senha e avisos aparecem para ele.

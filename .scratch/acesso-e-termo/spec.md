@@ -164,7 +164,7 @@ As respostas do jurídico (tickets 16 e 19) não mudam o que se constrói: o tex
   - A Jornada guarda `location_notice_accepted_at` e o app usa uma caixa de seleção por Jornada; não há termo versionado.
   - Não existe registro de segurança nem a tela de Almoço.
   - O app não tem tela de "aguardando liberação" nem de "só envio" (já registrado no runbook do vínculo).
-- **Pergunta aberta C18 (ticket 29):** o Termo vale para o Supervisor e o Admin, que veem posição mas não têm a própria posição lida? O ticket 24 coloca o termo no primeiro acesso de todo usuário; o ticket 11 o limita a quem tem posição lida. A spec implementa "quem tem posição lida" (Promotor) e deixa a ampliação como ajuste de configuração.
+- **C18 (ticket 29), decidida em 22/12/2026:** texto por Empresa, aceite por Promotor; por enquanto só o Promotor aceita, e Admin e Supervisor poderão aceitar depois. A spec já implementa assim. Pergunta original: o Termo vale para o Supervisor e o Admin, que veem posição mas não têm a própria posição lida? O ticket 24 coloca o termo no primeiro acesso de todo usuário; o ticket 11 o limita a quem tem posição lida. A spec implementa "quem tem posição lida" (Promotor) e deixa a ampliação como ajuste de configuração.
 - **Admin Terceiro** é tratado como Admin no autenticador; confirmar com a decisão pendente 4 do roteiro de homologação.
 - **Dependências de infraestrutura:** a regra de limite por IP da zona precisa de conta e domínio do Grupo (ticket 18); a CPU real do hash e a latência de sessão são medidas do ticket 17.
 - **Ordem sugerida:** 01, 02 e 03 podem começar juntos; 04 espera 01; 06 espera 02; 05 espera 01 e a decisão do ticket 16 para ser ligado, não para ser construído.
