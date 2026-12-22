@@ -43,6 +43,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
   // Link de um recorte do Conteúdo (`?tela=conteudo&...`): reabre a tela com os mesmos filtros.
   const opensContent = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tela") === "conteudo" && allowed.some((item) => item.label === "Conteúdo");
   const [screen, setScreen] = useState<Screen>(opensContent ? "Conteúdo" : user.role === "supervisor" ? "Revisão" : "Resumo");
+  const [productsVersion, setProductsVersion] = useState(0);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     "Visão geral": true,
     "Operação de campo": true,
@@ -75,8 +76,8 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     if (screen === "Produtos")
       return (
         <>
-          <ProductsScreen />
-          <ProductAssignments />
+          <ProductsScreen onCreated={() => setProductsVersion((version) => version + 1)} />
+          <ProductAssignments refreshKey={productsVersion} />
         </>
       );
     if (screen === "Rotas") return <RoutesScreenDetailed />;

@@ -6,7 +6,7 @@ import { CheckCircle2, Plus } from "lucide-react";
 import { ListPager, ListSearch } from "./list-pager";
 import { usePagedList } from "./use-paged-list";
 
-export function ProductsScreen() {
+export function ProductsScreen({ onCreated }: { onCreated?: () => void } = {}) {
   const list = usePagedList<Product>("/api/products", "products");
   const rows = list.rows;
   const [form, setForm] = useState({ name: "", brand: "", sku: "", suggestedPrice: "" });
@@ -19,6 +19,7 @@ export function ProductsScreen() {
         body: JSON.stringify({ ...form, suggestedPrice: form.suggestedPrice === "" ? null : Number(form.suggestedPrice) }),
       });
       list.showMatching(form.sku);
+      onCreated?.();
       setForm({ name: "", brand: "", sku: "", suggestedPrice: "" });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao criar produto");
@@ -88,7 +89,8 @@ export function ProductsScreen() {
   );
 }
 
-export function ProductAssignments() {
+/** Produtos por PDV escolhe entre os Produtos cadastrados: relê a lista quando `refreshKey` muda (Produto novo). */
+export function ProductAssignments({ refreshKey = 0 }: { refreshKey?: number } = {}) {
   const [pdvs, setPdvs] = useState<Pdv[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [pdvId, setPdvId] = useState("");
@@ -104,10 +106,10 @@ export function ProductAssignments() {
         const activePdvs = pdvData.pdvs.filter((pdv) => pdv.active);
         setPdvs(activePdvs);
         setProducts(productData.products.filter((product) => product.active));
-        if (activePdvs[0]) setPdvId(activePdvs[0].id);
+        setPdvId((current) => (activePdvs.some((pdv) => pdv.id === current) ? current : (activePdvs[0]?.id ?? "")));
       })
       .catch((cause) => setError(cause instanceof Error ? cause.message : "Erro ao carregar os cadastros"));
-  }, []);
+  }, [refreshKey]);
 
   useEffect(() => {
     setLinksLoaded(false);
