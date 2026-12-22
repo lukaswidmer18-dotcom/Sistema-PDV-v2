@@ -1,6 +1,8 @@
 import { formatDate, visitStatusLabel } from "./app-helpers";
 import { Suspense, lazy, useState } from "react";
 import { EmptyState, VisitScorePanel } from "./app-shared";
+import { ListPager } from "./list-pager";
+import { localPage } from "./local-page";
 import { visitSendStatus } from "./queue-status";
 import { hasVisitFactPending } from "./offline-visit";
 import type { PromoterView } from "./use-promoter-app";
@@ -18,6 +20,8 @@ function sendColumn(view: PromoterView, visitId: string): string {
 export function HistoryTab({ view }: { view: PromoterView }) {
   const { history, scoreVisitId, setScoreVisitId, online, loading, outbox } = view;
   const [answersVisitId, setAnswersVisitId] = useState<string | null>(null);
+  const [requestedPage, setRequestedPage] = useState(1);
+  const { rows, page, hasMore } = localPage(history, requestedPage);
   return history.length ? (
     <section className="panel data-panel">
       <div className="table-wrap">
@@ -35,7 +39,7 @@ export function HistoryTab({ view }: { view: PromoterView }) {
             </tr>
           </thead>
           <tbody>
-            {history.map((visit) => (
+            {rows.map((visit) => (
               <tr key={visit.id}>
                 <td>{visit.pdv_name}</td>
                 <td>{formatDate(visit.started_at)}</td>
@@ -76,12 +80,13 @@ export function HistoryTab({ view }: { view: PromoterView }) {
           </tbody>
         </table>
       </div>
-      {answersVisitId && online && history.some((visit) => visit.id === answersVisitId) ? (
+      <ListPager page={page} hasMore={hasMore} loading={false} onPage={setRequestedPage} label="Páginas do histórico" />
+      {answersVisitId && online && rows.some((visit) => visit.id === answersVisitId) ? (
         <Suspense fallback={<div className="visits-table-skeleton" aria-label="Carregando respostas"><span className="skeleton-line" /></div>}>
           <VisitPhotosPanel visitId={answersVisitId} />
         </Suspense>
       ) : null}
-      {scoreVisitId && history.some((visit) => visit.id === scoreVisitId) ? (
+      {scoreVisitId && rows.some((visit) => visit.id === scoreVisitId) ? (
         <Suspense
           fallback={
             <div className="visits-table-skeleton" aria-label="Carregando nota">
