@@ -6,6 +6,7 @@ import { browserStorage, saveFinishDraft } from "./promoter-drafts";
 import { entryScreen } from "./consent-term-domain";
 import { LUNCH_OPEN_NOTE, lunchPanel } from "./lunch-panel";
 import { JOURNEY_FINISHED_PENDING_NOTE, JOURNEY_START_PENDING_NOTE } from "./offline-journey";
+import { VISIT_START_PENDING_NOTE } from "./offline-visit";
 import type { PromoterView } from "./use-promoter-app";
 
 const CLOSING_PROBLEM_TEXT = "O envio deste encerramento parou e continua guardado neste aparelho. Em Ver envios, tente de novo ou avise o escritório.";
@@ -50,6 +51,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
     journeyStart,
     journeyStartPending,
     journeyFinishPending,
+    visitStartPendingIds,
     journeyRefusal,
     consent,
     openConsent,
@@ -60,6 +62,8 @@ export function JourneyTab({ view }: { view: PromoterView }) {
     returnLunch,
   } = view;
   const entry = entryScreen(consent);
+  // Visita que só existe neste aparelho: o servidor não a conhece, então respostas e registros vão pela fila, depois do início.
+  const visitStartPending = active ? visitStartPendingIds.has(active.id) : false;
   const lunchState = lunchPanel({ enabled: lunchEnabled, hasJourney: Boolean(journey), lunch });
   return (
     <section className="panel visit-panel">
@@ -67,6 +71,11 @@ export function JourneyTab({ view }: { view: PromoterView }) {
         <>
           <PanelHeading eyebrow="Visita em andamento" title={active.pdv_name} />
           <p>Início: {formatDate(active.started_at)}</p>
+          {visitStartPending ? (
+            <p className="form-note" role="status">
+              {VISIT_START_PENDING_NOTE}
+            </p>
+          ) : null}
           {journey ? (
             <p className="form-note" role="status">
               <MapPin size={16} /> GPS: {gpsDetail}
@@ -102,7 +111,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               products={activeProducts}
               fields={formFields}
               records={formRecords}
-              online={online}
+              online={online && !visitStartPending}
               onSaved={async () => {
                 setNoProducts(false);
                 await load({ allowCache: false });
@@ -117,7 +126,7 @@ export function JourneyTab({ view }: { view: PromoterView }) {
               </div>
             }
           >
-            <VisitChecklist key={active.id} visitId={active.id} online={online} outbox={outbox} onReadinessChange={setPhotoGate} />
+            <VisitChecklist key={active.id} visitId={active.id} online={online} startPending={visitStartPending} outbox={outbox} onReadinessChange={setPhotoGate} />
           </Suspense>
           {closingPending ? (
             <div className="closing-pending" role="status">

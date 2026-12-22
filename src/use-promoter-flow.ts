@@ -14,7 +14,8 @@ import { finishedMessage, hasFactsToSendBeforeFinish, photosArriving } from "./o
 import { settleWithin } from "./offline-queue-migration";
 import { previousDaysNotice, type JourneyStartDecision } from "./package-age";
 import { JOURNEY_FINISHED_OFFLINE_NOTICE, JOURNEY_STARTED_OFFLINE_NOTICE } from "./offline-journey";
-import { promoterToday } from "./promoter-logic";
+import { completedPdvIds, promoterToday } from "./promoter-logic";
+import { VISIT_STARTED_OFFLINE_NOTICE, canStartVisitOffline, checkLocalStart, hasVisitFactPending, localChecklistSnapshot, placeStart } from "./offline-visit";
 import { journeyEndPendingNotice, storageNotice } from "./queue-status";
 
 /** `onConsentRefused`: o servidor recusou por causa do Termo de ciência; o app relê o estado do termo para mostrar a tela certa. */
@@ -43,11 +44,21 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     journeyKnown,
     journeyStartPending,
     journeyFinishPending,
+    visitStartPendingIds,
+    lunch,
     setVisits,
     setActive,
     outbox,
     formRecords,
   } = data;
+  // Sem conexão a Visita só começa com o pacote que está no aparelho (versão e idade): a Visita leva a versão ao servidor, que decide "fora da rota" por ela.
+  const packageInfo = data.packageInfo;
+  const offlineVisitStart = canStartVisitOffline({
+    packageId: packageInfo?.packageId ?? null,
+    packageGeneratedAt: packageInfo?.generatedAt ?? null,
+    now: new Date(),
+    timeZone: packageInfo?.timeZone ?? "America/Sao_Paulo",
+  });
   const [journeyPhase, setJourneyPhase] = useState<ActionPhase>(null);
 
   const [lunchBusy, setLunchBusy] = useState(false);
@@ -79,6 +90,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
 
   useEffect(() => {
     const draft = active ? readFinishDraft(browserStorage(), user.id, active.id) : null;
+    setPhotoGate({ ready: false, missing: [] });
     setBoxes(draft?.boxes || "0");
     setNoProducts(draft?.noProducts ?? false);
     setAllAvailable(draft?.allAvailable ?? false);
@@ -279,10 +291,9 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       setError(storage.message);
       return storage.message;
     }
-    if (!online) {
-      const message = "Sem conexão: iniciar uma Visita exige internet.";
-      setError(message);
-      return message;
+    if (!online && !offlineVisitStart.allowed) {
+      setError(offlineVisitStart.reason);
+      return offlineVisitStart.reason;
     }
     if (journeyKnown && !journey) {
       setTab("Jornada");
@@ -290,19 +301,32 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       setError(message);
       return message;
     }
-    if (journeyStartPending) {
-      // O servidor ainda não conhece a Jornada: a Visita seria recusada. Manda o início agora e pede para tentar de novo.
-      void resendPending("manual");
-      const message = "O início da Jornada ainda está sendo enviado. Tente de novo em instantes.";
-      setError(message);
-      return message;
-    }
     let outcome: string | null = null;
+    // Sem rede, com a Jornada ainda só neste aparelho (o servidor não a conhece) ou com início ou encerramento de outra Visita ainda guardado, a Visita vai
+    // pela fila, depois deles: o servidor só aceita uma Visita aberta por vez, e começar esta antes faria a anterior ser recusada, com tudo o que depende dela.
+    if (!online || journeyStartPending || hasVisitFactPending(outbox.items)) {
+      await withLock(async () => {
+        setStartingPdv(pdvId);
+        try {
+          outcome = await startQueued(pdvId, reason, crypto.randomUUID(), null);
+        } finally {
+          setStartingPdv(null);
+        }
+      });
+      return outcome;
+    }
     await withLock(async () => {
       setStartingPdv(pdvId);
+      // O UUID da Visita nasce no aparelho: se a resposta se perder, reenviar o mesmo início devolve a Visita que já existe.
+      const visitId = crypto.randomUUID();
       try {
-        await requestJson("/api/visits", { method: "POST", body: JSON.stringify({ pdvId, justification: reason }) });
+        await requestJson("/api/visits", { method: "POST", body: JSON.stringify({ pdvId, justification: reason, clientId: visitId, packageId: packageInfo?.packageId ?? undefined }) });
       } catch (cause) {
+        // A rede caiu (ou a sessão venceu) no meio: o início fica na fila com o mesmo UUID e segue sozinho.
+        if (isRetryableLater(cause) && offlineVisitStart.allowed) {
+          outcome = await startQueued(pdvId, reason, visitId, cause);
+          return;
+        }
         const message = errorMessage(cause, "Não foi possível iniciar a Visita");
         if (cause instanceof ApiError && cause.status === 422 && message.toLocaleLowerCase("pt-BR").includes("justificativa")) {
           if (reason) outcome = message;
@@ -322,6 +346,61 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
       setTab("Jornada");
     });
     return outcome;
+  }
+
+  /**
+   * Início de Visita guardado neste aparelho, com o mesmo UUID que o envio direto usaria. A "fora da rota" e a "fora de ordem" saem do pacote do aparelho.
+   * Devolve a mensagem de erro (para a janela de justificativa) ou null quando a Visita foi guardada ou foi aberta a janela.
+   */
+  async function startQueued(pdvId: string, reason: string, visitId: string, cause: unknown): Promise<string | null> {
+    const refuse = (message: string) => {
+      setError(message);
+      return message;
+    };
+    if (!offlineVisitStart.allowed) return refuse(offlineVisitStart.reason);
+    if (!journey) {
+      setTab("Jornada");
+      return refuse("Inicie a Jornada antes da Visita.");
+    }
+    if (lunch && !lunch.returnedAt) return refuse("Registre o retorno do Almoço antes de iniciar uma Visita.");
+    const timeZone = packageInfo?.timeZone ?? "America/Sao_Paulo";
+    const today = promoterToday(timeZone, packageInfo?.localDate ?? "");
+    if (completedPdvIds(data.visits, today, timeZone).has(pdvId)) return refuse("Esse PDV já foi concluído hoje.");
+    const check = checkLocalStart(placeStart(pdvId, data.routes, data.visits, today, timeZone), reason);
+    if (check.status === "ask") {
+      setPending({ pdvId, kind: check.kind });
+      return null;
+    }
+    if (check.status === "invalid") return reason ? check.message : refuse(check.message);
+    // As etapas da Visita (Checklist do pacote) ficam no aparelho para a tela abrir sem o servidor.
+    try {
+      await outbox.photoStore.putSnapshot(localChecklistSnapshot(visitId, data.fieldChecklist));
+    } catch {
+      return refuse("Não foi possível guardar a Visita neste aparelho. Tente de novo.");
+    }
+    const kept = await outbox.enqueue({
+      id: crypto.randomUUID(),
+      kind: "visit-start",
+      visitId,
+      payload: { pdvId, justification: reason, packageId: packageInfo?.packageId ?? null },
+      label: `Início da Visita · ${data.pdvs.find((pdv) => pdv.id === pdvId)?.name ?? "PDV"}`,
+      error: cause ? errorMessage(cause, "") : online ? undefined : "Sem conexão",
+    });
+    if (!kept) return refuse("Não foi possível guardar o início da Visita neste aparelho. Tente de novo.");
+    setPending(null);
+    setTab("Jornada");
+    setNotice(VISIT_STARTED_OFFLINE_NOTICE);
+    // A rede caiu só no meio do envio e já voltou: não espera o ciclo de 60 s.
+    if (online) void resendPending("manual");
+    return null;
+  }
+
+  /** Depois de guardar o encerramento: a Visita já aparece encerrada (o Promotor pode seguir para a próxima) e o envio fica à vista no Histórico. */
+  function afterClosingQueued(visit: { id: string; pdv_id: string }, stamp: boolean) {
+    // O rascunho do encerramento fica até o servidor confirmar: se o encerramento for recusado e a Visita reabrir, as caixas e as marcas voltam como estavam.
+    if (stamp) setStampedPdvId(visit.pdv_id);
+    setTab("Rota");
+    if (online) void resendPending("manual");
   }
 
   function closeVisitLocally(visitId: string, status: "COMPLETED" | "INCOMPLETE", boxesGenerated: number | null) {
@@ -385,8 +464,9 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           allAvailable: allAvailableOn,
           ...positionFields(position),
         };
-        if (!online) {
-          await queueClosing("finish", payload, null);
+        // Sem rede, ou com a Visita ainda só neste aparelho (o servidor não a conhece), o encerramento vai pela fila, depois do início.
+        if (!online || visitStartPendingIds.has(visit.id)) {
+          if (await queueClosing("finish", payload, null)) afterClosingQueued(visit, true);
           return;
         }
         setVisitPhase("sending");
@@ -396,7 +476,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           await requestJson(`/api/visits/${visit.id}/finish`, { method: "PATCH", body: JSON.stringify(payload) });
         } catch (cause) {
           if (isRetryableLater(cause)) {
-            await queueClosing("finish", payload, cause);
+            if (await queueClosing("finish", payload, cause)) afterClosingQueued(visit, true);
             return;
           }
           setVisitError(errorMessage(cause, "Não foi possível finalizar a Visita"));
@@ -430,8 +510,11 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           reason,
           ...(position.ok ? { latitude: position.position.latitude, longitude: position.position.longitude } : {}),
         };
-        if (!online) {
-          if (await queueClosing("incomplete", payload, null)) setShowIncomplete(false);
+        if (!online || visitStartPendingIds.has(visit.id)) {
+          if (await queueClosing("incomplete", payload, null)) {
+            setShowIncomplete(false);
+            afterClosingQueued(visit, false);
+          }
           return;
         }
         setVisitPhase("sending");
@@ -441,7 +524,10 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
           await requestJson(`/api/visits/${visit.id}/incomplete`, { method: "PATCH", body: JSON.stringify(payload) });
         } catch (cause) {
           if (isRetryableLater(cause)) {
-            if (await queueClosing("incomplete", payload, cause)) setShowIncomplete(false);
+            if (await queueClosing("incomplete", payload, cause)) {
+              setShowIncomplete(false);
+              afterClosingQueued(visit, false);
+            }
             return;
           }
           outcome = errorMessage(cause, "Não foi possível encerrar a Visita");
@@ -486,6 +572,7 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     leaveLunch: () => registerLunch("leave"),
     returnLunch: () => registerLunch("return"),
     start,
+    offlineVisitStart,
     hasStockout,
     allAvailableOn,
     finish,

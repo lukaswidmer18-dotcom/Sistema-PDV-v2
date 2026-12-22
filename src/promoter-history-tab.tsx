@@ -2,6 +2,7 @@ import { formatDate, visitStatusLabel } from "./app-helpers";
 import { Suspense, lazy, useState } from "react";
 import { EmptyState, VisitScorePanel } from "./app-shared";
 import { visitSendStatus } from "./queue-status";
+import { hasVisitFactPending } from "./offline-visit";
 import type { PromoterView } from "./use-promoter-app";
 
 const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
@@ -15,7 +16,7 @@ function sendColumn(view: PromoterView, visitId: string): string {
 }
 
 export function HistoryTab({ view }: { view: PromoterView }) {
-  const { history, scoreVisitId, setScoreVisitId, online, loading } = view;
+  const { history, scoreVisitId, setScoreVisitId, online, loading, outbox } = view;
   const [answersVisitId, setAnswersVisitId] = useState<string | null>(null);
   return history.length ? (
     <section className="panel data-panel">
@@ -42,7 +43,7 @@ export function HistoryTab({ view }: { view: PromoterView }) {
                 <td>{sendColumn(view, visit.id)}</td>
                 <td>{visit.boxes_generated ?? "—"}</td>
                 <td>
-                  {visit.status === "COMPLETED" ? (
+                  {visit.status === "COMPLETED" && !hasVisitFactPending(outbox.items, visit.id) ? (
                     <button
                       className="link-button inline"
                       type="button"
@@ -56,7 +57,7 @@ export function HistoryTab({ view }: { view: PromoterView }) {
                   )}
                 </td>
                 <td>
-                  {visit.status === "COMPLETED" ? (
+                  {visit.status === "COMPLETED" && !hasVisitFactPending(outbox.items, visit.id) ? (
                     <button
                       className="link-button inline"
                       type="button"

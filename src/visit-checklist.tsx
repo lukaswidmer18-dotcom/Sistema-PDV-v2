@@ -19,7 +19,7 @@ import "./visit-checklist.css";
 
 export type PhotoGate = { ready: boolean; missing: string[] };
 
-type Props = { visitId: string; online: boolean; outbox: Outbox; onReadinessChange: (gate: PhotoGate) => void };
+type Props = { visitId: string; online: boolean; /** O início da Visita ainda não chegou ao servidor: respostas vão pela fila. */ startPending?: boolean; outbox: Outbox; onReadinessChange: (gate: PhotoGate) => void };
 
 function stepHint(step: StepProgress): string {
   if (step.locked) return "Libera depois da foto da fachada.";
@@ -52,12 +52,12 @@ function StepCard({ step, photos, ui }: StepCardProps) {
   </article>;
 }
 
-export function VisitChecklist({ visitId, online, outbox, onReadinessChange }: Props) {
+export function VisitChecklist({ visitId, online, startPending = false, outbox, onReadinessChange }: Props) {
   const queued = useMemo(() => queuedAnswersFor(outbox.items, visitId), [outbox.items, visitId]);
   const resend = outbox.resend;
   const sendPhotos = useCallback(() => resend("photo-taken"), [resend]);
   const api = useVisitPhotos(visitId, online, outbox.photoStore, queued, sendPhotos);
-  const answers = useChecklistAnswers({ visitId, online, outbox, applyAnswer: api.applyAnswer, reload: api.reload });
+  const answers = useChecklistAnswers({ visitId, online: online && !startPending, outbox, applyAnswer: api.applyAnswer, reload: api.reload });
   const { confirm, dialog } = useSystemConfirm();
   // Resposta guardada que o servidor acabou de receber (a caixa de saída esvaziou): recarrega para a tela mostrar a confirmada.
   const queuedCount = Object.keys(queued).length;
@@ -66,6 +66,12 @@ export function VisitChecklist({ visitId, online, outbox, onReadinessChange }: P
     if (queuedCount < lastQueuedCount.current) void api.reload();
     lastQueuedCount.current = queuedCount;
   }, [queuedCount]);
+  // O início da Visita chegou ao servidor: as etapas locais dão lugar às dele (fotos e respostas confirmadas).
+  const wasStartPending = useRef(startPending);
+  useEffect(() => {
+    if (wasStartPending.current && !startPending) void api.reload();
+    wasStartPending.current = startPending;
+  }, [startPending]);
   const inputRef = useRef<HTMLInputElement>(null);
   const targetRef = useRef<StepProgress | null>(null);
   const { progress, snapshot } = api;
@@ -118,7 +124,7 @@ export function VisitChecklist({ visitId, online, outbox, onReadinessChange }: P
   return <section className="visit-steps panel" aria-label="Etapas da Visita" aria-busy={!progress && !api.loadError}>
     <div className="vs-head"><p className="eyebrow">Etapas da Visita</p><h3>Fotos e checklist{snapshot?.checklist ? <small> · versão {snapshot.checklist.version}</small> : null}</h3></div>
     <input ref={inputRef} className="vs-file" type="file" accept="image/*" capture="environment" tabIndex={-1} aria-hidden="true" onChange={onFile} />
-    {api.fromCache ? <p className="form-note" role="status"><CloudOff size={15} aria-hidden="true" /> Mostrando as etapas salvas neste aparelho. Envio e remoção de fotos precisam de conexão.</p> : null}
+    {api.fromCache ? <p className="form-note" role="status"><CloudOff size={15} aria-hidden="true" /> {startPending ? "Mostrando as etapas salvas neste aparelho. As fotos ficam guardadas e seguem junto com o início da Visita." : "Mostrando as etapas salvas neste aparelho. Envio e remoção de fotos precisam de conexão."}</p> : null}
     {api.volatileQueue ? <p className="form-error" role="alert">Este aparelho não guarda fotos fora da tela aberta. Envie as fotos antes de fechar ou recarregar o Primor.</p> : null}
     {api.notice ? <p className="form-error" role="alert">{api.notice}</p> : null}
     {api.loadError ? <div className="vs-load-error"><p className="form-error" role="alert">{api.loadError}</p><button className="ghost-button" type="button" onClick={() => void api.reload()}><RefreshCw size={15} aria-hidden="true" /> Carregar de novo</button></div> : null}

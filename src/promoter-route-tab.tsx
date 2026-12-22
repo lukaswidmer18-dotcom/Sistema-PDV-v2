@@ -27,6 +27,7 @@ export function RouteTab({ view }: { view: PromoterView }) {
     incompleteIds,
     pdvById,
     startBlocked,
+    visitProblem,
     start,
     startingPdv,
     stampedPdvId,
@@ -48,6 +49,11 @@ export function RouteTab({ view }: { view: PromoterView }) {
       {packageAge ? (
         <p className="form-note package-age" role="status">
           {packageAge}
+        </p>
+      ) : null}
+      {visitProblem ? (
+        <p className="form-note" role="alert">
+          {visitProblem}
         </p>
       ) : null}
       {startNote ? (
