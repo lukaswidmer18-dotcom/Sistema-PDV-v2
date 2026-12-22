@@ -12,6 +12,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { readJsonObject } from "./json-body";
+import { routeBuildRefusal } from "./route-builder-policy";
 import {
   countByClass, evaluateActivePdvs, loadFrequencySettings, loadScheduledDates, rankOverdue, saveFrequencySettings,
   type FrequencyPdv, type FrequencyFilters,
@@ -141,6 +142,8 @@ export function createFrequencyRoutes<E extends FrequencyEnv>(deps: FrequencyRou
     const actor = await deps.requireUser(c);
     if (!actor) return fail(c, 401, "Não autenticado");
     if (!isAdmin(actor.role)) return fail(c, 403, "Somente o Admin monta Rotas");
+    const buildRefusal = await routeBuildRefusal(deps.operationDatabase(c), actor);
+    if (buildRefusal) return c.json(buildRefusal, 403, PRIVATE_HEADERS);
     const promoterId = (c.req.query("promoterId") ?? "").trim();
     const date = (c.req.query("date") ?? "").trim();
     if (!promoterId || promoterId.length > ID_MAX) return fail(c, 400, "Informe o Promotor");

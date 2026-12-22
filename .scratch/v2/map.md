@@ -62,7 +62,7 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 
 ## Open questions
 
-- Decidir o que o código assumiu em 12/12/2026: padrão de 7 dias de envio ao desvincular Aparelho, Supervisor sem vínculo de Aparelho, retenção para Empresa suspensa, Admin Terceiro nas novas telas, limite de 5.000 linhas na planilha (lista completa no roteiro de homologação).
+- Decidir o que o código assumiu em 12/12/2026: padrão de 7 dias de envio ao desvincular Aparelho, Supervisor sem vínculo de Aparelho, retenção para Empresa suspensa, Admin Terceiro nas novas telas (montar Rota já decidido em 22/12/2026: interruptor do Admin da Empresa, ticket 05), limite de 5.000 linhas na planilha (lista completa no roteiro de homologação).
 - Exigir MFA no login Master antes de usar a Central com dados reais.
 
 ## Próximos passos

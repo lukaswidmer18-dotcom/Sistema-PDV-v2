@@ -22,6 +22,7 @@ import {
   generateForPromoter, loadPromoter, loadRepetition, loadRepetitionStates, planWindow, promoterToday, restoreRouteToRepetition, saveRepetition,
   type EntryRow, type PromoterInfo, type StoredRepetition,
 } from "./route-repetition-generation";
+import { routeBuildRefusal } from "./route-builder-policy";
 
 export type RepetitionEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type RepetitionActor = { id: string; company_id: string; role: string };
@@ -110,10 +111,17 @@ export function createRepetitionRoutes<E extends RepetitionEnv>(deps: Repetition
     return null;
   }
 
+  /** Quem altera Rota: Admin da casa, ou Admin terceiro quando o Admin da casa liberou (src/route-builder-policy.ts). */
+  async function buildDenied(c: Context<E>, actor: RepetitionActor): Promise<Response | null> {
+    const refusal = await routeBuildRefusal(deps.operationDatabase(c), actor);
+    return refusal ? c.json(refusal, 403) : null;
+  }
+
   routes.put("/repetitions/:promoterId", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const db = deps.operationDatabase(c);
     const promoter = c.req.param("promoterId").length <= ID_MAX ? await loadPromoter(db, actor.company_id, c.req.param("promoterId")) : null;
     if (!promoter) return c.json({ error: "Promotor não encontrado" }, 404);
@@ -133,7 +141,8 @@ export function createRepetitionRoutes<E extends RepetitionEnv>(deps: Repetition
   routes.post("/repetitions/:promoterId/copy", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const db = deps.operationDatabase(c);
     const body = await readJsonObject<{ toPromoterId?: unknown; confirmReplace?: unknown }>(c.req);
     if (!body) return c.json({ error: "Corpo da requisição inválido" }, 400);
@@ -161,7 +170,8 @@ export function createRepetitionRoutes<E extends RepetitionEnv>(deps: Repetition
   routes.post("/routes/:id/back-to-repetition", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const outcome = await restoreRouteToRepetition(deps.operationDatabase(c), actor.company_id, c.req.param("id"), actor.id, nowOf());
     if (!outcome.ok) return c.json({ error: outcome.error, code: outcome.code }, outcome.status, PRIVATE);
     return c.json({ ok: true, routeId: outcome.routeId, pdvCount: outcome.pdvCount }, 200, PRIVATE);

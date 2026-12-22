@@ -38,6 +38,8 @@ import { createConsentRoutes } from "./consent-routes";
 import { createLunchRoutes } from "./lunch-routes";
 import { hasOpenLunch, isLunchEnabled, lunchOfJourney } from "./lunch";
 import { createCompanySwitchRoutes } from "./company-switch-routes";
+import { routeBuildRefusal } from "./route-builder-policy";
+import { createRouteBuilderPolicyRoutes } from "./route-builder-policy-routes";
 import { isCompanySwitchOn } from "./company-switches";
 import { hideJourneyEventsInHistory, hideJourneyStartInLive } from "./gps-policy";
 import { createSecondFactorRoutes } from "./second-factor-routes";
@@ -1598,7 +1600,8 @@ app.get("/gps/access-log", async (c) => {
 app.post("/routes", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
-  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const buildRefusal = await routeBuildRefusal(operationDatabase(c), actor);
+  if (buildRefusal) return c.json(buildRefusal, 403);
   let body: { promoterId?: unknown; routeDate?: unknown; pdvIds?: unknown };
   try {
     body = await c.req.json();
@@ -2445,6 +2448,7 @@ app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?:
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createRouteBuilderPolicyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
 app.route("/", createRouteRevisionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRepetitionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createDayOffRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

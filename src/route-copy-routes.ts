@@ -11,6 +11,7 @@ import type { Context } from "hono";
 import { readJsonObject } from "./json-body";
 import { parseCopyBody } from "./route-copy-domain";
 import { copyRoutes } from "./route-copy";
+import { routeBuildRefusal } from "./route-builder-policy";
 
 export type CopyEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type CopyActor = { id: string; company_id: string; role: string };
@@ -30,7 +31,8 @@ export function createCopyRoutes<E extends CopyEnv>(deps: CopyRouteDeps<E>): Hon
   routes.post("/routes/copy", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!(deps.roleIsAdmin as (role: string) => boolean)(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const refusal = await routeBuildRefusal(deps.operationDatabase(c), actor);
+    if (refusal) return c.json(refusal, 403);
     const body = await readJsonObject(c.req);
     if (!body) return c.json({ error: "Corpo da requisição inválido" }, 400);
     const parsed = parseCopyBody(body);
