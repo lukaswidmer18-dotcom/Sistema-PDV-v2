@@ -1,8 +1,9 @@
 /* Degustação: portal público do Vendedor e tela do Admin. Usa só os tokens de design/tokens.css. */
 .deg-public-shell { min-height: 100vh; min-height: 100dvh; padding: 32px 16px 72px; background: var(--pdv-bg); color: var(--pdv-ink); }
 .deg-public-inner { max-width: 760px; margin: 0 auto; }
-.deg-public-heading, .deg-public-card { background: var(--pdv-card); border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-lg); box-shadow: 0 10px 28px rgb(11 18 48 / 9%); }
+.deg-public-heading, .deg-public-card { background: var(--pdv-card); border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-lg); box-shadow: 0 10px 28px rgb(21 21 21 / 9%); }
 .deg-public-heading { text-align: center; padding: 28px 20px; margin-bottom: 20px; }
+.deg-public-inner .deg-public-credit { margin: 8px auto 0; padding-top: 20px; border-top: 1px solid var(--pdv-edge); }
 .deg-public-heading img { width: 42px; display: block; margin: 0 auto 12px; }
 .deg-public-heading .eyebrow { display: block; margin: 0; color: var(--pdv-primary); }
 .deg-public-heading h1 { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 10px 0 8px; font-size: clamp(1.7rem, 6vw, 2.4rem); line-height: 1.1; letter-spacing: -.03em; }

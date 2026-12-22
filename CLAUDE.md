@@ -16,7 +16,7 @@ A implementação inicial existe e está publicada como prévia em `workers.dev`
 - Vocabulário: `GLOSSARY.md`. Decisões de arquitetura: `docs/adr/`.
 - Antes de implementar, confira tickets e ADRs relacionados. Decisões posteriores prevalecem quando revisam decisões anteriores; registre a revisão no mapa e na ADR afetada.
 - A especificação de produto está mapeada, mas falta convertê-la em especificação técnica e tarefas de implementação.
-- Main deve receber mudanças por PR. O pipeline previsto no ticket 26 ainda não existe; não trate a ausência de checks como aprovação de testes.
+- Main deve receber mudanças por PR. **Merge na main publica sozinho em homologação e depois em produção** (`.github/workflows/deploy.yml`; decisão de 21/12/2026, revisão do ticket 26): só faça merge com os checks verdes e com migration compatível com o código antigo. Sem os segredos da Cloudflare no GitHub o deploy falha (`docs/runbooks/publicacao-automatica.md`, que também diz como proteger a main antes de criar os segredos).
 
 ## Agent skills
 
@@ -31,3 +31,9 @@ Rótulos padrão: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-hu
 ### Domain docs
 
 Single-context: um `GLOSSARY.md` e `docs/adr/` na raiz. See `docs/agents/domain.md`.
+
+## Identidade Visual GALNAR
+
+O sistema se chama **Primor**; a **GALNAR** é a empresa que o desenvolve. A interface usa a paleta GALNAR (Carbon, Swiss Red, Alpine, Titanium) sobre a direção Neobrutalismo já aprovada (contorno, sombra dura, Geist). Antes de criar, modificar ou revisar qualquer interface, leia `DESIGN_SYSTEM.md` (manual da marca GALNAR) e `design/DESIGN.md` (regras do Primor). As cores vivem em `design/tokens.css`; use os tokens `--pdv-*` em vez de hex.
+
+Use só os ativos oficiais da marca, em `design/marca/galnar/`, pelo componente `GalnarCredit` (`src/galnar-credit.tsx`): sem recriar, distorcer, recolorir ou aplicar sombra no logotipo. Preserve a arquitetura, as regras de negócio e as funcionalidades existentes. Mudança visual não altera lógica.

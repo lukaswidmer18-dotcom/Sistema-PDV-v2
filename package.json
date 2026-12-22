@@ -12,6 +12,7 @@
     "test:contracts": "node scripts/contract-report.mjs",
     "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage.enabled && node scripts/coverage-gate.mjs medida",
     "coverage:lista": "node scripts/coverage-gate.mjs lista",
+    "check:migrations": "node scripts/check-migrations.mjs",
     "reset:admin": "node scripts/reset-admin-password.mjs"
   },
   "dependencies": {

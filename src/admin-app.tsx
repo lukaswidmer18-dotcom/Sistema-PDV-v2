@@ -9,6 +9,7 @@ import { RegionsScreen } from "./admin-regions-screen";
 import { ProductAssignments, ProductsScreen } from "./admin-products-screen";
 import { VisitsScreen } from "./admin-visits-screen";
 import brandMark from "../design/marca/primor-tecla.svg";
+import { GalnarCredit } from "./galnar-credit";
 import { requestJson } from "./app-helpers";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
@@ -134,6 +135,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
                       return (
                         <button
                           className={screen === item.label ? "nav-item active" : "nav-item"}
+                          aria-current={screen === item.label ? "page" : undefined}
                           key={item.label}
                           onClick={() => setScreen(item.label)}
                           type="button"
@@ -166,6 +168,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
             Sair do sistema
           </button>
         </div>
+        <GalnarCredit tone="dark" className="sidebar-credit" />
         <p className="sidebar-legal">© Primor · Uso interno</p>
       </aside>
       <main className="main-content">
@@ -205,6 +208,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
             return (
               <button
                 className={screen === item.label ? "active" : ""}
+                aria-current={screen === item.label ? "page" : undefined}
                 key={item.label}
                 type="button"
                 onClick={() => setScreen(item.label)}

@@ -1,0 +1,7 @@
+# Mantém as actions fixadas por SHA (deploy.yml e a ação deploy-env) atualizadas. A atualização de npm segue manual, por PR.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -4,6 +4,8 @@
 
 > **Atualização visual — 11/12/2026:** a identidade de fundo e cores permanece. Os containers principais também devem usar o tratamento 3D aprovado: contorno escuro e sombra dura deslocada, com relevo menor nos elementos internos.
 
+> **Atualização — 21/12/2026: paleta GALNAR.** Primor continua sendo o nome do sistema; GALNAR é a empresa que o desenvolve. A direção Neobrutalismo (contorno em tudo, sombra dura, raios pequenos, movimento seco, fonte Geist) foi mantida, e as cores passaram a ser as da marca GALNAR: Carbon `#151515`, Swiss Red `#C8102E`, Alpine `#F5F5F2` e Titanium `#858B92` (ver `DESIGN_SYSTEM.md`, na raiz). A fonte de verdade das cores é `tokens.css`. A introdução e as seções de histórico (Tátil, Rodada 5) descrevem a decisão original; onde houver divergência de cor, vale este parágrafo e a tabela de Paleta.
+
 Produto: **Primor** (sistema de controle de PDV, antes "Sistema PDV v2"). Em 08/12/2026 a identidade nasceu na direção "Tátil" (botões 3D). Em 09/12/2026 o dono do produto testou o estilo neobrutalista no próprio Primor, aprovou ("vamos usar o Neobrutalismo") e fechou as decisões da Rodada 5 do ticket "Identidade visual e padrões de tela": fonte, escala, fundo, tema escuro, toque, símbolo e destino desta pasta. O Tátil fica no histórico do git e no branch local `prototype/identidade-visual-tatil`.
 
 Nada do site de terceiros que motivou o teste foi copiado (marca, textos, paleta exata): o estilo é o gênero, a paleta e os tamanhos são do Primor.
@@ -15,38 +17,39 @@ Nada do site de terceiros que motivou o teste foi copiado (marca, textos, paleta
 | `tokens.css` | Cores (claro e escuro), fonte local, escala de tipo, raios, contorno, sombra dura, espaçamento e alvos de toque como variáveis CSS (`--pdv-*`). |
 | `components.css` | Classes prontas: botões, cartões, pastilhas, marca, chips, pastilha "Agora", número grande, progresso, campos, barra inferior, menu lateral, tabela. |
 | `fonts/` | Geist variável (subconjunto latin, cobre o português) e a licença OFL. Nada vem do Google. |
-| `marca/primor-tecla.svg` | Símbolo: letra P numa tecla laranja com contorno e sombra dura. Favicon, marca ao lado da palavra, avatar. |
-| `marca/primor-icone.svg` | Ícone de instalação do app: laranja em tela cheia, P na zona segura. Origem dos PNGs. |
+| `marca/primor-tecla.svg` | Símbolo: letra P numa tecla Swiss Red com contorno e sombra dura. Favicon, marca ao lado da palavra, avatar. |
+| `marca/primor-icone.svg` | Ícone de instalação do app: Swiss Red em tela cheia, P na zona segura. Origem dos PNGs. |
 | `referencia.html` | Abra num servidor local (`python -m http.server` dentro de `design/`): catálogo, escala de tipo, marca e as telas de referência, com botão de tema claro e escuro. |
 
 Importe `tokens.css` e depois `components.css` no ponto de entrada do app, do painel e do portal. As classes mantêm o prefixo `.pdv-*` da direção anterior, então o mapeamento do Tailwind e do shadcn não muda de nome.
 
 ## A ideia em uma frase
 
-Tudo tem **contorno**; tudo que se toca tem também uma **sombra dura, sem desfoque, deslocada para baixo e para a direita**, e "cai" sobre ela ao toque (desloca o tamanho da sombra, que vai a zero). Papel quente por trás, cartões brancos, cores fortes só no que é ação ou atenção.
+Tudo tem **contorno**; tudo que se toca tem também uma **sombra dura, sem desfoque, deslocada para baixo e para a direita**, e "cai" sobre ela ao toque (desloca o tamanho da sombra, que vai a zero). Alpine por trás, cartões brancos, cores fortes só no que é ação ou atenção.
 
 ## Regras
 
 1. **Uma ação principal por tela no app**, sempre com `.pdv-btn.pdv-btn--primary.pdv-btn--main` (58 px de altura, 17 px, maiúsculas). Ex.: CONTINUAR VISITA, TIRAR FOTO, ENCERRAR VISITA.
-2. **Azul-marinho = ação.** Botões principais, item atual do checklist (sombra azul), campo em foco. No escuro o azul sobe para `#3F63DD`, para o texto branco passar de 4,5:1.
-3. **Laranja `#F97316` = atenção e progresso.** Barra de progresso, pastilha "Agora", aviso de envio pendente, cartão "Precisa de você". Aba ativa e item ativo do menu também são bloco laranja: marcam "onde você está" (traço aceito na Rodada 5). **Nunca use laranja como cor de texto sobre branco**: para texto use `--pdv-accent-text` (`#9A3412` no claro, `#FDBA74` no escuro); sobre laranja, texto `--pdv-accent-ink` `#0B1230`.
+2. **Swiss Red = ação.** Botões principais, campo em foco, aba ativa e item ativo do menu (bloco vermelho). O cartão "Item atual" do checklist usa o contorno forte (`--pdv-line-strong`). No escuro o vermelho continua `#C8102E` (texto branco 5,9:1) e quem separa o botão do cartão é o contorno cinza.
+3. **Titanium `#858B92` = progresso e item em andamento; âmbar = atenção.** Barra de progresso, número grande, pastilha "Agora" (Carbon), aviso de envio pendente (fundo `--pdv-accent-soft`), cartão "Precisa de você". **Nunca use Titanium como cor de texto sobre branco**: para texto de atenção use `--pdv-accent-text` (`#854D0E` no claro, `#FCD34D` no escuro); sobre Titanium, texto `--pdv-accent-ink` `#151515`.
 4. **Contorno e sombra.** Contorno `--pdv-bw` (2,5 px no claro, 2 px no escuro) em cartão, botão, campo, chip, trilho e barra inferior. Sombra dura só no que importa, em quatro tamanhos: 3 px (botão pequeno, campo, aba ativa), 4 px (botão, cartão de lista, número grande), 5 px (ação principal), 6 px (cartão de destaque, "Item atual", "Precisa de você"). Raios pequenos (7 a 12 px). A sombra sai do elemento: deixe folga à direita e abaixo.
 5. **Ao tocar, tudo que se toca cai sobre a sombra** (botão, cartão tocável, aba): desloca o tamanho da sombra e a sombra vai a zero, em 80 ms. Com "reduzir movimento" a transição some e o efeito continua, só que instantâneo. Falta confirmar em aparelho real (efeito de toque e sombra ao sol): são checagens acrescentadas ao ticket do protótipo do PWA.
 6. **Fonte Geist, variável:** 400 texto, 500 rótulo, 600 título, botão e número (`--pdv-fw-regular`, `-bold`, `-black`). O 700 existe só na palavra "Primor" (`.pdv-brand`). A regra "nunca abaixo de 700" do Tátil acabou. Números sempre tabulares (`.pdv-app` já liga).
 7. **Escala de tipo** (tokens `--pdv-fs-*`): 11 só na pastilha "Agora"; 12 rótulo em caixa-alta e chip; 13 secundário; 14 linha de tabela e de lista; 15 corpo; 16 título de seção; 17 botão principal; 18 título de tela do app; 20 título de cartão; 24 título de tela do painel; 30 indicador do painel; 46 número grande do app. Títulos com espaçamento de letra `-.02em`. Não crie tamanho fora da escala.
 8. **Alvo de toque:** 48 px no app (envolva a tela em `.pdv-surface-app`), 44 px no painel e no portal, 58 px na ação principal do app. Botão pequeno (`.pdv-btn--sm`) é menor só em largura e fonte, nunca abaixo do alvo. **O alvo conta o contorno, não a sombra.** Entre alvos vizinhos, no mínimo 12 px (`--pdv-touch-gap`).
 9. **Contraste:** texto 4,5:1 (AA) nos dois temas; texto secundário é `--pdv-ink-soft`, não clareie mais. O contorno é de controle (passa de 3:1 nos dois temas) e identifica botão, campo e cartão tocável.
-10. **Estados por cor + texto, nunca só cor:** chip é **bolinha + palavra** ("Em visita", "Aparelho bloqueado"), com fundo do estado e o texto sempre em `--pdv-ink`. Progresso sempre com o número ao lado ("4 de 9"): o laranja sobre o trilho é decoração.
-11. **Desabilitado:** tracejado, sem sombra, cinza-azulado, e o motivo no texto ("ENCERRAR VISITA · faltam 5").
+10. **Estados por cor + texto, nunca só cor:** chip é **bolinha + palavra** ("Em visita", "Aparelho bloqueado"), com fundo do estado e o texto sempre em `--pdv-ink`. Progresso sempre com o número ao lado ("4 de 9"): o Titanium sobre o trilho é decoração.
+11. **Desabilitado:** tracejado, sem sombra, cinza neutro, e o motivo no texto ("ENCERRAR VISITA · faltam 5").
 12. **Sem emojis, sem gradientes decorativos.** Ícones Lucide de traço (2,5 a 3 px), herdando a cor do texto.
-13. **Ação repetida em linha de tabela usa o botão suave** (`.pdv-btn--soft .pdv-btn--sm`: Aprovar, Reagendar), com "Reprovar" e "Ver" como secundário. O azul-marinho cheio fica para a ação principal da tela e para a tela de detalhe da visita.
-14. **Foco visível sempre:** anel de 3 px afastado 2 px, `--pdv-focus` (azul-marinho no claro, branco no escuro; no menu lateral, `--pdv-side-focus`). Nunca remova o outline.
+13. **Ação repetida em linha de tabela usa o botão suave** (`.pdv-btn--soft .pdv-btn--sm`: Aprovar, Reagendar), com "Reprovar" e "Ver" como secundário. O vermelho cheio fica para a ação principal da tela e para a tela de detalhe da visita.
+14. **Foco visível sempre:** anel de 3 px afastado 2 px, `--pdv-focus` (Swiss Red no claro, branco no escuro; no menu lateral Carbon, `--pdv-side-focus`). Nunca remova o outline.
 15. **Campos:** rótulo sempre visível acima (`.pdv-label`), texto de ajuda abaixo (`.pdv-help`), erro junto do campo com ícone e texto (`.pdv-error`, contorno na cor de perigo). Placeholder nunca substitui o rótulo.
 16. **Marca:** a Empresa (Bello, Levo, Pluma) aparece só como texto. O produto tem uma identidade só; não há logo nem cor por Empresa.
+17. **Crédito GALNAR:** o sistema se chama Primor e a GALNAR aparece como autoria ("Desenvolvido por GALNAR"), nunca no lugar da marca Primor. Usa só os arquivos oficiais de `marca/galnar/`, sem distorcer, recolorir, aplicar sombra, gradiente ou contorno. Mínimos: vertical 220 px, horizontal 280 px, monograma 32 px. Versão negativa sobre fundo escuro, principal sobre claro. Fica no rodapé do login, no rodapé do portal de degustação e nas barras laterais do Admin e da Central Master.
 
 ### Traços que viram regra (Rodada 5)
 
-Seis traços do teste são parte da identidade, não enfeite: a **pastilha escura com bolinha laranja** para o "Agora" (`.pdv-pill`); o **número grande em bloco laranja** (`.pdv-bignum`); o **cabeçalho de tabela escuro** (`.pdv-table th`); a **aba ativa e o item de menu ativo em bloco laranja**; o **chip com bolinha mais palavra** (`.pdv-chip`); os **rótulos pequenos em maiúsculas com espaçamento** ("SEU MÊS", `.pdv-eyebrow`).
+Seis traços do teste são parte da identidade, não enfeite: a **pastilha escura com bolinha vermelha** para o "Agora" (`.pdv-pill`); o **número grande em bloco Titanium** (`.pdv-bignum`); o **cabeçalho de tabela escuro** (`.pdv-table th`); a **aba ativa e o item de menu ativo em bloco vermelho**; o **chip com bolinha mais palavra** (`.pdv-chip`); os **rótulos pequenos em maiúsculas com espaçamento** ("SEU MÊS", `.pdv-eyebrow`).
 
 ## Movimento
 
@@ -76,48 +79,51 @@ Fora desta rodada: pulso do pino "ao vivo" no mapa e bloco do número que bate n
 
 Os dois pares nasceram juntos. Todos os pares de texto foram medidos em 09/12/2026 por script (WCAG) e passam de 4,5:1; os de componente (contorno, foco, azul sobre cartão) passam de 3:1.
 
-**Claro:** papel quente `#FBF3E3` nas três superfícies (app, painel, portal), cartões brancos, contorno e sombra `#0B1230`. O texto sobre o papel mede 16,6:1 e cansa menos ao sol que branco puro.
+**Claro:** Alpine `#F5F5F2` nas três superfícies (app, painel, portal), cartões brancos, contorno e sombra Carbon `#151515`. O texto sobre o Alpine mede 16,7:1.
 
-**Escuro** (não é o claro invertido): fundo `#0B1230`, cartão `#131C45`. Duas decisões vieram de ver o teste lado a lado:
-- **Contorno lilás médio `#8E9CE0` de 2 px**, no lugar do quase branco de 2,5 px. Luz sobre fundo escuro parece mais grossa que tinta sobre papel, e o contorno branco em tudo deixou o escuro "carregado demais". Mede 7,0:1 sobre o fundo. As divisórias de tabela e o cabeçalho da tabela perdem o branco, o texto desce meio degrau de peso (470 e 560 em vez de 500 e 600) e o branco fica só para o foco.
-- **Sombra azul `#3F63DD`** (3,5:1 sobre o fundo). A preta quase some (1,1 a 1,3:1) e a laranja deixa todo cartão com cara de alerta. Como a sombra azul é igual à do cartão "Item atual", esse cartão ganha contorno claro `--pdv-line-strong` (`#EEF2FF`) para continuar se destacando.
+**Escuro** (não é o claro invertido): fundo Carbon `#151515`, cartão `#1E1E1E`. Duas decisões:
+- **Contorno cinza médio `#92969B` de 2 px**, no lugar do contorno de 2,5 px do claro. Luz sobre fundo escuro parece mais grossa que tinta sobre papel. Mede 6,1:1 sobre o fundo. As divisórias de tabela e o cabeçalho da tabela perdem o branco, o texto desce meio degrau de peso (470 e 560 em vez de 500 e 600) e o branco fica só para o foco.
+- **Sombra Swiss Red `#C8102E`** (3,1:1 sobre o fundo). A sombra preta some sobre o Carbon. O cartão "Item atual" mantém contorno claro `--pdv-line-strong` (`#F5F5F2`) para continuar se destacando.
 
-Como aplicar: o tema vale pelo atributo `data-theme` na tag `<html>` (`light` ou `dark`). Um script curto no `<head>`, antes da primeira pintura, define o valor a partir de `prefers-color-scheme` (decisão de 07/12/2026: o tema segue o aparelho). Escolha manual do usuário não foi decidida; se o produto passar a oferecê-la, gravar a escolha e lê-la nesse mesmo script. Veja o script em `referencia.html`.
+Como aplicar: o tema vale pelo atributo `data-theme` na tag `<html>` (`light` ou `dark`). Um script curto no `<head>`, antes da primeira pintura, define o valor a partir de `prefers-color-scheme` (decisão de 07/12/2026: o tema segue o aparelho). Escolha manual do usuário não foi decidida; se o produto passar a oferecê-la, gravar a escolha e lê-la nesse mesmo script. Veja o script em `referencia.html`. **Hoje o `index.html` fixa o tema claro:** o escuro existe só nos tokens e não há alternador na interface.
 
-Se o escuro ainda pesar depois de ver em aparelho, o próximo passo é tirar o laranja dos blocos grandes (número, aba ativa) e deixar só contorno e texto laranja.
+Se o escuro ainda pesar depois de ver em aparelho, o próximo passo é reduzir os blocos grandes de cor e deixar só contorno e texto.
 
 ## Paleta
 
 | Papel | Claro | Escuro | Texto em cima |
 |---|---|---|---|
-| Fundo | `#FBF3E3` | `#0B1230` | `#0B1230` / `#EEF2FF` |
-| Cartão, campo, trilho | `#FFFFFF` | `#131C45` | `#0B1230` / `#EEF2FF` |
-| Texto secundário | `#3A4573` | `#A9B6E0` | — |
-| Contorno | `#0B1230` | `#8E9CE0` | — |
-| Contorno forte ("Item atual") | `#0B1230` | `#EEF2FF` | — |
-| Sombra dura | `#0B1230` | `#3F63DD` | — |
-| Principal (azul) | `#1E3A8A` | `#3F63DD` | `#FFFFFF` |
-| Suave | `#DCE4FA` | `#1F2E6B` | `#0B1230` / `#EEF2FF` |
-| Destaque (laranja) | `#F97316` | `#F97316` | `#0B1230` |
-| Laranja suave (aviso) | `#FFE6CC` | `#3A2210` | `#0B1230` / `#EEF2FF` |
-| Texto laranja | `#9A3412` | `#FDBA74` | — |
-| Sucesso (fundo) | `#CDF3DB` | `#11351F` | `#0B1230` / `#EEF2FF` |
-| Perigo (fundo) | `#FFD6D2` | `#451818` | `#0B1230` / `#EEF2FF` |
-| Texto sucesso / perigo | `#15803D` / `#B91C1C` | `#86EFAC` / `#FCA5A5` | só sobre cartão |
-| Desabilitado | `#E8E0CE` | `#1B2550` | `#4A4F66` / `#8F9CCB` |
-| Foco | `#1E3A8A` | `#FFFFFF` | — |
-| Cabeçalho de tabela | `#0B1230` | `#1F2E6B` | `#FFFFFF` / `#EEF2FF` |
-| Pastilha "Agora" | `#0B1230` | `#26357F` | `#FFFFFF` / `#EEF2FF` |
-| Menu lateral | `#0B1230` | `#070D26` | `#EEF2FF` / `#C9D3F5` |
+| Fundo (Alpine / Carbon) | `#F5F5F2` | `#151515` | `#151515` / `#F5F5F2` |
+| Cartão, campo, trilho | `#FFFFFF` | `#1E1E1E` | `#151515` / `#F5F5F2` |
+| Texto secundário | `#62676D` | `#B4B8BD` | — |
+| Contorno | `#151515` | `#92969B` | — |
+| Contorno forte ("Item atual") | `#151515` | `#F5F5F2` | — |
+| Borda de campo sem contorno grosso | `#858B92` | `#6B7076` | — |
+| Sombra dura | `#151515` | `#C8102E` | — |
+| Principal (Swiss Red) | `#C8102E` | `#C8102E` | `#FFFFFF` |
+| Principal ao passar o mouse | `#A80D26` | `#A80D26` | `#FFFFFF` |
+| Suave | `#FCE8ED` | `#3B1219` | `#151515` / `#F5F5F2` |
+| Destaque (Titanium) | `#858B92` | `#858B92` | `#151515` |
+| Aviso suave (âmbar) | `#FEF3C7` | `#3A2A0A` | `#151515` / `#F5F5F2` |
+| Texto de atenção | `#854D0E` | `#FCD34D` | — |
+| Sucesso (fundo) | `#DCFCE7` | `#0F2E1A` | `#151515` / `#F5F5F2` |
+| Perigo (fundo) | `#FEE2E2` | `#451818` | `#151515` / `#F5F5F2` |
+| Texto sucesso / perigo | `#166534` / `#B91C1C` | `#86EFAC` / `#FCA5A5` | só sobre cartão |
+| Desabilitado | `#E4E4E1` | `#272727` | `#62676D` / `#92969B` |
+| Foco | `#C8102E` | `#FFFFFF` | — |
+| Cabeçalho de tabela | `#151515` | `#2A2A2A` | `#FFFFFF` / `#F5F5F2` |
+| Pastilha "Agora" | `#151515` | `#333333` | `#FFFFFF` / `#F5F5F2` |
+| Menu lateral | `#151515` | `#0E0E0E` | `#F5F5F2` / `#B4B8BD` |
 
-Medidos em 09/12/2026 (claro / escuro): texto principal 16,6:1 sobre o fundo / 16,4:1; texto secundário 8,4:1 / 9,1:1; contorno 16,6:1 / 7,0:1; texto branco sobre o azul principal 10,4:1 / 5,2:1; texto sobre o laranja 6,6:1 nos dois; texto do chip sobre os cinco fundos de estado 13,8 a 15,3:1 / 11,3 a 13,4:1; texto sucesso e perigo sobre cartão 5,0 e 6,5:1 / 11,7 e 8,6:1 (no claro, o verde sobre o papel mede só 4,55:1: use sobre cartão). A sombra e o contorno não carregam informação, então não entram na regra de contraste.
+Medidos em 21/12/2026 por script (WCAG; claro / escuro): texto principal 16,7:1 sobre o fundo nos dois temas; texto secundário 5,2:1 sobre o Alpine e 5,7:1 sobre branco / 9,2:1; texto branco sobre o Swiss Red 5,9:1 (7,6:1 no hover `#A80D26`); foco vermelho 5,4:1 sobre o Alpine / foco branco 18,3:1; link `#A80D26` 7,0:1 sobre o Alpine; contorno escuro 6,1:1 sobre o Carbon; borda de campo Titanium 3,4:1 sobre branco e 3,2:1 sobre o Alpine; texto sobre o Titanium 5,3:1; texto de atenção `#854D0E` 6,9:1 sobre branco; sucesso e perigo sobre cartão 7,1 e 6,5:1; texto do chip sobre os cinco fundos de estado 15,0 a 16,6:1; texto do menu Carbon: `#F5F5F2` sobre hover 13,7:1 e rótulo de grupo `#B4B8BD` 9,2:1. A sombra vermelha do escuro mede 3,1:1 sobre o fundo. A sombra e o contorno grosso não carregam informação, então não entram na regra de contraste.
 
 ## Marca
 
-- **Símbolo:** letra P em traço grosso e arredondado, `#0B1230`, numa tecla laranja com contorno e sombra dura (`marca/primor-tecla.svg`). É o mesmo no claro e no escuro. Marca no cabeçalho: tecla de 32 a 40 px, 10 px de espaço e a palavra "Primor" em Geist 700 (`.pdv-brand` + `.pdv-mark`).
-- **Favicon:** o mesmo SVG (`<link rel="icon" type="image/svg+xml" href="/marca/primor-tecla.svg">`). Em aba escura o contorno `#0B1230` some e a tecla laranja segue legível.
-- **Ícone de instalação:** `marca/primor-icone.svg`, laranja em tela cheia, sem recorte (o sistema aplica o círculo ou o arredondado), **sem alteração** na Rodada 5. O P fica dentro da zona segura de 80%, então o mesmo arquivo vale como "any" e "maskable" no manifesto. Observação: o P do ícone segue em `#431407` (marrom) e o da tecla passou a `#0B1230`; a diferença é pequena, e igualar é uma troca de uma cor no SVG se o dono do produto quiser.
-- **PNGs finais** (192, 512, maskable 512 e apple-touch 180) saem desse SVG na implementação, por script local; nenhum serviço de IA externo.
+- **Símbolo:** letra P em traço grosso e arredondado, `#F5F5F2` (Alpine), numa tecla Swiss Red `#C8102E` com contorno e sombra dura Carbon `#151515` (`marca/primor-tecla.svg`). É o mesmo no claro e no escuro. Marca no cabeçalho: tecla de 32 a 40 px, 10 px de espaço e a palavra "Primor" em Geist 700 (`.pdv-brand` + `.pdv-mark`).
+- **Favicon:** o mesmo SVG (`<link rel="icon" type="image/svg+xml" href="/marca/primor-tecla.svg">`). Em aba escura o contorno `#151515` some e a tecla vermelha segue legível.
+- **Ícone de instalação:** `marca/primor-icone.svg`, Swiss Red `#C8102E` em tela cheia, sem recorte (o sistema aplica o círculo ou o arredondado), com o P em `#F5F5F2`. O P fica dentro da zona segura de 80%, então o mesmo arquivo vale como "any" e "maskable" no manifesto. Quem já instalou o app mantém o ícone antigo até reinstalar.
+- **PNGs finais** (192, 512, maskable 512 e apple-touch 180) saem desse SVG por `scripts/generate-pwa-icons.mjs`, script local; nenhum serviço de IA externo.
+- **GALNAR:** arquivos oficiais em `marca/galnar/`, cópia byte a byte do kit `assets/GALNAR_Kit_de_Marca/SVG/` (`GALNAR_horizontal_principal`, `GALNAR_horizontal_negativo`, `GALNAR_simbolo_principal`, `GALNAR_simbolo_negativo`). O componente `GalnarCredit` (`src/galnar-credit.tsx`) é o único ponto de uso. Regras na regra 17.
 - Não é pino de mapa nem ícone da biblioteca Lucide: é uma letra desenhada à mão em traço, para o símbolo não depender de nenhuma biblioteca.
 - **Registro do nome:** antes de comprar o domínio, o dono do produto confere o INPI (manual). Se houver conflito, o nome volta à lista (Estive, Campeiro, Tropeiro) e a marca é refeita.
 
@@ -166,9 +172,9 @@ Botão só com utilitários (ação principal): `bg-pdv-primary text-white font-
 
 ## Telas de referência
 
-- **Rota de hoje (app):** saudação + botão laranja "2 a enviar" (abre a tela Envios); número grande "3/8" em bloco laranja; barra em blocos (`.pdv-steps`); cartão "Seu mês" (Nota média, Cobertura e posição no Ranking); cartão "Agora" com a pastilha "Agora · desde 10:42", o PDV atual, "Obrigatórias 3 de 8" e CONTINUAR VISITA; lista "Próximos" em cartões, sem distância e sem mapa; barra inferior Rota/Jornada/Histórico/Perfil com a aba ativa em bloco laranja.
+- **Rota de hoje (app):** saudação + botão de aviso "2 a enviar" (fundo âmbar) (abre a tela Envios); número grande "3/8" em bloco Titanium; barra em blocos (`.pdv-steps`); cartão "Seu mês" (Nota média, Cobertura e posição no Ranking); cartão "Agora" com a pastilha "Agora · desde 10:42", o PDV atual, "Obrigatórias 3 de 8" e CONTINUAR VISITA; lista "Próximos" em cartões, sem distância e sem mapa; barra inferior Rota/Jornada/Histórico/Perfil com a aba ativa em bloco vermelho.
 - **Visita em andamento (app):** voltar + nome do PDV + "Desde 10:42" (sem selo de posição e sem duração); "Obrigatórias 3 de 8" (fachada, Validade, Caixas abertas e Checklist obrigatório); etapas feitas em mini-cartões 2×2; etapa atual em `.pdv-card--focus` com área da foto, TIRAR FOTO e o aviso "só pela câmera, com data e hora"; próximas etapas em cartão sem sombra e Preço como opcional; ENCERRAR VISITA desabilitado, com o que falta escrito embaixo, e "Não consegui concluir" sempre visível.
-- **Painel do Admin (web):** menu lateral azul-marinho com troca de Empresa e badges; 4 indicadores (cobertura, Execução Perfeita, promotores em campo, rupturas); tabela "Promotores agora" com cabeçalho escuro e chips de situação (Em visita, Aparelho bloqueado, Almoço, Rota encerrada); coluna "Precisa de você" (liberação de aparelho com Liberar/Recusar, visita a revisar, degustações). Esta tela já segue os tickets 06, 10 e 20: não há mapa ao vivo, "Em trânsito", "No PDV" nem "GPS simulado".
+- **Painel do Admin (web):** menu lateral Carbon com troca de Empresa e badges; 4 indicadores (cobertura, Execução Perfeita, promotores em campo, rupturas); tabela "Promotores agora" com cabeçalho escuro e chips de situação (Em visita, Aparelho bloqueado, Almoço, Rota encerrada); coluna "Precisa de você" (liberação de aparelho com Liberar/Recusar, visita a revisar, degustações). Esta tela já segue os tickets 06, 10 e 20: não há mapa ao vivo, "Em trânsito", "No PDV" nem "GPS simulado".
 - **Origem e protótipos descartáveis** (fora desta pasta e fora da `main`): a página de teste Tátil contra Neobrutalismo, com a comparação do escuro antes e depois e as três sombras, está no branch local `prototype/identidade-visual-neobrutalismo`, em `.scratch/v2/prototypes/identidade-visual-neobrutalismo/`. O protótipo Tátil, com Pendências de envio, Visitas a revisar, PDVs em atraso e o portal da Degustação nos dois temas, está no branch `prototype/identidade-visual-tatil`, em `.scratch/v2/prototypes/identidade-visual/`. Essas telas extras precedem a direção suave aprovada em 10/12/2026 e precisam seguir o padrão visual aplicado em `src/styles.css` quando forem implementadas.
 
 Nomes, PDVs e números das telas de referência são fictícios.

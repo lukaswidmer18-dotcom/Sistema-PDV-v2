@@ -1,4 +1,4 @@
-// Gera os PNGs do PWA a partir do desenho de design/marca/primor-icone.svg (laranja em tela cheia + letra P em traço grosso).
+// Gera os PNGs do PWA a partir do desenho de design/marca/primor-icone.svg (vermelho Swiss Red em tela cheia + letra P Alpine em traço grosso).
 // Sem dependências nem rede: rasteriza o traço com distância a segmentos (cantos e pontas arredondados) e grava o PNG com zlib.
 // Uso: node scripts/generate-pwa-icons.mjs   (saída em public/icons/)
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -6,8 +6,8 @@ import { deflateSync } from "node:zlib";
 
 const OUT = new URL("../public/icons/", import.meta.url);
 const MARCA = new URL("../design/marca/", import.meta.url);
-const BACKGROUND = [0xf9, 0x73, 0x16]; // #F97316
-const INK = [0x43, 0x14, 0x07]; // #431407, o mesmo traço do SVG
+const BACKGROUND = [0xc8, 0x10, 0x2e]; // #C8102E, Swiss Red
+const INK = [0xf5, 0xf5, 0xf2]; // #F5F5F2, Alpine: o mesmo traço do SVG
 const SAMPLES = 4; // 4x4 amostras por pixel para suavizar as bordas
 
 // Caminho do SVG: M37 68 V25 h13 a14 14 0 0 1 0 28 H37, dentro de translate(48 48) scale(.86) translate(-48 -46).
@@ -72,7 +72,7 @@ function png(size) {
   header.writeUInt32BE(size, 0);
   header.writeUInt32BE(size, 4);
   header[8] = 8; // 8 bits por canal
-  header[9] = 2; // RGB, sem transparência: o ícone é laranja em tela cheia
+  header[9] = 2; // RGB, sem transparência: o ícone é vermelho em tela cheia
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(render(size), { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
 }
 

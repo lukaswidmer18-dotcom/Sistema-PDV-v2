@@ -1,10 +1,10 @@
 .overdue-page { display: grid; gap: 18px; padding: 8px 0 32px; color: var(--pdv-ink); }
-.overdue-header { display: flex; align-items: flex-start; gap: 16px; padding: 22px 24px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 0 10px 28px rgb(11 18 48 / 7%); }
+.overdue-header { display: flex; align-items: flex-start; gap: 16px; padding: 22px 24px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 0 10px 28px rgb(21 21 21 / 7%); }
 .overdue-header h1 { margin: 0 0 6px; }
 .overdue-header p:not(.eyebrow) { margin: 0; color: var(--pdv-ink-soft); line-height: 1.5; }
 .overdue-icon { display: grid; flex: 0 0 auto; width: 48px; height: 48px; place-items: center; border-radius: var(--pdv-r-md); color: var(--pdv-primary-ink); background: var(--pdv-primary); }
 .overdue-totals { display: grid; }
-.overdue-total, .overdue-class-card, .overdue-panel, .overdue-filters { border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 0 10px 28px rgb(11 18 48 / 7%); }
+.overdue-total, .overdue-class-card, .overdue-panel, .overdue-filters { border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 0 10px 28px rgb(21 21 21 / 7%); }
 .overdue-total { display: grid; gap: 6px; padding: 20px 24px; }
 .overdue-total span { color: var(--pdv-ink-soft); font-size: .8rem; font-weight: 800; }
 .overdue-total strong { font-size: 2.4rem; line-height: 1; letter-spacing: -.05em; }

@@ -18,14 +18,14 @@ export function ScreenSkeleton() {
   );
 }
 
-/** Símbolo do Primor desenhado inline: a tecla (contorno, laranja e P) bate sobre a própria sombra enquanto carrega; a sombra fica parada. Mesmas formas de design/marca/primor-tecla.svg. */
+/** Símbolo do Primor desenhado inline: a tecla (contorno, vermelho e P) bate sobre a própria sombra enquanto carrega; a sombra fica parada. Mesmas formas de design/marca/primor-tecla.svg. */
 function KeyLoader() {
   return (
     <svg className="key-loader" viewBox="0 0 96 96" aria-hidden="true">
-      <rect x="11" y="11" width="78" height="78" rx="14" fill="#0B1230" />
+      <rect x="11" y="11" width="78" height="78" rx="14" fill="#151515" />
       <g className="key-loader-cap">
-        <rect x="5" y="5" width="78" height="78" rx="14" fill="#F97316" stroke="#0B1230" strokeWidth="5" />
-        <path d="M30.5 65.5V22.5h13a14 14 0 0 1 0 28h-13" fill="none" stroke="#0B1230" strokeWidth="10.5" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="5" y="5" width="78" height="78" rx="14" fill="#C8102E" stroke="#151515" strokeWidth="5" />
+        <path d="M30.5 65.5V22.5h13a14 14 0 0 1 0 28h-13" fill="none" stroke="#F5F5F2" strokeWidth="10.5" strokeLinecap="round" strokeLinejoin="round" />
       </g>
     </svg>
   );
