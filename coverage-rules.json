@@ -70,6 +70,7 @@
     { "file": "src/lunch-routes.ts", "area": "Almoço opcional" },
     { "file": "src/lunch-panel.ts", "area": "Almoço opcional" },
     { "file": "src/company-switch-catalog.ts", "area": "Chaves por Empresa" },
+    { "file": "src/master-consent-term-copy.ts", "area": "Termo de ciência" },
     { "file": "src/company-switches.ts", "area": "Chaves por Empresa" },
     { "file": "src/company-switch-routes.ts", "area": "Chaves por Empresa" },
     { "file": "src/gps-policy.ts", "area": "Chaves por Empresa" },
