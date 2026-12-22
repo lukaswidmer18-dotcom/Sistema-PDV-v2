@@ -134,6 +134,7 @@
     { "file": "src/geo-position.ts", "area": "GPS e acesso à localização" },
 
     { "file": "src/promoter-logic.ts", "area": "Rascunho e sincronização do Promotor" },
+    { "file": "src/local-page.ts", "area": "Rascunho e sincronização do Promotor" },
     { "file": "src/promoter-drafts.ts", "area": "Rascunho e sincronização do Promotor" },
     { "file": "src/offline-queue.ts", "area": "Fila offline do Promotor" },
     { "file": "src/offline-queue-store.ts", "area": "Fila offline do Promotor" },
