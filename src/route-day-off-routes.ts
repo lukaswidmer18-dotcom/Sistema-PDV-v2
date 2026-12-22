@@ -18,6 +18,7 @@ import { addDays } from "./route-repetition-domain";
 import { dayOffWindowError, effectiveEnd, parseDayOffBody, type DayOffInput } from "./route-day-off-domain";
 import { createDayOff, DAY_OFF_MAX_ROUTES, listDayOffs, loadAffectedRoutes, removeDayOff, resolveDayOffTarget, targetToday, type AffectedRoute, type DayOffTarget } from "./route-day-off";
 import { generateForPromoter } from "./route-repetition-generation";
+import { routeBuildRefusal } from "./route-builder-policy";
 
 export type DayOffEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type DayOffActor = { id: string; company_id: string; role: string };
@@ -61,6 +62,12 @@ export function createDayOffRoutes<E extends DayOffEnv>(deps: DayOffRouteDeps<E>
     return { prepared: { input: parsed.value, target: resolved.target, today, routes: affected.routes } };
   }
 
+  /** Quem altera Rota: Admin da casa, ou Admin terceiro quando o Admin da casa liberou (src/route-builder-policy.ts). */
+  async function buildDenied(c: Context<E>, actor: DayOffActor): Promise<Response | null> {
+    const refusal = await routeBuildRefusal(deps.operationDatabase(c), actor);
+    return refusal ? c.json(refusal, 403) : null;
+  }
+
   const summary = (prepared: Prepared) => ({
     target: { scope: prepared.target.scope, id: prepared.target.id, name: prepared.target.name },
     startDate: prepared.input.startDate, endDate: prepared.input.endDate, today: prepared.today,
@@ -97,7 +104,8 @@ export function createDayOffRoutes<E extends DayOffEnv>(deps: DayOffRouteDeps<E>
   routes.post("/day-offs/preview", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const result = await prepare(c, actor);
     if ("refusal" in result) return result.refusal;
     return c.json(summary(result.prepared), 200, PRIVATE);
@@ -106,7 +114,8 @@ export function createDayOffRoutes<E extends DayOffEnv>(deps: DayOffRouteDeps<E>
   routes.post("/day-offs", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const result = await prepare(c, actor);
     if ("refusal" in result) return result.refusal;
     const { prepared } = result;
@@ -119,7 +128,8 @@ export function createDayOffRoutes<E extends DayOffEnv>(deps: DayOffRouteDeps<E>
   routes.delete("/day-offs/:id", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const db = deps.operationDatabase(c);
     const id = c.req.param("id") ?? "";
     const removed = id.length <= 80 ? await removeDayOff(db, actor.company_id, actor.id, id, nowOf()) : null;

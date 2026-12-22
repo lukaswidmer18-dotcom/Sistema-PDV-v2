@@ -10,6 +10,7 @@
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { routeBuildRefusal } from "./route-builder-policy";
 import { IMPORT_LIMITS, IMPORT_ORDER, IMPORT_SPECS, checkGridShape, isImportKind, type ImportGrid, type ImportKind } from "./import-domain";
 import { ImportError, commitImport, listImportBatches, previewImport, type ImportDeps, type ImportScope } from "./import-service";
 import { readJsonObject } from "./json-body";
@@ -43,12 +44,17 @@ export function createImportRoutes<E extends ImportEnv>(deps: ImportRouteDeps<E>
     return { actor, scope: { db: deps.operationDatabase(c), control: deps.controlDatabase(c), companyId: actor.company_id, actor: { id: actor.id, name: actor.username, supportMasterId: actor.support_master_id ?? null } } };
   }
 
-  async function readInput(c: Context<E>): Promise<{ kind: ImportKind; fileName: string; grid: ImportGrid; body: Record<string, unknown> } | Response> {
+  async function readInput(c: Context<E>, actor: ImportActor): Promise<{ kind: ImportKind; fileName: string; grid: ImportGrid; body: Record<string, unknown> } | Response> {
     const declared = Number(c.req.header("content-length") ?? 0);
     if (declared > IMPORT_LIMITS.maxBodyBytes) return c.json({ error: "Arquivo grande demais para importar de uma vez. Divida em arquivos menores" }, 413, PRIVATE_HEADERS);
     const body = await readJsonObject(c.req);
     if (!body) return c.json({ error: "Corpo da requisição inválido" }, 400, PRIVATE_HEADERS);
     if (!isImportKind(body.kind)) return c.json({ error: "Tipo de planilha inválido" }, 400, PRIVATE_HEADERS);
+    // A planilha de Rotas cria Rotas: vale a mesma regra de quem monta Rota (Admin terceiro só com a liberação do Admin da casa).
+    if (body.kind === "routes") {
+      const refusal = await routeBuildRefusal(deps.operationDatabase(c), actor);
+      if (refusal) return c.json(refusal, 403, PRIVATE_HEADERS);
+    }
     const shape = checkGridShape(body.headers, body.rows);
     if (!shape.ok) return c.json({ error: shape.error }, 422, PRIVATE_HEADERS);
     return { kind: body.kind, fileName: cleanFileName(body.fileName), grid: shape.grid, body };
@@ -75,7 +81,7 @@ export function createImportRoutes<E extends ImportEnv>(deps: ImportRouteDeps<E>
   routes.post("/imports/preview", async (c) => {
     const auth = await authorize(c);
     if (auth instanceof Response) return auth;
-    const input = await readInput(c);
+    const input = await readInput(c, auth.actor);
     if (input instanceof Response) return input;
     try {
       return c.json(await previewImport(auth.scope, input), 200, PRIVATE_HEADERS);
@@ -85,7 +91,7 @@ export function createImportRoutes<E extends ImportEnv>(deps: ImportRouteDeps<E>
   routes.post("/imports/commit", async (c) => {
     const auth = await authorize(c);
     if (auth instanceof Response) return auth;
-    const input = await readInput(c);
+    const input = await readInput(c, auth.actor);
     if (input instanceof Response) return input;
     const batchId = input.body.batchId;
     if (typeof batchId !== "string" || !UUID.test(batchId)) return c.json({ error: "Identificador da importação inválido" }, 400, PRIVATE_HEADERS);

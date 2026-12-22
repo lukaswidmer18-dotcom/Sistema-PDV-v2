@@ -15,6 +15,7 @@ import { activePdvOrder, editStatements, isRouteDayEditable, loadRevisionHistory
 import { supervisorRegion } from "./review-queue";
 import { selectIn } from "./import-plan";
 import { deletionReasonOk, deletionStatements, DELETION_REASON_MAX, DELETION_REASON_MIN, loadDeletionImpact } from "./route-deletion";
+import { routeBuildRefusal } from "./route-builder-policy";
 
 export type RouteRevisionEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type RouteRevisionActor = { id: string; company_id: string; role: string };
@@ -40,10 +41,17 @@ export function createRouteRevisionRoutes<E extends RouteRevisionEnv>(deps: Rout
   const routes = new Hono<E>();
   const isAdmin = (role: string) => (deps.roleIsAdmin as (role: string) => boolean)(role);
 
+  /** Quem altera Rota: Admin da casa, ou Admin terceiro quando o Admin da casa liberou (src/route-builder-policy.ts). */
+  async function buildDenied(c: Context<E>, actor: RouteRevisionActor): Promise<Response | null> {
+    const refusal = await routeBuildRefusal(deps.operationDatabase(c), actor);
+    return refusal ? c.json(refusal, 403) : null;
+  }
+
   routes.put("/routes/:id/stops", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const db = deps.operationDatabase(c);
     const route = await loadRoute(db, actor.company_id, c.req.param("id"));
     if (!route) return c.json({ error: "Rota não encontrada" }, 404);
@@ -105,7 +113,8 @@ export function createRouteRevisionRoutes<E extends RouteRevisionEnv>(deps: Rout
   routes.get("/routes/:id/deletion-impact", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const loaded = await loadDeletableRoute(c, actor);
     if (!loaded.route) return loaded.refusal;
     const impact = await loadDeletionImpact(loaded.db, actor.company_id, loaded.route.id);
@@ -115,7 +124,8 @@ export function createRouteRevisionRoutes<E extends RouteRevisionEnv>(deps: Rout
   routes.delete("/routes/:id", async (c) => {
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
-    if (!isAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+    const denied = await buildDenied(c, actor);
+    if (denied) return denied;
     const loaded = await loadDeletableRoute(c, actor);
     if (!loaded.route) return loaded.refusal;
     let body: { reason?: unknown; confirm?: unknown };
