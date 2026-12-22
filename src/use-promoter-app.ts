@@ -19,6 +19,7 @@ import { shouldShowIosNotice } from "./ios-notice";
 import { storageNotice } from "./queue-status";
 import { useAppUpdate } from "./use-app-update";
 import { startRefusalNotice } from "./offline-journey";
+import { visitProblemNotice } from "./offline-visit";
 import type { User } from "./app-types";
 
 export function usePromoterApp(user: User, onLogout: () => void, offlineStart: boolean) {
@@ -55,7 +56,7 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
     tab,
     gps,
   } = data;
-  const { startingPdv, visitPhase } = flow;
+  const { startingPdv, visitPhase, offlineVisitStart } = flow;
 
   const timeZone = packageInfo?.timeZone;
 
@@ -77,10 +78,12 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
   const queueStorage = storageNotice(outbox.bytes);
   const storageFull = queueStorage.level === "blocked";
 
-  const startNote = active ? "" : update.outdated ? APP_OUTDATED_MESSAGE : storageFull ? queueStorage.message : startBlockReason({ online, activeVisitPdvName: null, journeyKnown, hasJourney: Boolean(journey) });
+  // Sem rede a Visita ainda começa se o pacote do aparelho serve (versão e idade); senão o motivo diz o que fazer.
+  const visitStartNeedsNetwork = !online && !offlineVisitStart.allowed;
+  const startNote = active ? "" : update.outdated ? APP_OUTDATED_MESSAGE : storageFull ? queueStorage.message : visitStartNeedsNetwork ? offlineVisitStart.reason : startBlockReason({ online: true, activeVisitPdvName: null, journeyKnown, hasJourney: Boolean(journey) });
 
   // App abaixo da versão mínima do servidor: não inicia Visita nova, mas a fila segue sendo enviada.
-  const startBlocked = Boolean(active) || !online || (journeyKnown && !journey) || startingPdv !== null || update.outdated || storageFull;
+  const startBlocked = Boolean(active) || visitStartNeedsNetwork || (journeyKnown && !journey) || startingPdv !== null || update.outdated || storageFull;
 
   const packageAge = packageInfo ? packageAgeLabel(packageInfo.generatedAt, packageInfo.timeZone) : "";
 
@@ -93,6 +96,9 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
   useEffect(() => {
     if (journeyRefusal && online) void consent.reloadConsent();
   }, [journeyRefusal, online]);
+
+  // Início ou encerramento de Visita recusado ou parado: a Visita na tela não bate com o servidor.
+  const visitProblem = visitProblemNotice(outbox.items);
 
   const showIosNotice = typeof navigator !== "undefined" && shouldShowIosNotice({ userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints, storage: browserStorage() });
 
@@ -128,6 +134,7 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
     packageAge,
     journeyStart,
     journeyRefusal,
+    visitProblem,
     showIosNotice,
     closingPending,
     activeProducts,

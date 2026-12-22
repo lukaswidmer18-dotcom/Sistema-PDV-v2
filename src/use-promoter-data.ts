@@ -11,11 +11,12 @@ import { useOutbox } from "./use-outbox";
 import { useJourneyGps } from "./use-journey-gps";
 import { useSystemConfirm } from "./system-dialog";
 import { useBackLayer, useBeforeUnloadGuard, useRootBackGuard } from "./use-back-layer";
-import { browserStorage, pruneDrafts, type PendingItem } from "./promoter-drafts";
+import { browserStorage, clearFinishDraft, pruneDrafts, type PendingItem } from "./promoter-drafts";
 import { requestJson } from "./app-helpers";
 import { errorMessage, isAuthError, isNetworkFailure } from "./api-client";
 import { describeResend, startAutoSend, type SendTrigger } from "./queue-sender";
 import { overlayJourney } from "./offline-journey";
+import { leftTheQueue, overlayVisits, visitIdsWithPendingFacts } from "./offline-visit";
 import type { User } from "./app-types";
 
 export function usePromoterData(user: User, onLogout: () => void, offlineStart: boolean) {
@@ -29,9 +30,12 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const [routes, setRoutes] = useState<RouteRow[]>([]);
 
-  const [visits, setVisits] = useState<Visit[]>([]);
+  const [serverVisits, setVisits] = useState<Visit[]>([]);
 
   const [pdvs, setPdvs] = useState<FieldPackage["pdvs"]>([]);
+
+  /** Checklist do pacote: as etapas de uma Visita iniciada sem rede. */
+  const [fieldChecklist, setFieldChecklist] = useState<FieldPackage["checklist"]>(null);
 
   const [packageInfo, setPackageInfo] = useState<{ localDate: string; timeZone: string; generatedAt: string; packageId: string | null; dayOffDates: string[] } | null>(null);
 
@@ -67,7 +71,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const [notice, setNotice] = useState("");
 
-  const [active, setActive] = useState<Visit | null>(null);
+  const [, setActive] = useState<Visit | null>(null);
 
   const [showPending, setShowPending] = useState(false);
 
@@ -81,22 +85,36 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   const outbox = useOutbox(user.id);
 
-  // Início e fim de Jornada que acabaram de sair da fila: ficam valendo na tela até a releitura do servidor, para a Jornada não piscar nem reaparecer.
-  const [settlingJourneyItems, setSettlingJourneyItems] = useState<PendingItem[]>([]);
-
-  // O que o servidor sabe da Jornada, mais o que a fila diz ter começado ou terminado neste aparelho (ainda não enviado).
-  const journeyView = useMemo(() => {
+  // Início e fim de Jornada e de Visita que acabaram de sair da fila: ficam valendo na tela até a releitura do servidor, para nada piscar nem reaparecer.
+  const [settlingItems, setSettlingItems] = useState<PendingItem[]>([]);
+  const settlingRef = useRef<PendingItem[]>([]);
+  settlingRef.current = settlingItems;
+  const previousItems = useRef<PendingItem[]>([]);
+  /** Itens que a própria pessoa descartou: saíram da fila sem o servidor receber, então não ficam segurando a tela. */
+  const discarding = useRef(new Set<string>());
+  const overlayItems = useMemo(() => {
     const queued = new Set(outbox.items.map((item) => item.id));
-    const items = [...settlingJourneyItems.filter((item) => !queued.has(item.id)), ...outbox.items];
-    return overlayJourney(journey, items, packageInfo?.timeZone ?? "America/Sao_Paulo");
-  }, [journey, outbox.items, settlingJourneyItems, packageInfo?.timeZone]);
+    return [...settlingItems.filter((item) => !queued.has(item.id)), ...outbox.items];
+  }, [outbox.items, settlingItems]);
+  const viewTimeZone = packageInfo?.timeZone ?? "America/Sao_Paulo";
+  // A releitura da Rota apaga rascunhos de Visitas que não estão em andamento no servidor; a que só existe no aparelho (ou tem encerramento guardado) mantém os dela.
+  const keepDraftIds = useRef<string[]>([]);
+  keepDraftIds.current = visitIdsWithPendingFacts(overlayItems);
+
+  // O que o servidor sabe da Jornada e das Visitas, mais o que a fila diz ter começado ou terminado neste aparelho (ainda não enviado).
+  const journeyView = useMemo(() => overlayJourney(journey, overlayItems, viewTimeZone), [journey, overlayItems, viewTimeZone]);
+  const visitsView = useMemo(
+    () => overlayVisits(serverVisits, overlayItems, { pdvs, promoterName: user.username, timeZone: viewTimeZone }),
+    [serverVisits, overlayItems, pdvs, user.username, viewTimeZone],
+  );
+  const { visits, active, startPendingIds: visitStartPendingIds } = visitsView;
 
   // A posição só vai a uma Jornada que o servidor já conhece e que o Promotor não encerrou: depois do encerramento (mesmo guardado) não se rastreia mais.
   const gps = useJourneyGps(journeyView.finishPending ? null : journey, online, locationEnabled);
 
   const { confirm, dialog } = useSystemConfirm();
 
-  const actions = useRef({ resendPending: async (_trigger?: SendTrigger) => {} });
+  const actions = useRef({ resendPending: async (_trigger?: SendTrigger) => {}, refreshQuietly: async () => true });
   /** Falso depois que este usuário saiu da tela: um ciclo de envio que ainda termina não pode mexer na Rota nem nos rascunhos de quem entrar em seguida. */
   const alive = useRef(true);
 
@@ -115,6 +133,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     setRoutes(data.routes);
     setVisits(data.visits);
     setPdvs(data.pdvs ?? []);
+    setFieldChecklist(data.checklist ?? null);
     setPackageInfo({ localDate: data.promoter.localDate, timeZone: data.promoter.timeZone, generatedAt: data.generatedAt, packageId: data.packageId ?? null, dayOffDates: data.dayOffDates ?? [] });
     setFieldProducts(data.products);
     setFormFields(data.formFields ?? coreFields);
@@ -122,7 +141,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     const inProgress = data.visits.find((visit) => visit.status === "IN_PROGRESS") ?? null;
     setActive(inProgress);
     if (fromNetwork) {
-      pruneDrafts(browserStorage(), user.id, inProgress ? [inProgress.id] : []);
+      pruneDrafts(browserStorage(), user.id, [...(inProgress ? [inProgress.id] : []), ...keepDraftIds.current]);
       const removed = deletedRouteNotice(data.deletedRoutes, data.promoter.localDate);
       if (removed) setNotice(removed);
     }
@@ -171,11 +190,13 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
   }
 
   /** Atualiza depois de uma gravação bem-sucedida: uma falha aqui não pode parecer falha da gravação. */
-  async function refreshQuietly() {
+  async function refreshQuietly(): Promise<boolean> {
     try {
       await load({ allowCache: false });
+      return true;
     } catch {
       setNotice("Salvo no servidor, mas a tela não atualizou agora. Toque em Atualizar na Rota para conferir.");
+      return false;
     }
   }
 
@@ -193,19 +214,13 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
 
   async function resendPending(trigger?: SendTrigger) {
     let summary: Awaited<ReturnType<typeof outbox.resend>>;
-    const journeyItems = outbox.items.filter((item) => item.kind === "journey-start" || item.kind === "journey-finish");
-    if (journeyItems.length > 0) setSettlingJourneyItems(journeyItems);
     try {
       summary = await outbox.resend(trigger);
     } catch {
-      setSettlingJourneyItems([]);
       setPendingNotice("Não foi possível ler os envios guardados neste aparelho. Tente de novo.");
       return;
     }
-    if (!summary || !alive.current) {
-      setSettlingJourneyItems([]);
-      return;
-    }
+    if (!summary || !alive.current) return;
     const message = describeResend(summary);
     setPendingNotice(message);
     if (summary.sent > 0 || summary.already > 0) {
@@ -215,11 +230,24 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
       // Item parado não aparece sozinho: o chip segue "N a enviar". Avisa na tela, uma vez, quando o ciclo o tira do caminho.
       setNotice(message);
     }
-    setSettlingJourneyItems([]);
   }
 
+  // Início e fim de Jornada e de Visita que saíram da fila (de qualquer caminho de envio): ficam valendo na tela até a releitura do servidor dar certo.
+  // Se a releitura falhar, o overlay continua: a Visita recém-enviada não some e a encerrada não reabre.
   useEffect(() => {
-    actions.current = { resendPending };
+    const gone = leftTheQueue(previousItems.current, outbox.items).filter((item) => !discarding.current.has(item.id));
+    previousItems.current = outbox.items;
+    if (gone.length === 0 || !alive.current) return;
+    for (const item of gone) if (item.kind === "finish" || item.kind === "incomplete") clearFinishDraft(browserStorage(), user.id, item.visitId);
+    const held = new Set([...settlingRef.current, ...gone].map((item) => item.id));
+    setSettlingItems((current) => [...current, ...gone.filter((item) => !current.some((known) => known.id === item.id))]);
+    void actions.current.refreshQuietly().then((refreshed) => {
+      if (refreshed) setSettlingItems((current) => current.filter((item) => !held.has(item.id)));
+    });
+  }, [outbox.items]);
+
+  useEffect(() => {
+    actions.current = { resendPending, refreshQuietly };
   });
 
   useEffect(() => {
@@ -293,6 +321,7 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
       confirmLabel: dismissal ? "Dispensar aviso" : "Descartar",
       destructive: !dismissal,
     });
+    if (accepted) discarding.current.add(item.id);
     if (accepted && !(await outbox.discard(item.id))) setPendingNotice(dismissal ? "Não foi possível dispensar este aviso neste aparelho. Tente de novo." : "Não foi possível descartar este envio neste aparelho. Tente de novo.");
   }
 
@@ -316,7 +345,9 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
     routes,
     visits,
     setVisits,
+    visitStartPendingIds,
     pdvs,
+    fieldChecklist,
     packageInfo,
     fieldProducts,
     formFields,

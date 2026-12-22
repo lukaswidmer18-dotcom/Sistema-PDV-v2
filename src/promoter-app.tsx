@@ -33,6 +33,7 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
     pendingPdv,
     pendingKind,
     clearPendingStart,
+    offlineVisitStart,
     start,
     showIncomplete,
     active,
@@ -191,7 +192,7 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
         ))}
       </nav>
       {pendingPdv ? (
-        <JustificationDialog kind={pendingKind} online={online} onClose={clearPendingStart} onSubmit={(reason) => start(pendingPdv, reason)} />
+        <JustificationDialog kind={pendingKind} online={online || offlineVisitStart.allowed} onClose={clearPendingStart} onSubmit={(reason) => start(pendingPdv, reason)} />
       ) : null}
       {showIncomplete && active ? (
         <IncompleteDialog

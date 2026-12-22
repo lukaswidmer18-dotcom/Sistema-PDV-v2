@@ -102,6 +102,43 @@ describe("início e fim da Jornada pela fila", () => {
     expect((await post([queued])).results).toEqual([{ id: recordId, outcome: "duplicate" }]);
   });
 
+  it("dia inteiro feito no aparelho: início da Jornada, Visita com justificativa e encerramento no mesmo lote, na ordem da fila", async () => {
+    const journeyId = uuid();
+    const visitId = uuid();
+    const day = new Date(Date.now() - 3_600_000);
+    const at = (minutes: number) => new Date(day.getTime() + minutes * 60_000);
+    const records = [
+      made("journey-start", journeyId, {}, day),
+      made("visit-start", visitId, { pdvId: world.pdvId, justification: "PDV fora da Rota, pedido da coordenação.", packageId: null }, at(5)),
+      made("finish", visitId, { boxesGenerated: 2, noProductsFound: true, allAvailable: false }, at(30)),
+    ];
+    expect((await post(records)).results.map((result) => result.outcome)).toEqual(["accepted", "accepted", "accepted"]);
+    const row = world.sqlite.prepare("SELECT status,journey_id,sequence_justification,boxes_generated FROM visits WHERE id=?").get(visitId) as { status: string; journey_id: string; sequence_justification: string; boxes_generated: number };
+    expect(row).toMatchObject({ status: "COMPLETED", journey_id: journeyId, boxes_generated: 2 });
+    expect(row.sequence_justification).toContain("pedido da coordenação");
+    // O reenvio do lote inteiro não cria Visita nova nem encerra de novo.
+    expect((await post(records)).results.map((result) => result.outcome)).toEqual(["duplicate", "duplicate", "duplicate"]);
+    expect((world.sqlite.prepare("SELECT COUNT(*) AS n FROM visits WHERE promoter_id='p1'").get() as { n: number }).n).toBe(1);
+  });
+
+  it("segunda Visita aberta ao mesmo tempo é recusada: por isso o app guarda a próxima na fila, atrás do encerramento da anterior", async () => {
+    await post([made("journey-start", uuid(), {})]);
+    const justification = "PDV fora da Rota, pedido da coordenação.";
+    const first = made("visit-start", uuid(), { pdvId: world.pdvId, justification, packageId: null });
+    expect((await post([first])).results[0].outcome).toBe("accepted");
+    const second = made("visit-start", uuid(), { pdvId: world.pdvId, justification, packageId: null });
+    expect((await post([second])).results[0]).toMatchObject({ outcome: "refused", message: expect.stringContaining("visita em andamento") });
+  });
+
+  it("Visita fora da rota sem justificativa é recusada com o motivo, e o app a guarda como recusada (o aparelho decide antes, mas o servidor confere)", async () => {
+    await post([made("journey-start", uuid(), {})]);
+    const start = made("visit-start", uuid(), { pdvId: world.pdvId, justification: "", packageId: null });
+    const response = await post([start]);
+    expect(response.results[0]).toMatchObject({ id: start.id, outcome: "refused", code: "off_route" });
+    const plan = planResults([start], readResults(response), { now: new Date() });
+    expect(plan.changes).toEqual([{ id: start.id, patch: { state: "rejected", error: expect.stringContaining("justificativa") } }]);
+  });
+
   it("fim de uma Jornada que o servidor não conhece é recusado com cópia, e o app guarda o motivo", async () => {
     const finish = made("journey-finish", uuid(), {});
     const response = await post([finish]);

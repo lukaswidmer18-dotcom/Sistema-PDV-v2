@@ -152,6 +152,7 @@
     { "file": "src/app-version.ts", "area": "Fila offline do Promotor" },
     { "file": "src/package-age.ts", "area": "Fila offline do Promotor" },
     { "file": "src/offline-journey.ts", "area": "Fila offline do Promotor" },
+    { "file": "src/offline-visit.ts", "area": "Fila offline do Promotor" },
     { "file": "src/consent-cache.ts", "area": "Fila offline do Promotor" },
     { "file": "src/app-update.ts", "area": "Fila offline do Promotor" },
     { "file": "src/ios-notice.ts", "area": "Fila offline do Promotor" },
