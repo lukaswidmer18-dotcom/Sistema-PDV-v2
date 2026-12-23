@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAppHarness, type AppHarness, type TestUser } from "./app-harness";
-import { routeStopStatus, visitForStop, type StopRow, type StopVisit } from "../src/route-stop-status";
+import { routeStopIsLate, routeStopStatus, visitForStop, type StopRow, type StopVisit } from "../src/route-stop-status";
 
 const row = (patch: Partial<StopRow> = {}): StopRow => ({ route_stop_id: "s1", route_date: "2026-12-14", promoter_id: "u1", pdv_id: "p1", ...patch });
 const visit = (patch: Partial<StopVisit> = {}): StopVisit => ({ pdv_id: "p1", status: "COMPLETED", started_at: "2026-12-14 10:00:00", promoter_id: "u1", route_stop_id: "s1", local_date: "2026-12-14", annulled_at: null, ...patch });
@@ -50,6 +50,32 @@ describe("situação da parada da Rota (regra pura)", () => {
 
   it("linha da Rota sem identificador de parada não casa com Visita vinculada", () => {
     expect(routeStopStatus(row({ route_stop_id: undefined }), [visit()])).toBe("Pendente");
+  });
+});
+
+describe("parada atrasada (dia que já passou sem encerramento)", () => {
+  const TODAY = "2026-12-15";
+
+  it("a situação não muda: continua Pendente ou Em atendimento", () => {
+    expect(routeStopStatus(row(), [])).toBe("Pendente");
+    expect(routeStopStatus(row(), [visit({ status: "IN_PROGRESS" })])).toBe("Em atendimento");
+  });
+
+  it("dia passado sem Visita ou com a Visita ainda aberta está atrasada", () => {
+    expect(routeStopIsLate(row(), [], TODAY)).toBe(true);
+    expect(routeStopIsLate(row(), [visit({ status: "IN_PROGRESS" })], TODAY)).toBe(true);
+  });
+
+  it("o que já foi encerrado não está atrasado, mesmo em dia passado", () => {
+    expect(routeStopIsLate(row(), [visit({ status: "COMPLETED" })], TODAY)).toBe(false);
+    expect(routeStopIsLate(row(), [visit({ status: "NOT_ATTENDED" })], TODAY)).toBe(false);
+    expect(routeStopIsLate(row(), [visit({ status: "INCOMPLETE" })], TODAY)).toBe(false);
+  });
+
+  it("hoje e dias futuros não estão atrasados", () => {
+    expect(routeStopIsLate(row({ route_date: TODAY }), [], TODAY)).toBe(false);
+    expect(routeStopIsLate(row({ route_date: TODAY }), [visit({ status: "IN_PROGRESS", local_date: TODAY })], TODAY)).toBe(false);
+    expect(routeStopIsLate(row({ route_date: "2026-12-16" }), [], TODAY)).toBe(false);
   });
 });
 

@@ -32,3 +32,12 @@ export function routeStopStatus(row: StopRow, visits: readonly StopVisit[]): Sto
   if (visit.status === "IN_PROGRESS") return "Em atendimento";
   return "Não atendido";
 }
+
+/**
+ * Parada de um dia que já passou (`today` é AAAA-MM-DD, data local de quem olha a tela) e que não foi encerrada: sem Visita
+ * ou com a Visita ainda em andamento. É um aviso a mais ao lado da situação, que não muda; Atendido e Não atendido nunca atrasam.
+ */
+export function routeStopIsLate(row: StopRow, visits: readonly StopVisit[], today: string): boolean {
+  const status = routeStopStatus(row, visits);
+  return (status === "Pendente" || status === "Em atendimento") && row.route_date < today;
+}
