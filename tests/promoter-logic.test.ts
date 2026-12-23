@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FieldRoute, FieldVisit } from "../src/field-package";
 import {
-  completedPdvIds, deletedRouteNotice, formatDayMonth, pdvIdsWithStatusToday, pendingChipLabel, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason, visitLocalDate,
+  completedPdvIds, deletedRouteNotice, formatDayMonth, lateRouteStops, pdvIdsWithStatusToday, pendingChipLabel, promoterToday, routeLoadState, routesForDay, stalePackageNotice, startBlockReason, visitLocalDate,
 } from "../src/promoter-logic";
 
 const TZ = "America/Sao_Paulo";
@@ -125,5 +125,50 @@ describe("aviso de Rota apagada", () => {
     const both = deletedRouteNotice([{ routeDate: "2026-12-17" }, { routeDate: "2026-12-16" }, { routeDate: "2026-12-17" }], "2026-12-16");
     expect(both).toContain("As Rotas de hoje e de 17/12 foram retiradas");
     expect(both).toContain("não têm mais paradas");
+  });
+});
+
+describe("lateRouteStops (paradas de dias passados ainda sem Visita completa)", () => {
+  const route = (overrides: Partial<FieldRoute>): FieldRoute => ({
+    id: "r", route_date: "2026-12-21", promoter_id: "u1", promoter_name: "Ana", pdv_id: "p1", pdv_name: "Loja", clifor: "1", order_index: 1, ...overrides,
+  });
+  const TODAY = "2026-12-23";
+
+  it("lista a parada de ontem e de anteontem sem Visita completa, a mais antiga primeiro", () => {
+    const late = lateRouteStops([route({ id: "b", route_date: "2026-12-22", pdv_id: "p2" }), route({ id: "a", route_date: "2026-12-21", pdv_id: "p1" })], [], TODAY, TZ);
+    expect(late.map((row) => row.pdv_id)).toEqual(["p1", "p2"]);
+  });
+
+  it("não lista hoje nem dias futuros", () => {
+    const late = lateRouteStops([route({ route_date: "2026-12-23" }), route({ route_date: "2026-12-24", pdv_id: "p2" })], [], TODAY, TZ);
+    expect(late).toEqual([]);
+  });
+
+  it("não lista parada com Visita completa no dia da Rota", () => {
+    const late = lateRouteStops([route({})], [visit({ pdv_id: "p1", local_date: "2026-12-21" })], TODAY, TZ);
+    expect(late).toEqual([]);
+  });
+
+  it("Visita completa depois do dia da Rota também cobre a parada", () => {
+    const late = lateRouteStops([route({})], [visit({ pdv_id: "p1", local_date: "2026-12-22" })], TODAY, TZ);
+    expect(late).toEqual([]);
+  });
+
+  it("Visita incompleta, em andamento ou anulada não cobre a parada", () => {
+    const visits = [
+      visit({ pdv_id: "p1", status: "INCOMPLETE", local_date: "2026-12-21" }),
+      visit({ pdv_id: "p1", status: "IN_PROGRESS", local_date: "2026-12-21" }),
+      visit({ pdv_id: "p1", local_date: "2026-12-21", annulled_at: "2026-12-22 10:00:00" }),
+    ];
+    expect(lateRouteStops([route({})], visits, TODAY, TZ)).toHaveLength(1);
+  });
+
+  it("Visita completa em outro PDV ou antes do dia da Rota não cobre", () => {
+    const visits = [visit({ pdv_id: "outro", local_date: "2026-12-21" }), visit({ pdv_id: "p1", local_date: "2026-12-20" })];
+    expect(lateRouteStops([route({})], visits, TODAY, TZ)).toHaveLength(1);
+  });
+
+  it("ignora rota com mais de 2 dias (fora do prazo, o pacote nem a traz)", () => {
+    expect(lateRouteStops([route({ route_date: "2026-12-20" })], [], TODAY, TZ)).toEqual([]);
   });
 });

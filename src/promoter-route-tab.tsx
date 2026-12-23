@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { EmptyState } from "./app-shared";
 import { MapPin } from "lucide-react";
 import type { PromoterView } from "./use-promoter-app";
+import { formatDayMonth } from "./promoter-logic";
 
 const MonthCard = lazy(() => import("./promoter-month-card").then((module) => ({ default: module.MonthCard })));
 
@@ -23,6 +24,7 @@ export function RouteTab({ view }: { view: PromoterView }) {
     online,
     history,
     todaysRoutes,
+    lateStops,
     doneIds,
     incompleteIds,
     pdvById,
@@ -99,6 +101,33 @@ export function RouteTab({ view }: { view: PromoterView }) {
       <Suspense fallback={null}>
         <MonthCard online={online} refreshKey={history.length} />
       </Suspense>
+      {lateStops.length ? (
+        <section className="promoter-list late-stops" aria-label="Paradas atrasadas">
+          <h2 className="late-stops-title">Atrasadas</h2>
+          <p className="route-address">Paradas de Rotas que já passaram e ainda não têm Visita concluída.</p>
+          {lateStops.map((row) => {
+            const pdv = pdvById.get(row.pdv_id);
+            const place = [pdv?.address, [pdv?.city, pdv?.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ");
+            return (
+              <article className="route-card" key={`${row.route_date}-${row.pdv_id}`}>
+                <span className="order-badge">{row.order_index}</span>
+                <div className="route-card-body">
+                  <p className="eyebrow">
+                    Rota de {formatDayMonth(row.route_date)} · PDV {row.clifor}
+                  </p>
+                  <h3>{row.pdv_name}</h3>
+                  {place ? (
+                    <p className="route-address">
+                      <MapPin size={14} aria-hidden="true" /> {place}
+                    </p>
+                  ) : null}
+                  <span className="status-chip status-late">Atrasado</span>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      ) : null}
       <section className="promoter-list">
         {routeState === "empty" ? (
           <EmptyState title="Sem Rota hoje" description="Seu Admin ainda não montou uma Rota para hoje." />

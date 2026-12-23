@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import {
   completedPdvIds,
+  lateRouteStops,
   pdvIdsWithStatusToday,
   promoterToday,
   routeLoadState,
@@ -64,6 +65,8 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
 
   const todaysRoutes = routesForDay(routes, today);
 
+  const lateStops = lateRouteStops(routes, visits, today, timeZone);
+
   const doneIds = completedPdvIds(visits, today, timeZone);
 
   const incompleteIds = pdvIdsWithStatusToday(visits, "INCOMPLETE", today, timeZone);
@@ -123,6 +126,7 @@ export function usePromoterApp(user: User, onLogout: () => void, offlineStart: b
     timeZone,
     today,
     todaysRoutes,
+    lateStops,
     doneIds,
     incompleteIds,
     pdvById,
