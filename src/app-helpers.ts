@@ -4,6 +4,15 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   return sharedRequestJson<T>(url, init);
 }
 
+export type Greeting = "Bom dia" | "Boa tarde" | "Boa noite";
+
+/** Saudação pela hora local do aparelho: manhã 5h–11h59, tarde 12h–17h59, noite 18h–4h59. */
+export function greetingForHour(hour: number): Greeting {
+  if (hour >= 5 && hour < 12) return "Bom dia";
+  if (hour >= 12 && hour < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
 export function today() {
   const date = new Date();
   const year = date.getFullYear();
