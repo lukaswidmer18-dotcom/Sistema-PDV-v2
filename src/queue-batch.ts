@@ -123,6 +123,8 @@ export function requestFor(record: BatchRecord): BatchRequest | null {
     case "journey-start": return { method: "POST", path: "/journeys", body: { ...record.payload, clientId: record.visitId }, recordId };
     case "journey-finish": return { method: "PATCH", path: `/journeys/${record.visitId}/finish`, body: record.payload, recordId };
     case "visit-start": return { method: "POST", path: "/visits", body: { ...record.payload, clientId: record.visitId }, recordId };
+    // A Justificativa de PDV não visitado não pertence a uma Visita: `visitId` é o UUID dela, que a rota usa como identificador (o reenvio devolve a original).
+    case "stop-justification": return { method: "POST", path: "/justifications", body: { ...record.payload, clientId: record.visitId }, recordId };
     case "form-record": return { method: "POST", path: `${visit}/form-records`, body: { ...record.payload, clientId: recordId }, recordId };
     case "checklist-answer": return { method: "POST", path: `${visit}/checklist-answers`, body: { ...record.payload, clientId: recordId }, recordId };
     case "finish": return { method: "PATCH", path: `${visit}/finish`, body: record.payload, recordId };

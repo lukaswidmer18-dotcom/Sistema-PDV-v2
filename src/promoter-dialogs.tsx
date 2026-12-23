@@ -172,7 +172,7 @@ function StateIcon({ item, resending }: { item: Flags; resending: boolean }) {
 
 const KIND_LABELS: Record<PendingItem["kind"], string> = {
   "journey-start": "Início da Jornada", "journey-finish": "Fim da Jornada", "visit-start": "Início da Visita", "form-record": "Registro",
-  "checklist-answer": "Resposta do Checklist", finish: "Encerramento", incomplete: "Encerramento como incompleta",
+  "checklist-answer": "Resposta do Checklist", finish: "Encerramento", incomplete: "Encerramento como incompleta", "stop-justification": "Justificativa",
 };
 const kindLabel = (item: PendingItem) => KIND_LABELS[item.kind];
 

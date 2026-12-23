@@ -21,6 +21,12 @@ describe("toPendingItem / pendingItems", () => {
     });
   });
 
+  it("a Justificativa de PDV não visitado aparece na lista de envios como item de texto", () => {
+    const record = rec({ kind: "stop-justification", visitId: "j1", label: "Justificativa · Loja 1", payload: { pdvId: "p1", routeDate: "2026-12-21", text: "Loja fechada hoje" } });
+    expect(toPendingItem(record)).toMatchObject({ id: record.id, kind: "stop-justification", visitId: "j1", label: "Justificativa · Loja 1" });
+    expect(pendingItems([record])).toHaveLength(1);
+  });
+
   it("registro recusado vira item 'rejected', que a pessoa decide descartar", () => {
     expect(toPendingItem(rec({ state: "rejected", error: "Visita encerrada" }))).toMatchObject({ rejected: true, error: "Visita encerrada" });
   });

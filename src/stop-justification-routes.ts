@@ -1,12 +1,13 @@
 /**
  * Rotas da Justificativa de PDV não visitado (tickets 05 item 10, 09 item 8, 29 item 11; src/stop-justification.ts, migration 0052).
  *
- *  POST /justifications               Promotor: `{ pdvId, routeDate, text }` de parada de hoje ou dos 2 dias anteriores sem Visita completa
+ *  POST /justifications               Promotor: `{ pdvId, routeDate, text, clientId? }` de parada de hoje ou dos 2 dias anteriores sem Visita completa;
+ *                                     `clientId` (UUID do aparelho) torna o reenvio idempotente; a fila offline chega aqui pelo lote (`stop-justification`)
  *  GET  /justifications/mine          Promotor: as próprias, dos últimos dias
  *  GET  /justifications               Admin (Empresa) e Supervisor (só a Região dele): lista, `?state=PENDING|APPROVED|REJECTED`
  *  POST /justifications/:id/decision  Admin ou Supervisor da Região: `{ decision: "APPROVED"|"REJECTED", note? }`, uma vez só
  *
- * A Empresa, o Promotor e quem decide vêm da sessão, nunca do corpo. Só online nesta fase (a fila offline vem depois).
+ * A Empresa, o Promotor e quem decide vêm da sessão, nunca do corpo.
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -23,6 +24,8 @@ export interface JustificationRouteDeps<E extends JustificationEnv> {
   operationDatabase: (c: Context<E>) => D1Database;
   roleIsAdmin: (role: never) => boolean;
   roleIsPromoter: (role: never) => boolean;
+  /** Quando o fato aconteceu: o instante do registro da fila (lote do Worker) ou, em pedido direto, a chegada. O prazo de 2 dias vale por ele. */
+  factInstant: (c: Context<E>) => { at: Date };
 }
 
 const PRIVATE = { "cache-control": "private, no-store" } as const;
@@ -48,10 +51,11 @@ export function createJustificationRoutes<E extends JustificationEnv>(deps: Just
     const actor = await deps.requireUser(c);
     if (!actor) return c.json({ error: "Não autenticado" }, 401);
     if (!isPromoter(actor.role)) return c.json({ error: "Somente Promotores enviam Justificativa" }, 403);
-    const body = await readJsonObject<{ pdvId?: unknown; routeDate?: unknown; text?: unknown }>(c.req);
+    const body = await readJsonObject<{ pdvId?: unknown; routeDate?: unknown; text?: unknown; clientId?: unknown }>(c.req);
     if (!body) return c.json({ error: "Corpo da requisição inválido" }, 400);
-    const result = await createJustification(deps.operationDatabase(c), actor, { pdvId: body.pdvId, routeDate: body.routeDate, text: body.text });
+    const result = await createJustification(deps.operationDatabase(c), actor, { pdvId: body.pdvId, routeDate: body.routeDate, text: body.text, clientId: body.clientId }, deps.factInstant(c).at);
     if (!result.ok) return c.json({ error: result.error, code: result.code }, result.status);
+    if (result.duplicate) return c.json({ justification: result.justification, duplicate: true }, 200, PRIVATE);
     return c.json({ justification: result.justification }, 201, PRIVATE);
   });
 

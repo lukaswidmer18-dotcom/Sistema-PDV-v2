@@ -14,8 +14,9 @@ export const QUEUE_FORMAT_VERSION = 2;
 /**
  * `journey-start`, `journey-finish` e `visit-start` são os fatos que abrem e fecham a Jornada e abrem a Visita. Neles `visitId` é o UUID da Jornada (ou da
  * Visita) que o aparelho gerou: o servidor o usa como identificador (`requestFor` em `queue-batch.ts`), e o reenvio devolve a original.
+ * `stop-justification` é a Justificativa de PDV não visitado: não pertence a Visita nenhuma, então `visitId` é o UUID da própria Justificativa.
  */
-export const QUEUE_KINDS = ["journey-start", "journey-finish", "visit-start", "form-record", "checklist-answer", "photo", "finish", "incomplete", "remove"] as const;
+export const QUEUE_KINDS = ["journey-start", "journey-finish", "visit-start", "form-record", "checklist-answer", "photo", "finish", "incomplete", "remove", "stop-justification"] as const;
 export type QueueKind = (typeof QUEUE_KINDS)[number];
 
 export const QUEUE_STATES = ["saved", "sending", "confirmed", "rejected", "problem"] as const;

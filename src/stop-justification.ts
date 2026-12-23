@@ -19,15 +19,32 @@ const toJustification = (row: Row): Justification => ({
 const COLUMNS = "id,pdv_id,route_date,text,state,created_at,decided_at,decision_note";
 
 export type CreateResult =
-  | { ok: true; justification: Justification }
+  | { ok: true; justification: Justification; duplicate: boolean }
   | { ok: false; status: 400 | 409 | 422; error: string; code: string };
 const refuse = (status: 400 | 409 | 422, code: string, error: string): CreateResult => ({ ok: false, status, error, code });
 
-export async function createJustification(db: D1Database, actor: { id: string; company_id: string }, input: { pdvId: unknown; routeDate: unknown; text: unknown }, now: Date = new Date()): Promise<CreateResult> {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * `clientId` é o UUID que o aparelho deu ao fato (a fila offline reenvia o mesmo): reenviar devolve a original, antes de qualquer outra conferência,
+ * porque a resposta pode ter se perdido depois de o fato já estar gravado (e decidido, ou fora do prazo de hoje). `now` é o instante do fato:
+ * o prazo de 2 dias vale pelo dia em que o Promotor justificou, não pelo da chegada.
+ */
+export async function createJustification(db: D1Database, actor: { id: string; company_id: string }, input: { pdvId: unknown; routeDate: unknown; text: unknown; clientId?: unknown }, now: Date = new Date()): Promise<CreateResult> {
   if (typeof input.pdvId !== "string" || !input.pdvId) return refuse(400, "invalid_pdv", "Informe o PDV");
   if (typeof input.routeDate !== "string" || !isRealCalendarDate(input.routeDate)) return refuse(400, "invalid_date", "Informe a data da Rota no formato AAAA-MM-DD");
   const checked = checkJustificationText(input.text);
   if (!checked.ok) return refuse(400, "invalid_text", checked.error);
+  let clientId: string | null = null;
+  if (input.clientId !== undefined && input.clientId !== null) {
+    if (typeof input.clientId !== "string" || !UUID.test(input.clientId)) return refuse(400, "invalid_client_id", "Identificador do envio inválido");
+    clientId = input.clientId.toLowerCase();
+    const known = await db.prepare(`SELECT promoter_id,${COLUMNS} FROM stop_justifications WHERE id=?1 AND company_id=?2`).bind(clientId, actor.company_id).first<Row & { promoter_id: string }>();
+    if (known) {
+      if (known.promoter_id !== actor.id) return refuse(409, "already_justified", "Este identificador de envio já foi usado");
+      return { ok: true, justification: toJustification(known), duplicate: true };
+    }
+  }
 
   const region = await db.prepare(`SELECT r.id,r.time_zone FROM users u JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id
     WHERE u.id=?1 AND u.company_id=?2 AND u.active=1`).bind(actor.id, actor.company_id).first<{ id: string; time_zone: string }>();
@@ -47,12 +64,12 @@ export async function createJustification(db: D1Database, actor: { id: string; c
     AND COALESCE(v.local_date,substr(v.started_at,1,10))>=?4 LIMIT 1`).bind(actor.company_id, actor.id, input.pdvId, input.routeDate).first();
   if (visited) return refuse(409, "already_visited", "Este PDV já tem Visita concluída: não precisa de Justificativa");
 
-  const id = crypto.randomUUID();
+  const id = clientId ?? crypto.randomUUID();
   const inserted = await db.prepare(`INSERT OR IGNORE INTO stop_justifications (id,company_id,promoter_id,pdv_id,route_date,region_id,text)
     VALUES (?1,?2,?3,?4,?5,?6,?7)`).bind(id, actor.company_id, actor.id, input.pdvId, input.routeDate, region.id, checked.text).run();
   if (!inserted.meta.changes) return refuse(409, "already_justified", "Este PDV já tem Justificativa para esse dia");
   const row = await db.prepare(`SELECT ${COLUMNS} FROM stop_justifications WHERE id=?1 AND company_id=?2`).bind(id, actor.company_id).first<Row>();
-  return { ok: true, justification: toJustification(row as Row) };
+  return { ok: true, justification: toJustification(row as Row), duplicate: false };
 }
 
 /** As Justificativas do próprio Promotor dos últimos dias (a janela do app). */
