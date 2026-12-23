@@ -32,6 +32,16 @@ Nunca coloque o token no repositório (ele é público). O `deploy.yml` só roda
 
 *Actions > deploy*: três jobs verdes (`verify`, `staging`, `production`). A versão do Worker aparece no log do passo "Deploy Worker" (`Current Version ID`). Falha de migration ou deploy chega por e-mail do GitHub (alerta 4 do ticket 26).
 
+**Carimbo de versão.** O deploy grava o commit publicado no Worker (`APP_VERSION`, vindo do `GITHUB_SHA` em `cloudflare.config.ts`). Ele aparece em três lugares:
+
+- `/api/health` de cada ambiente: `"version": "93a647f"` (7 primeiros caracteres do commit; `null` se o Worker foi publicado sem o carimbo).
+- Na tela: "Produção · versão 93a647f" (ou "Homologação · …") embaixo do login e nas barras laterais da Central e do Admin.
+- `npm run versoes`: compara a `main` com homologação e produção e diz, para cada ambiente, "em dia" ou quantas publicações da `main` ainda não chegaram (commits só de docs não contam, porque não publicam). Com `--strict` sai com código 1 se algum ambiente não estiver em dia.
+
+O último passo de cada ambiente ("Check published version", `scripts/verifica-versao.mjs`) espera até ~2 minutos pelo `/api/health` informar o commit que acabou de subir. Se não informar, o run fica vermelho com o que foi visto e, na homologação, a produção nem começa. Instabilidade de rede: *Re-run failed jobs*. Os endereços dos ambientes ficam em `scripts/versoes-lib.mjs` (`WORKER_URLS`); se um domínio próprio entrar, atualize lá.
+
+**Job `production` em "Waiting".** Com *Required reviewers* no Environment `production`, a produção espera o clique do dono (*Review deployments > Approve and deploy*). Enquanto espera, a produção fica na versão antiga e as publicações seguintes ficam na fila (uma por vez) e se juntam: é a causa mais comum de "a produção está atrás da `main`". `npm run versoes` mostra isso na hora.
+
 **Repetir (*Re-run jobs*) só a execução mais recente.** Repetir uma antiga publica um Worker velho sobre um banco já migrado. Para republicar a `main` atual, repita a última execução.
 
 ## Migrations: expandir e contrair
@@ -49,7 +59,7 @@ No painel da Cloudflare (*Workers & Pages > sistema-pdv-v2 > Deployments*, três
 
 ## Publicar à mão (emergência)
 
-Confira em *Actions > deploy* que não há publicação rodando e faça login com `cf auth login`. Depois: `node scripts/migrate-d1.mjs --mode production` e `npm exec cf -- deploy --mode production`. Dois migradores ao mesmo tempo falham (tabela já existe), mas não tente. Registre o motivo no PR seguinte.
+Confira em *Actions > deploy* que não há publicação rodando e faça login com `cf auth login`. Depois: `node scripts/migrate-d1.mjs --mode production` e `npm exec cf -- deploy --mode production`. Para o carimbo de versão sair certo, rode antes `export GITHUB_SHA=$(git rev-parse HEAD)` (sem ele a versão fica "dev" e o `/api/health` informa `version: null`). Dois migradores ao mesmo tempo falham (tabela já existe), mas não tente. Registre o motivo no PR seguinte.
 
 ## Limites conhecidos
 

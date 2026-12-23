@@ -10,6 +10,7 @@ import { ProductAssignments, ProductsScreen } from "./admin-products-screen";
 import { VisitsScreen } from "./admin-visits-screen";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { GalnarCredit } from "./galnar-credit";
+import { VersionStamp } from "./version-stamp";
 import { requestJson } from "./app-helpers";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
@@ -171,6 +172,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
         </div>
         <GalnarCredit tone="dark" className="sidebar-credit" />
         <p className="sidebar-legal">© Primor · Uso interno</p>
+        <VersionStamp tone="dark" className="sidebar-version" />
       </aside>
       <main className="main-content">
         {user.support ? (
