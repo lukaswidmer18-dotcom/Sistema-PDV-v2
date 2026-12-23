@@ -4,6 +4,11 @@
       "binding": "COMPANY_14C0A660_0BDA_4222_B31E_A45314A0167C",
       "id": "e66fd98f-60c3-4801-b00f-cde2b0cb167c",
       "name": "sistema-pdv-v2-prod-empresa-teste"
+    },
+    {
+      "binding": "COMPANY_F3C09926_9EE2_4AE1_9D1E_69BAA9880230",
+      "id": "83ac5a63-787d-44ac-96fb-79b6c9116402",
+      "name": "sistema-pdv-v2-prod-sabor-terra-campinas"
     }
   ],
   "staging": [
