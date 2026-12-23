@@ -59,6 +59,9 @@
     { "file": "src/turnstile.ts", "area": "Sessão, senha e acesso" },
     { "file": "src/index.ts", "area": "Rotas de sessão, cadastros e Master" },
     { "file": "src/list-page.ts", "area": "Rotas de sessão, cadastros e Master" },
+    { "file": "src/visit-list-filters.ts", "area": "Visita e validadores" },
+    { "file": "src/visit-filters-model.ts", "area": "Visita e validadores" },
+    { "file": "src/persisted-filters.ts", "area": "Rotas de sessão, cadastros e Master" },
 
     { "file": "src/device-binding.ts", "area": "Liberação do Aparelho" },
     { "file": "src/device-service.ts", "area": "Liberação do Aparelho" },

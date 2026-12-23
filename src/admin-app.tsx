@@ -91,7 +91,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     if (screen === "Conteúdo" && user.role !== "diretoria") return <ContentScreen />;
     if (screen === "Revisão") return <ReviewScreen />;
     if (screen === "Degustação") return <DegustationScreen companyId={user.companyId} canDecide={roleIsAdmin(user.role)} />;
-    if (screen === "Visitas") return <VisitsScreen />;
+    if (screen === "Visitas") return <VisitsScreen userId={user.id} canPickPromoter={roleIsAdmin(user.role)} />;
     if (screen === "GPS" && roleIsAdmin(user.role)) return <GpsScreen />;
     if (screen === "Auditoria" && roleIsAdmin(user.role)) return <SecurityLogScreen />;
     return (

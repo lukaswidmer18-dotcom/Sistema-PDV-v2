@@ -45,6 +45,7 @@ import { hideJourneyEventsInHistory, hideJourneyStartInLive } from "./gps-policy
 import { createSecondFactorRoutes } from "./second-factor-routes";
 import { createSecurityLogRoutes } from "./security-log-routes";
 import { listSqlParts, pageOf, parseListPage } from "./list-page";
+import { parseVisitListFilters, visitFilterSql } from "./visit-list-filters";
 import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
 import { createMasterChallenge, masterRecoveryCodesRemaining, redeemMasterChallenge } from "./master-second-factor";
 import { decryptSecret, encryptSecret, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, importCipherKey, matchTotpStep, normalizeRecoveryCode, otpauthUri, roleNeedsSecondFactor } from "./second-factor";
@@ -1700,8 +1701,12 @@ app.get("/visits", async (c) => {
   const pageSize = pageSizeValue === undefined ? 50 : Number(pageSizeValue);
   if (page !== null && (!Number.isInteger(page) || page < 1 || page > 100_000)) return bad(c, "Página inválida");
   if (page !== null && (!Number.isInteger(pageSize) || pageSize < 10 || pageSize > 100)) return bad(c, "Tamanho da página deve ficar entre 10 e 100");
+  const filtering = parseVisitListFilters((name) => c.req.query(name));
+  if (!filtering.ok) return bad(c, filtering.error);
   const values: unknown[] = [actor.company_id];
   if (own || supervisor) values.push(actor.id);
+  const filterSql = visitFilterSql(filtering.value, values.length + 1);
+  values.push(...filterSql.values);
   let limitClause = "LIMIT 200";
   if (page !== null) {
     values.push(pageSize + 1);
@@ -1715,6 +1720,7 @@ app.get("/visits", async (c) => {
     LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
     WHERE v.company_id=?1 ${own ? "AND v.promoter_id=?2" : ""}
       ${supervisor ? "AND COALESCE(j.region_id,u.region_id)=(SELECT region_id FROM users WHERE id=?2 AND company_id=?1)" : ""}
+      ${filterSql.sql}
     ORDER BY v.started_at DESC ${limitClause}`;
   const rows = await operationDatabase(c).prepare(sql).bind(...values).all();
   if (roleIsAdmin(actor.role) && c.req.query("audit") === "1") {
