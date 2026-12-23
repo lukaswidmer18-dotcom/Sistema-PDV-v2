@@ -1,6 +1,6 @@
 import { roleLabels, type Screen, type Summary, type User, type Visit } from "./app-types";
 import { useEffect, useState } from "react";
-import { formatDate, requestJson, today, visitStatusLabel } from "./app-helpers";
+import { formatDate, greetingForHour, requestJson, today, visitStatusLabel } from "./app-helpers";
 import {
   AlertTriangle,
   CalendarDays,
@@ -43,7 +43,7 @@ export function SummaryScreen({ user, open }: { user: User; open: (screen: Scree
           </span>
           <div>
             <p className="eyebrow">Painel de operação</p>
-            <h1>Bom dia, {user.username}.</h1>
+            <h1>{greetingForHour(new Date().getHours())}, {user.username}.</h1>
             <p className="lede">Acompanhe a execução nas lojas e resolva o que pede atenção.</p>
           </div>
         </div>
