@@ -23,6 +23,8 @@ Adicionar agentes de IA especialistas, um grupo por Empresa cadastrada, que o Ad
 
 8. **Primeira versão sem custo de terceiros** (23/12/2026). Nesta versão nenhum serviço pago entra: nem provedor de rotas, nem modelo de IA. Evolui para pago quando houver mais Empresas. Consequências: o provedor de matriz começa gratuito (ver "Provedor de rotas") e o modelo roda na própria Cloudflare (Workers AI, dentro da franquia gratuita, a verificar) até o volume pedir outra coisa. O desenho mantém **interfaces próprias** para o provedor de matriz e para o modelo, de modo que trocar para um pago não mexa nos agentes.
 
+9. **Retorno do PDV: começa pela Classe A, B ou C, depois a planilha de venda** (23/12/2026). A primeira versão do Planejador mede o retorno só pela Classe que o Admin já dá ao PDV. Numa etapa seguinte o Admin passa a carregar uma planilha de venda por PDV (período e valor, a definir), no mesmo padrão das planilhas de importação existentes, e o Planejador cruza distância, Frequência e venda. A integração automática com o sistema comercial continua no ticket 27. Enquanto não houver venda, o agente diz que o "retorno" é só pela Classe e não calcula retorno financeiro.
+
 ## Princípios propostos (a confirmar)
 
 - **Lê e sugere; nunca age sozinho.** O Planejador cria rascunho de Rota e o Admin publica. Nenhum agente escreve no sistema sem o Admin.
@@ -77,7 +79,7 @@ Km estimado por Rota; km por Visita concluída; PDVs fora do caminho; PDV de Cla
 
 ## Perguntas abertas
 
-1. **Retorno do PDV:** começar pela Classe A, B ou C e acrescentar depois uma planilha de venda por PDV, ou a venda é requisito desde o início?
+1. ~~Retorno do PDV~~ Respondida (decisão 9): Classe primeiro, planilha de venda depois. Falta definir o layout da planilha de venda (período, valor, chave do PDV) quando essa etapa começar.
 2. **Custo:** aceitar só distância e combustível, sem salário nem horas do Promotor?
 3. **Personagens de partida:** os dois acima (Planejador de Rotas e Analista de dados)? Nome e persona de cada um?
 4. **Dashboards para apresentação:** tela dentro do sistema ou arquivo para baixar (PDF ou PowerPoint)?
