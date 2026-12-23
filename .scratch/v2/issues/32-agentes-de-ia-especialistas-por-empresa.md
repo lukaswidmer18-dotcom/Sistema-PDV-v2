@@ -1,0 +1,93 @@
+# Agentes de IA especialistas por Empresa
+
+Type: grilling
+Status: in-progress
+Blocked by: 19 (jurídico: dado fora do Brasil; vale também para enviar dado a um provedor de IA)
+Map: ../map.md
+
+## Pedido do dono do produto
+
+Adicionar agentes de IA especialistas, um grupo por Empresa cadastrada, que o Admin usa escrevendo em linguagem natural. Cada especialidade pode ter um personagem. Os agentes ficam mais úteis conforme a Empresa alimenta mais informação. Vendido por Empresa.
+
+## Decisões já tomadas (conversa de 23/12/2026)
+
+1. **Quem usa:** só o Admin da Empresa. Supervisor, Diretoria e Promotor não usam agentes nesta fase.
+2. **Quem alimenta:** só o Admin. O Supervisor não alimenta.
+3. **Isolamento absoluto entre Empresas.** O que uma Empresa alimenta nunca serve a outra. Sem comparação anônima entre Empresas. Se o provedor de IA for externo, o contrato tem de proibir o treino com esses dados.
+4. **Venda por Empresa:** a Central Master (ticket 31) liga cada agente por Empresa, com limite de uso e custo medido por Empresa.
+5. **Interface:** o Admin escreve em linguagem natural, no painel. Também escreve regras da Empresa em texto livre ("nossa meta de Cobertura é 90%"), que o agente guarda como contexto.
+6. **Personagens:** cada especialidade pode ter nome, tom e avatar (persona), sobre um motor único. A persona define o escopo (o que sabe e que ferramentas usa); criar um personagem novo é configuração.
+7. **Duas especialidades de partida:**
+   - **Planejador de Rotas:** se a Rota faz sentido (distância, gasto com combustível, retorno do PDV).
+   - **Analista de dados:** analisa os números da Empresa, monta dashboards para apresentação e faz análises individuais de Promotores.
+
+8. **Primeira versão sem custo de terceiros** (23/12/2026). Nesta versão nenhum serviço pago entra: nem provedor de rotas, nem modelo de IA. Evolui para pago quando houver mais Empresas. Consequências: o provedor de matriz começa gratuito (ver "Provedor de rotas") e o modelo roda na própria Cloudflare (Workers AI, dentro da franquia gratuita, a verificar) até o volume pedir outra coisa. O desenho mantém **interfaces próprias** para o provedor de matriz e para o modelo, de modo que trocar para um pago não mexa nos agentes.
+
+## Princípios propostos (a confirmar)
+
+- **Lê e sugere; nunca age sozinho.** O Planejador cria rascunho de Rota e o Admin publica. Nenhum agente escreve no sistema sem o Admin.
+- **Ferramentas, não SQL livre.** O agente chama consultas prontas, já filtradas pelo papel e pela Empresa do Admin. Texto livre (Justificativas, observações) é entrada não confiável: o agente não tem ferramenta de escrita, para a injeção de instruções não ter efeito.
+- **Cálculo no código.** Distância, combustível, Cobertura e Nota saem do código; a IA interpreta e recomenda.
+- **Dashboards:** o agente devolve a especificação do gráfico e a interface desenha com os componentes do sistema. Sem código nem HTML gerado.
+- **Diz quando não sabe.** Cada agente declara os dados de que precisa e mostra um indicador de completude ("Planejador de Rotas: 40%; faltam venda por PDV e consumo do veículo"). Cada número mostra a fonte e a data.
+- **Memória aprovada.** O que o agente aprende na conversa só entra no contexto depois de o Admin aprovar.
+- **Auditoria e avaliação.** Guardar pergunta, resposta, ferramentas chamadas e custo, por Empresa. O Admin marca respostas boas e ruins, e isso vira conjunto de testes por Empresa.
+- **LGPD:** nome e coordenada saem do texto enviado ao modelo sempre que a pergunta não precisar deles. Cada dado alimentado tem finalidade, prazo de guarda e quem pode apagar.
+
+## Restrições herdadas de decisões anteriores
+
+- **Sem salário nem horas.** O custo por Visita, a duração média e as Visitas por hora estão fora (ADR 0007; risco de controle de horário, art. 62, I, da CLT; tickets 02, 16 e 20). O "custo" do Planejador é distância e combustível; a "análise individual" do Analista não usa horas. Pendente com o jurídico (ticket 16).
+- **Retorno do PDV:** hoje só existe a Classe A, B ou C dada pelo Admin; volume e venda ficam para a integração (ticket 27).
+- **Distância e combustível:** os PDVs têm latitude e longitude, mas "controle de despesas e quilometragem" ficou fora da fase 1 e o cálculo de trajeto por ruas saiu (ticket 13). Linha reta dá para estimar; por ruas exige provedor de rotas, que receberia só endereços de PDV.
+- **Permissões:** o agente herda o escopo do Admin. A Diretoria não vê posição individual (ticket 20) e não usa agentes.
+
+## Provedor de rotas do Planejador (pesquisa de 23/12/2026)
+
+O Planejador não precisa de um provedor de rotas completo: precisa de uma **matriz de distâncias** (km e minutos entre cada par de PDVs). A ordem das paradas é calculada no código a partir da matriz.
+
+| Opção | Custo | Ponto de atenção |
+|---|---|---|
+| OpenRouteService (hospedado) | Gratuito; limite diário de 500 matrizes e 40 por minuto | Atribuição ao OpenStreetMap obrigatória; **termo de uso comercial não encontrado, confirmar com a HeiGIT** |
+| Servidor próprio (OSRM, Valhalla ou GraphHopper com o mapa do Brasil) | Sem custo por consulta; paga a máquina | Não roda no Worker, exige servidor à parte; o OSRM público (demo) não serve para produção |
+| Mapbox Matrix | 100 mil elementos grátis por mês, depois US$ 2 por mil (fonte: comparativo de terceiros) | Termos padrão proíbem guardar o resultado |
+| Google Routes (matriz) | 10 mil elementos grátis, depois US$ 5 por mil (fonte: comparativo de terceiros) | Melhor dado de trânsito, o mais caro; restringe guardar resultado |
+| HERE Matrix | Fontes divergem sobre a franquia grátis | Confirmar na página oficial |
+
+**Critério que decide:** poder guardar cada par de PDVs no D1. A distância entre dois PDVs quase não muda; com cache, cada par é consultado uma vez. As opções baseadas em OpenStreetMap permitem guardar; Mapbox e Google, pelos termos padrão, não. Estimativa (não medida): uma Rota de 15 PDVs gera 225 pares; sem cache, 30 Rotas por dia dariam cerca de 200 mil elementos por mês.
+
+**Privacidade:** só coordenadas de PDV saem do sistema, que não são dado pessoal. Nenhuma coordenada de Promotor vai a terceiro.
+
+**Trânsito:** as opções OpenStreetMap dão distância e tempo sem trânsito, o que basta para planejar a Rota; horário exato exigiria Google ou HERE.
+
+**Versão sem custo (decisão 8):** os dois riscos do plano gratuito do OpenRouteService são o limite compartilhado (500 matrizes por dia na chave, somando todas as Empresas) e a dúvida se o plano gratuito vale para um produto vendido a Empresas (a página dos planos fala em "free single end user"; termo comercial não encontrado). Por isso o degrau zero não depende de terceiro:
+- **Estimativa própria:** distância em linha reta entre os PDVs, multiplicada por um fator de circuidade (urbano costuma ficar em torno de 1,3; a calibrar com o dado real), mostrada como "estimativa" e nunca como km exato. Sem custo, sem fornecedor, sem dado fora do sistema.
+- **Refino opcional:** OpenRouteService para a matriz real, só depois de a HeiGIT confirmar o uso comercial, com cache por par e limite de uso por Empresa para ninguém esgotar a cota das outras.
+
+**Recomendação (a confirmar):**
+0. Entregar primeiro a estimativa própria (acima), que já responde "a Rota faz sentido?" com ordem de grandeza.
+1. Começar com o OpenRouteService hospedado atrás de uma interface própria ("provedor de matriz"), com cache por par de PDVs no D1 (guardando a versão da coordenada de cada PDV, para refazer o par quando o PDV mudar de lugar) e distância em linha reta como plano de reserva.
+2. Migrar para servidor próprio ou provedor pago quando o volume por Empresa pedir. A interface própria evita mexer no Planejador.
+3. Antes de vender, confirmar o uso comercial do plano gratuito com a HeiGIT e conferir preços nas páginas oficiais dos provedores.
+
+Não verificado: preços de Mapbox e Google vêm de sites comparativos; o tamanho do mapa do Brasil e a memória que um servidor próprio exige não foram levantados.
+
+## Primeira versão proposta do Planejador (com o que existe)
+
+Km estimado por Rota; km por Visita concluída; PDVs fora do caminho; PDV de Classe C visitado acima da Frequência; custo de combustível por parâmetros da Empresa (preço do litro e consumo médio); retorno do PDV pela Classe até haver venda no sistema.
+
+## Perguntas abertas
+
+1. **Retorno do PDV:** começar pela Classe A, B ou C e acrescentar depois uma planilha de venda por PDV, ou a venda é requisito desde o início?
+2. **Custo:** aceitar só distância e combustível, sem salário nem horas do Promotor?
+3. **Personagens de partida:** os dois acima (Planejador de Rotas e Analista de dados)? Nome e persona de cada um?
+4. **Dashboards para apresentação:** tela dentro do sistema ou arquivo para baixar (PDF ou PowerPoint)?
+5. **Onde roda o modelo:** pela decisão 8, começa dentro da Cloudflare (Workers AI, sem fornecedor novo). Verificar: a franquia gratuita atual e se a qualidade do modelo disponível dá conta de perguntas sobre os dados em português. Modelo externo fica para a evolução, e depende do jurídico (ticket 19).
+6. **Preço e limite:** como o uso entra no plano de cada Empresa (franquia mensal de perguntas, por agente ou geral).
+7. **Provedor de matriz de distâncias:** aprovar a recomendação acima (OpenRouteService com cache no D1 e interface própria) e levar à HeiGIT a pergunta sobre uso comercial.
+
+## Fora do escopo desta fase
+
+- Agente que escreve no sistema (aprovar Justificativa, publicar Rota, alterar cadastro).
+- Uso por Supervisor, Diretoria ou Promotor.
+- Comparação entre Empresas.
+- Reconhecimento de imagem (ruptura e planograma pela foto): segue como fase futura do mapa.
