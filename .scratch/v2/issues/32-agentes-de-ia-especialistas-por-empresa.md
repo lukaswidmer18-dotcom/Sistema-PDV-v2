@@ -25,6 +25,8 @@ Adicionar agentes de IA especialistas, um grupo por Empresa cadastrada, que o Ad
 
 9. **Retorno do PDV: começa pela Classe A, B ou C, depois a planilha de venda** (23/12/2026). A primeira versão do Planejador mede o retorno só pela Classe que o Admin já dá ao PDV. Numa etapa seguinte o Admin passa a carregar uma planilha de venda por PDV (período e valor, a definir), no mesmo padrão das planilhas de importação existentes, e o Planejador cruza distância, Frequência e venda. A integração automática com o sistema comercial continua no ticket 27. Enquanto não houver venda, o agente diz que o "retorno" é só pela Classe e não calcula retorno financeiro.
 
+10. **Custo do Planejador: só distância e combustível** (23/12/2026). Sem salário, sem hora e sem custo por Promotor nesta fase. O combustível sai de dois parâmetros que o Admin cadastra por Empresa: preço do litro e consumo médio (km por litro). Isto confirma a restrição herdada (ADR 0007; tickets 02, 16 e 20). Custo com pessoal só volta a ser discutido depois do parecer jurídico do ticket 16.
+
 ## Princípios propostos (a confirmar)
 
 - **Lê e sugere; nunca age sozinho.** O Planejador cria rascunho de Rota e o Admin publica. Nenhum agente escreve no sistema sem o Admin.
@@ -80,7 +82,7 @@ Km estimado por Rota; km por Visita concluída; PDVs fora do caminho; PDV de Cla
 ## Perguntas abertas
 
 1. ~~Retorno do PDV~~ Respondida (decisão 9): Classe primeiro, planilha de venda depois. Falta definir o layout da planilha de venda (período, valor, chave do PDV) quando essa etapa começar.
-2. **Custo:** aceitar só distância e combustível, sem salário nem horas do Promotor?
+2. ~~Custo~~ Respondida (decisão 10): só distância e combustível, sem salário nem horas. Falta definir onde o Admin cadastra preço do litro e consumo médio, e se o consumo é um só por Empresa ou por Promotor/veículo.
 3. **Personagens de partida:** os dois acima (Planejador de Rotas e Analista de dados)? Nome e persona de cada um?
 4. **Dashboards para apresentação:** tela dentro do sistema ou arquivo para baixar (PDF ou PowerPoint)?
 5. **Onde roda o modelo:** pela decisão 8, começa dentro da Cloudflare (Workers AI, sem fornecedor novo). Verificar: a franquia gratuita atual e se a qualidade do modelo disponível dá conta de perguntas sobre os dados em português. Modelo externo fica para a evolução, e depende do jurídico (ticket 19).
