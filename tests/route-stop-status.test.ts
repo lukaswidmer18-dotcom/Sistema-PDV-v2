@@ -53,6 +53,31 @@ describe("situação da parada da Rota (regra pura)", () => {
   });
 });
 
+describe("parada de um dia que já passou", () => {
+  const TODAY = "2026-12-15";
+
+  it("Pendente e Em atendimento de dia passado viram Atrasado", () => {
+    expect(routeStopStatus(row(), [], TODAY)).toBe("Atrasado");
+    expect(routeStopStatus(row(), [visit({ status: "IN_PROGRESS" })], TODAY)).toBe("Atrasado");
+  });
+
+  it("o que já foi encerrado mantém a situação, no dia passado", () => {
+    expect(routeStopStatus(row(), [visit({ status: "COMPLETED" })], TODAY)).toBe("Atendido");
+    expect(routeStopStatus(row(), [visit({ status: "NOT_ATTENDED" })], TODAY)).toBe("Não atendido");
+    expect(routeStopStatus(row(), [visit({ status: "INCOMPLETE" })], TODAY)).toBe("Não atendido");
+  });
+
+  it("hoje e dias futuros seguem Pendente e Em atendimento", () => {
+    expect(routeStopStatus(row({ route_date: TODAY }), [], TODAY)).toBe("Pendente");
+    expect(routeStopStatus(row({ route_date: TODAY }), [visit({ status: "IN_PROGRESS", local_date: TODAY })], TODAY)).toBe("Em atendimento");
+    expect(routeStopStatus(row({ route_date: "2026-12-16" }), [], TODAY)).toBe("Pendente");
+  });
+
+  it("sem a data de hoje a regra não se aplica (como antes)", () => {
+    expect(routeStopStatus(row(), [])).toBe("Pendente");
+  });
+});
+
 describe("o servidor entrega o que a tela precisa para casar Visita e parada", () => {
   let h: AppHarness;
   let admin: TestUser;

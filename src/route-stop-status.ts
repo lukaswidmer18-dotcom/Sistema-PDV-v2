@@ -11,7 +11,7 @@ export type StopVisit = {
   annulled_at?: string | null;
 };
 
-export type StopStatus = "Pendente" | "Em atendimento" | "Atendido" | "Não atendido";
+export type StopStatus = "Pendente" | "Em atendimento" | "Atendido" | "Não atendido" | "Atrasado";
 
 /**
  * A Visita pertence à parada quando guarda o `route_stop_id` dela. Visita antiga, sem esse vínculo, só vale se for do mesmo
@@ -25,10 +25,14 @@ export function visitForStop(row: StopRow, visits: readonly StopVisit[]): StopVi
   });
 }
 
-export function routeStopStatus(row: StopRow, visits: readonly StopVisit[]): StopStatus {
+/**
+ * `today` (AAAA-MM-DD, data local de quem olha a tela) liga a regra do dia que passou: parada de dia anterior que não foi
+ * encerrada (sem Visita, ou com a Visita ainda em andamento) é "Atrasado", não "Pendente" nem "Em atendimento". O que já foi
+ * encerrado (Atendido, Não atendido) mantém a situação. Sem `today` vale a regra de antes.
+ */
+export function routeStopStatus(row: StopRow, visits: readonly StopVisit[], today?: string): StopStatus {
   const visit = visitForStop(row, visits);
-  if (!visit) return "Pendente";
-  if (visit.status === "COMPLETED") return "Atendido";
-  if (visit.status === "IN_PROGRESS") return "Em atendimento";
-  return "Não atendido";
+  const status = !visit ? "Pendente" : visit.status === "COMPLETED" ? "Atendido" : visit.status === "IN_PROGRESS" ? "Em atendimento" : "Não atendido";
+  const open = status === "Pendente" || status === "Em atendimento";
+  return open && today !== undefined && row.route_date < today ? "Atrasado" : status;
 }
