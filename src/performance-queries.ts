@@ -8,6 +8,8 @@
  * Rota apagada (ticket rotas-nota-e-importacao/10) não entra: sem paradas, sem denominador.
  * Rota cuja última revisão é `day_off` (ticket rotas-nota-e-importacao/03) também não entra: Dia sem Rota não tem denominador, mesmo que o Promotor já
  * tivesse recebido a lista antes da marca. Se o Admin montar a Rota à mão depois, a última revisão deixa de ser `day_off` e ela conta como qualquer outra.
+ * Justificativa aprovada (ticket 12 item 9, migration 0052): a parada sem Visita completa sai da conta (nem visitada, nem falta). Pendente e reprovada
+ * continuam contando como não visitada; e se há Visita completa, a parada conta como visitada e a Justificativa fica sem efeito.
  * A Região da parada é a Região da Jornada daquele dia e, sem Jornada, a Região atual do Promotor: nunca a do PDV,
  * para mover um PDV de Região não reescrever o passado.
  */
@@ -31,11 +33,13 @@ const STOPS=`WITH day_routes AS (
   SELECT base.*,CASE WHEN cutoff.value IS NOT NULL AND base.route_date<cutoff.value THEN 1 ELSE 0 END AS closed
   FROM (
     SELECT c.company_id,c.promoter_id,c.route_date,rs.id AS stop_id,c.region_id,
-      EXISTS(SELECT 1 FROM visits v WHERE v.company_id=c.company_id AND v.route_stop_id=rs.id AND v.status='COMPLETED' AND v.annulled_at IS NULL) AS covered
+      EXISTS(SELECT 1 FROM visits v WHERE v.company_id=c.company_id AND v.route_stop_id=rs.id AND v.status='COMPLETED' AND v.annulled_at IS NULL) AS covered,
+      EXISTS(SELECT 1 FROM stop_justifications sj WHERE sj.company_id=c.company_id AND sj.promoter_id=c.promoter_id AND sj.pdv_id=rs.pdv_id AND sj.route_date=c.route_date AND sj.state='APPROVED') AS excused
     FROM chosen c JOIN route_revisions rv ON rv.id=c.revision_id JOIN json_each(rv.stops_json) je
     JOIN route_stops rs ON rs.route_id=c.route_id AND rs.pdv_id=je.value
     JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=c.company_id
   ) base LEFT JOIN json_each(?4) cutoff ON cutoff.key=base.region_id
+  WHERE NOT (base.excused=1 AND base.covered=0)
 )`;
 
 /**

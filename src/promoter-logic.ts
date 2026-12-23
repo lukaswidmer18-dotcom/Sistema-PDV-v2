@@ -32,6 +32,21 @@ export const completedPdvIds = (visits: readonly FieldVisit[], today: string, ti
 
 export const routesForDay = (routes: readonly FieldRoute[], day: string): FieldRoute[] => routes.filter((route) => route.route_date === day);
 
+const shiftDay = (isoDate: string, days: number): string => new Date(Date.parse(`${isoDate}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Paradas de Rotas dos 2 dias anteriores a hoje (a janela que o pacote traz, ticket 08 item 1) em que o PDV ainda não tem Visita completa
+ * (nem no dia da Rota nem depois, sem contar anulada). A mais antiga primeiro, porque vence antes.
+ */
+export function lateRouteStops(routes: readonly FieldRoute[], visits: readonly FieldVisit[], today: string, timeZone: string | undefined): FieldRoute[] {
+  const oldest = shiftDay(today, -2);
+  const completed = visits.filter((visit) => visit.status === "COMPLETED" && !visit.annulled_at);
+  return routes
+    .filter((route) => route.route_date >= oldest && route.route_date < today)
+    .filter((route) => !completed.some((visit) => visit.pdv_id === route.pdv_id && (visitLocalDate(visit, timeZone) ?? "") >= route.route_date))
+    .sort((a, b) => a.route_date.localeCompare(b.route_date) || a.order_index - b.order_index);
+}
+
 export const formatDayMonth = (isoDate: string): string => {
   const [, month, day] = isoDate.split("-");
   return month && day ? `${day}/${month}` : isoDate;

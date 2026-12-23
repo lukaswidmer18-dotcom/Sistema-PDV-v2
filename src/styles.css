@@ -228,6 +228,9 @@ td small { display: block; margin-top: 4px; color: var(--pdv-ink-soft); }
 .link-button { border: 0; color: var(--pdv-link); background: transparent; font-size: .8rem; font-weight: 800; text-decoration: underline; }
 .status-chip { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 8px; border: 1px solid var(--pdv-line); background: var(--pdv-line-soft); font-size: .72rem; font-weight: 800; }
 .status-completed { background: var(--pdv-success-bg); }
+.status-late { color: var(--pdv-danger-text); background: transparent; box-shadow: inset 0 0 0 1px var(--pdv-danger-text); }
+.late-stops { margin-top: 20px; }
+.late-stops-title { font-size: 1.1rem; }
 .status-in_progress { background: var(--pdv-accent-soft); }
 .pdv-picker { display: grid; flex: 1 1 100%; gap: 8px; max-height: 210px; overflow: auto; padding: 12px; border: 2px solid var(--pdv-line); background: var(--pdv-primary-soft); }
 .pdv-picker > strong { font-size: .75rem; text-transform: uppercase; }

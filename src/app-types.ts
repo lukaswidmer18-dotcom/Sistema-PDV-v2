@@ -34,6 +34,7 @@ export type Screen =
   | "Produtos"
   | "Regiões"
   | "Revisão"
+  | "Justificativas"
   | "Checklist"
   | "Campos dos Formulários"
   | "Desempenho"
