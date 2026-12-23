@@ -206,12 +206,15 @@ describe("o que acontece depois", () => {
 describe("Cobertura", () => {
   it("Rota apagada não entra no denominador, nem a favor nem contra, mas a Visita continua nas somas", async () => {
     // Rota de um dia que já fechou, apagada direto no banco: só a regra de Cobertura está em teste aqui.
-    h.company.sqlite.prepare("INSERT INTO routes(id,company_id,promoter_id,route_date,created_by) VALUES ('old','c1',?,?,?)").run(promoter.id, yesterday, admin.id);
+    // Anteontem, não ontem: o dia da Rota só fecha às 03:00 locais do dia seguinte (ROUTE_DAY_CLOSING_HOUR), então "ontem" ainda está aberto
+    // entre 00:00 e 03:00 e o teste falhava nessa janela.
+    const closedDay = localDay(-2);
+    h.company.sqlite.prepare("INSERT INTO routes(id,company_id,promoter_id,route_date,created_by) VALUES ('old','c1',?,?,?)").run(promoter.id, closedDay, admin.id);
     h.company.sqlite.prepare("INSERT INTO route_stops(id,route_id,pdv_id,order_index) VALUES ('os1','old','p1',1),('os2','old','p2',2)").run();
     h.company.sqlite.prepare(`INSERT INTO route_revisions(id,company_id,route_id,revision_number,source,stops_json,created_by) VALUES ('orv','c1','old',1,'created','["p1","p2"]',?)`).run(admin.id);
     h.company.sqlite.prepare(`INSERT INTO visits(id,company_id,promoter_id,pdv_id,route_stop_id,local_date,time_zone,status,started_at,completed_at,boxes_generated)
-      VALUES ('vo','c1',?,'p1','os1',?,'America/Sao_Paulo','COMPLETED',?,?,2)`).run(promoter.id, yesterday, `${yesterday} 12:00:00`, `${yesterday} 13:00:00`);
-    const query = `/api/performance?from=${yesterday}&to=${yesterday}`;
+      VALUES ('vo','c1',?,'p1','os1',?,'America/Sao_Paulo','COMPLETED',?,?,2)`).run(promoter.id, closedDay, `${closedDay} 12:00:00`, `${closedDay} 13:00:00`);
+    const query = `/api/performance?from=${closedDay}&to=${closedDay}`;
     const alive = (await h.request(query, { token: admin.token })).json;
     expect(alive.totals).toMatchObject({ planned: 2, covered: 1 });
     h.company.sqlite.prepare("UPDATE routes SET deleted_at=datetime('now'),deleted_by=?,deletion_reason=? WHERE id='old'").run(admin.id, REASON);
