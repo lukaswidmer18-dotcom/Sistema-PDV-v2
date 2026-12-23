@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { type ActionPhase, NO_POSITION_PREFIX } from "./promoter-types";
 import { type PhotoGate } from "./visit-checklist";
 import { browserStorage, clearFinishDraft, readFinishDraft } from "./promoter-drafts";
-import { geoFailureMessage, type GeoResult, positionFields, readPositionResult } from "./geo-position";
+import { geoFailureMessage, type GeoResult, positionFields, readBestPositionResult } from "./geo-position";
 import { requestJson } from "./app-helpers";
 import { type Journey } from "./app-types";
 import type { LunchState } from "./lunch";
@@ -108,9 +108,9 @@ export function usePromoterFlow(user: User, data: PromoterData, onConsentRefused
     }
   }
 
-  /** Com a chave "Localização" desligada o app nem pede a posição ao aparelho. */
+  /** Com a chave "Localização" desligada o app nem pede a posição ao aparelho. Leitura pontual: escuta por alguns segundos e fica com a mais precisa. */
   function readPosition(): Promise<GeoResult> {
-    return locationEnabled ? readPositionResult() : Promise.resolve({ ok: false, reason: "disabled" });
+    return locationEnabled ? readBestPositionResult() : Promise.resolve({ ok: false, reason: "disabled" });
   }
 
   /** Sem posição o aviso diz o que foi feito e por que a posição faltou; com posição o aviso some, a menos que `keepDone` (há mais a dizer: fotos a chegar). */

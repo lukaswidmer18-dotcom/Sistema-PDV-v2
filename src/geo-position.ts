@@ -60,6 +60,63 @@ export function readPositionResult(options: { geolocation?: GeolocationLike | un
   });
 }
 
+/** Janela da leitura pontual: o primeiro fix do celular costuma vir impreciso (centenas de metros) e melhora em segundos. */
+export const GPS_BEST_WINDOW_MS = 8_000;
+/** Precisão (metros) a partir da qual a leitura pontual para de esperar. */
+export const GPS_GOOD_ENOUGH_METERS = 20;
+
+type WatchLike = Pick<Geolocation, "getCurrentPosition" | "watchPosition" | "clearWatch">;
+
+/**
+ * Leitura pontual com a melhor precisão possível (início e fim de Jornada, encerramento de Visita): escuta várias leituras por até
+ * `windowMs`, fica com a mais precisa e para antes se uma chegar a `goodEnoughMeters` ou menos. O envio periódico da posição
+ * (a cada 30 s) segue na leitura única, `readPositionResult`, para não gastar bateria. Sem `watchPosition`, cai na leitura única.
+ * Permissão negada falha na hora; outros erros só valem se nenhuma posição chegar até o fim da janela.
+ */
+export function readBestPositionResult(
+  options: { geolocation?: WatchLike | undefined | null; windowMs?: number; goodEnoughMeters?: number } = {},
+): Promise<GeoResult> {
+  const geolocation = "geolocation" in options ? options.geolocation : (typeof navigator === "undefined" ? undefined : navigator.geolocation);
+  if (!geolocation) return Promise.resolve({ ok: false, reason: "unsupported" });
+  if (typeof geolocation.watchPosition !== "function" || typeof geolocation.clearWatch !== "function") return readPositionResult({ geolocation });
+  const windowMs = options.windowMs ?? GPS_BEST_WINDOW_MS;
+  const goodEnough = options.goodEnoughMeters ?? GPS_GOOD_ENOUGH_METERS;
+  return new Promise<GeoResult>((resolve) => {
+    let best: GeoPosition | null = null;
+    let lastFailure: GeoFailure | null = null;
+    let watchId: number | null = null;
+    let settled = false;
+    const finish = (result: GeoResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (watchId !== null) geolocation.clearWatch(watchId);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish(best ? { ok: true, position: best } : { ok: false, reason: lastFailure ?? "timeout" }), windowMs);
+    try {
+      watchId = geolocation.watchPosition(
+        (position) => {
+          const { latitude, longitude, accuracy } = position.coords;
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(accuracy)) return;
+          if (!best || accuracy < best.accuracy) best = { latitude, longitude, accuracy };
+          if (best.accuracy <= goodEnough) finish({ ok: true, position: best });
+        },
+        (error) => {
+          const reason = geoFailureFromCode(error?.code);
+          if (reason === "denied") finish({ ok: false, reason });
+          else lastFailure = reason;
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: windowMs },
+      );
+      // Uma leitura síncrona pode ter resolvido antes de o id voltar: solta o GPS agora.
+      if (settled) geolocation.clearWatch(watchId);
+    } catch {
+      finish({ ok: false, reason: "unknown" });
+    }
+  });
+}
+
 /** Campos de posição prontos para o corpo de uma requisição, ou nada quando a leitura falhou. */
 export const positionFields = (result: GeoResult): Partial<GeoPosition> => result.ok ? result.position : {};
 

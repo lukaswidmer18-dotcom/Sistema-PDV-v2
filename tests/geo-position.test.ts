@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  INITIAL_GPS_STATE, describeGps, formatAccuracy, geoFailureFromCode, geoFailureMessage, positionFields, readPositionResult, withGpsPhase,
+  INITIAL_GPS_STATE, describeGps, formatAccuracy, geoFailureFromCode, geoFailureMessage, positionFields, readBestPositionResult, readPositionResult, withGpsPhase,
   type GpsState,
 } from "../src/geo-position";
 
@@ -68,6 +68,118 @@ describe("readPositionResult", () => {
   it("trata exceção síncrona do navegador como falha desconhecida", async () => {
     const geolocation = { getCurrentPosition: () => { throw new Error("boom"); } };
     await expect(readPositionResult({ geolocation })).resolves.toEqual({ ok: false, reason: "unknown" });
+  });
+});
+
+/** Geolocalização falsa: o teste empurra leituras e erros na hora que quiser. */
+function fakeWatch() {
+  let onOk: PositionCallback = () => undefined;
+  let onFail: PositionErrorCallback = () => undefined;
+  const cleared: number[] = [];
+  const options: PositionOptions[] = [];
+  const geolocation = {
+    getCurrentPosition: vi.fn(),
+    watchPosition: (ok: PositionCallback, fail?: PositionErrorCallback | null, opts?: PositionOptions) => {
+      onOk = ok;
+      onFail = fail ?? (() => undefined);
+      if (opts) options.push(opts);
+      return 7;
+    },
+    clearWatch: (id: number) => { cleared.push(id); },
+  };
+  return {
+    geolocation, cleared, options,
+    reading: (accuracy: number, latitude = -22.9, longitude = -47.06) => onOk({ coords: { latitude, longitude, accuracy } } as GeolocationPosition),
+    error: (code: number) => onFail({ code } as GeolocationPositionError),
+  };
+}
+
+describe("readBestPositionResult", () => {
+  it("para na hora quando uma leitura já tem a precisão suficiente e solta o GPS", async () => {
+    const fake = fakeWatch();
+    const pending = readBestPositionResult({ geolocation: fake.geolocation });
+    fake.reading(350);
+    fake.reading(18);
+    await expect(pending).resolves.toEqual({ ok: true, position: { latitude: -22.9, longitude: -47.06, accuracy: 18 } });
+    expect(fake.cleared).toEqual([7]);
+  });
+
+  it("sem leitura boa, espera a janela e fica com a mais precisa, não com a última", async () => {
+    vi.useFakeTimers();
+    const fake = fakeWatch();
+    const pending = readBestPositionResult({ geolocation: fake.geolocation, windowMs: 8_000 });
+    fake.reading(400, -22.1, -47.1);
+    fake.reading(60, -22.2, -47.2);
+    fake.reading(150, -22.3, -47.3);
+    await vi.advanceTimersByTimeAsync(7_999);
+    let settled = false;
+    void pending.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    await expect(pending).resolves.toEqual({ ok: true, position: { latitude: -22.2, longitude: -47.2, accuracy: 60 } });
+    expect(fake.cleared).toEqual([7]);
+  });
+
+  it("pede alta precisão e nunca usa posição em cache", async () => {
+    const fake = fakeWatch();
+    const pending = readBestPositionResult({ geolocation: fake.geolocation });
+    fake.reading(5);
+    await pending;
+    expect(fake.options[0]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
+  });
+
+  it("permissão negada falha na hora, sem esperar a janela", async () => {
+    const fake = fakeWatch();
+    const pending = readBestPositionResult({ geolocation: fake.geolocation });
+    fake.error(1);
+    await expect(pending).resolves.toEqual({ ok: false, reason: "denied" });
+    expect(fake.cleared).toEqual([7]);
+  });
+
+  it("um erro passageiro não derruba a leitura se depois chega uma posição", async () => {
+    vi.useFakeTimers();
+    const fake = fakeWatch();
+    const pending = readBestPositionResult({ geolocation: fake.geolocation, windowMs: 8_000 });
+    fake.error(2);
+    fake.reading(45);
+    await vi.advanceTimersByTimeAsync(8_001);
+    await expect(pending).resolves.toEqual({ ok: true, position: { latitude: -22.9, longitude: -47.06, accuracy: 45 } });
+  });
+
+  it("sem nenhuma leitura até o fim da janela devolve o último erro, ou tempo esgotado", async () => {
+    vi.useFakeTimers();
+    const withError = fakeWatch();
+    const first = readBestPositionResult({ geolocation: withError.geolocation, windowMs: 8_000 });
+    withError.error(2);
+    await vi.advanceTimersByTimeAsync(8_001);
+    await expect(first).resolves.toEqual({ ok: false, reason: "unavailable" });
+
+    const silent = fakeWatch();
+    const second = readBestPositionResult({ geolocation: silent.geolocation, windowMs: 8_000 });
+    await vi.advanceTimersByTimeAsync(8_001);
+    await expect(second).resolves.toEqual({ ok: false, reason: "timeout" });
+  });
+
+  it("ignora leitura com coordenada inválida", async () => {
+    vi.useFakeTimers();
+    const fake = fakeWatch();
+    const pending = readBestPositionResult({ geolocation: fake.geolocation, windowMs: 8_000 });
+    fake.reading(3, Number.NaN, -47);
+    fake.reading(90);
+    await vi.advanceTimersByTimeAsync(8_001);
+    await expect(pending).resolves.toEqual({ ok: true, position: { latitude: -22.9, longitude: -47.06, accuracy: 90 } });
+  });
+
+  it("sem watchPosition cai para a leitura única", async () => {
+    const geolocation = { getCurrentPosition: (ok: PositionCallback) => ok({ coords: { latitude: -1, longitude: -2, accuracy: 30 } } as GeolocationPosition) };
+    await expect(readBestPositionResult({ geolocation })).resolves.toEqual({ ok: true, position: { latitude: -1, longitude: -2, accuracy: 30 } });
+  });
+
+  it("informa quando o navegador não tem geolocalização e trata exceção síncrona", async () => {
+    await expect(readBestPositionResult({ geolocation: undefined })).resolves.toEqual({ ok: false, reason: "unsupported" });
+    const broken = { getCurrentPosition: vi.fn(), watchPosition: () => { throw new Error("boom"); }, clearWatch: vi.fn() };
+    await expect(readBestPositionResult({ geolocation: broken })).resolves.toEqual({ ok: false, reason: "unknown" });
   });
 });
 
