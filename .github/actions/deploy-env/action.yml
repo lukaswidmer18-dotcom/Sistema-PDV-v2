@@ -58,3 +58,12 @@ runs:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
       run: node node_modules/cf/bin/cf deploy --prebuilt --mode "$MODE"
+
+    # O ambiente só conta como publicado quando o /api/health informa o commit que acabou de subir (carimbo de versão, APP_VERSION).
+    # Se não informar em ~2 minutos o run fica vermelho com o que foi visto; instabilidade de rede: Re-run failed jobs.
+    - name: Check published version
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        EXPECTED_SHA: ${{ github.sha }}
+      run: node scripts/verifica-versao.mjs --mode "$MODE" --sha "$EXPECTED_SHA"

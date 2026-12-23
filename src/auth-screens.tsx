@@ -8,6 +8,7 @@ import { WaitingReleaseScreen } from "./entry-screens";
 import { browserStorage } from "./promoter-drafts";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { GalnarCredit } from "./galnar-credit";
+import { VersionStamp } from "./version-stamp";
 import { LogIn, ShieldCheck, UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
 import { loginStep, type LoginPayload } from "./second-factor-flow";
@@ -257,6 +258,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
         <footer className="auth-footer">
           <GalnarCredit variant="horizontal" className="auth-credit" />
           © Primor · Sistema de execução no PDV
+          <VersionStamp />
         </footer>
       </section>
     </main>

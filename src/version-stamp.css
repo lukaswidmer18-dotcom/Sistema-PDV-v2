@@ -1,0 +1,7 @@
+/* Carimbo de versão: texto pequeno e discreto, que se pode selecionar e copiar (para mandar numa conversa de suporte). */
+.version-stamp { margin: 0; font-size: .7rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.version-stamp-light { color: var(--pdv-ink-soft); }
+.version-stamp-dark { color: var(--pdv-side-group); }
+.auth-footer .version-stamp { margin: 6px 0 0; }
+.sidebar .sidebar-version { margin: 4px 6px 0; }
+@media (max-width: 760px) { .sidebar .sidebar-version { display: none; } }

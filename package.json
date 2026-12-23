@@ -14,7 +14,8 @@
     "coverage:lista": "node scripts/coverage-gate.mjs lista",
     "check:migrations": "node scripts/check-migrations.mjs",
     "reset:admin": "node scripts/reset-admin-password.mjs",
-    "sync": "node scripts/sync-main.mjs"
+    "sync": "node scripts/sync-main.mjs",
+    "versoes": "node scripts/versoes.mjs"
   },
   "dependencies": {
     "hono": "^5.0.3",

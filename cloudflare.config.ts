@@ -21,6 +21,10 @@ const stagingTurnstileSiteKey = "0x4AAAAAAGrv2db8CEJvMDll";
 // "7 * * * *" = minuto 7 de cada hora, em UTC (fora do minuto 0, que costuma ficar congestionado).
 const stagingScheduledJobs = triggers.scheduled({ schedule: "7 * * * *" });
 
+// Commit que está sendo publicado. O deploy (GitHub Actions) já tem GITHUB_SHA; fora dele (cf dev, build local) cai em "dev", que o
+// /api/health não trata como versão. O arquivo não tem os tipos do Node, por isso o acesso a `process` passa por globalThis.
+const publishedCommit = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GITHUB_SHA || "dev";
+
 export default defineConfig(({ mode }) => {
   const isStaging = mode === "staging";
   const database = isStaging ? stagingDatabase : productionDatabase;
@@ -43,6 +47,8 @@ export default defineConfig(({ mode }) => {
         // Ambiente declarado nos dois lados: o /api/health devolve este valor e o app mostra a faixa "Homologação" só no staging.
         // Homologação e produção têm bancos, Masters e Empresas separados; a faixa evita configurar um achando que é o outro.
         APP_ENV: bindings.text(isStaging ? "staging" : "production"),
+        // Versão publicada (commit). Mostra em qual versão cada ambiente está: /api/health, carimbo na tela e `npm run versoes`.
+        APP_VERSION: bindings.text(publishedCommit),
         // Limite por IP no login (ticket 03 de acesso-e-termo): 30 tentativas por minuto e por IP, separado para pessoas e Master.
         // Camada a mais, não o único freio: o bloqueio por nome digitado e o Turnstile vivem no banco (docs/runbooks/bloqueio-de-login.md).
         // O `namespace` é um número da conta Cloudflare; um por ambiente para os contadores não se misturarem.

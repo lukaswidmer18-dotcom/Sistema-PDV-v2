@@ -26,6 +26,48 @@ export function titleWithEnvironment(title: string, banner: string | null): stri
 }
 
 /**
+ * Versão publicada: o deploy grava o commit em APP_VERSION e o /api/health devolve os 7 primeiros caracteres.
+ * Só aceita commit (7 a 40 caracteres hexadecimais); qualquer outra coisa (vazio, "dev" do desenvolvimento local, texto solto) vira null,
+ * para nunca ecoar na resposta nem na tela um valor que não seja uma versão.
+ */
+export function normalizeVersion(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = value.trim().match(/^[0-9a-f]{7,40}$/i);
+  return match ? match[0].slice(0, 7).toLowerCase() : null;
+}
+
+export interface EnvironmentInfo {
+  environment: EnvironmentName;
+  version: string | null;
+}
+
+const ENVIRONMENT_LABELS: Record<EnvironmentName, string> = { production: "Produção", staging: "Homologação" };
+
+/** Ambiente e versão lidos do /api/health, ou null quando a resposta não é um objeto. Worker antigo (sem version) vem com versão null. */
+export function environmentInfo(health: unknown): EnvironmentInfo | null {
+  if (typeof health !== "object" || health === null) return null;
+  const { environment, version } = health as { environment?: unknown; version?: unknown };
+  return { environment: normalizeEnvironment(environment), version: normalizeVersion(version) };
+}
+
+/** Texto do carimbo ("Produção · versão 93a647f"), ou null quando não há versão para mostrar. */
+export function versionStampText(info: EnvironmentInfo | null): string | null {
+  if (!info || !info.version) return null;
+  return `${ENVIRONMENT_LABELS[info.environment]} · versão ${info.version}`;
+}
+
+/** Lê o /api/health. Sem rede, com erro ou com corpo inválido devolve null: o carimbo é uma ajuda e nunca atrapalha o app (que abre offline). */
+export async function loadEnvironmentInfo(fetcher: typeof fetch = fetch): Promise<EnvironmentInfo | null> {
+  try {
+    const response = await fetcher("/api/health", { cache: "no-store" });
+    if (!response.ok) return null;
+    return environmentInfo(await response.json());
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Pergunta ao Worker em que ambiente está. Sem rede ou com resposta inválida, não há faixa:
  * o aviso é uma ajuda e nunca pode atrapalhar a abertura do app (que funciona offline).
  */
