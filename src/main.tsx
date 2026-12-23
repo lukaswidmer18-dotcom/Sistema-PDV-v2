@@ -18,6 +18,7 @@ import { SyncOnlyScreen } from "./entry-screens";
 import { MasterChangePasswordScreen, MasterLoginScreen, type MasterUser } from "./master-auth-screens";
 import { PromoterApp } from "./promoter-app";
 import { AdminApp } from "./admin-app";
+import { EnvironmentBanner } from "./environment-banner";
 import { createRoot } from "react-dom/client";
 import { browserServiceWorkerHost, registerServiceWorker } from "./offline-shell";
 
@@ -244,12 +245,17 @@ function App() {
 
 function Root() {
   const match = window.location.pathname.match(/^\/solicitar-degustacao\/([0-9a-f-]{36})(\/minhas)?\/?$/i);
-  return match ? (
-    <Suspense fallback={<LoadingScreen />}>
-      <DegustationPublic companyId={match[1]} history={Boolean(match[2])} />
-    </Suspense>
-  ) : (
-    <App />
+  return (
+    <>
+      <EnvironmentBanner />
+      {match ? (
+        <Suspense fallback={<LoadingScreen />}>
+          <DegustationPublic companyId={match[1]} history={Boolean(match[2])} />
+        </Suspense>
+      ) : (
+        <App />
+      )}
+    </>
   );
 }
 

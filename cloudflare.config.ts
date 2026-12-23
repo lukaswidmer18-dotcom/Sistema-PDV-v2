@@ -40,6 +40,9 @@ export default defineConfig(({ mode }) => {
         // Fotos da Visita no R2 (docs/runbooks/fotos-no-r2.md): o código já usa o binding `PHOTOS` quando ele existe e, sem ele, grava na D1.
         // Depois de habilitar o R2 na conta (ticket 18) e criar os buckets, acrescentar aqui `PHOTOS: bindings.r2({ name: ... })`, um bucket por ambiente.
         DB: bindings.d1(database),
+        // Ambiente declarado nos dois lados: o /api/health devolve este valor e o app mostra a faixa "Homologação" só no staging.
+        // Homologação e produção têm bancos, Masters e Empresas separados; a faixa evita configurar um achando que é o outro.
+        APP_ENV: bindings.text(isStaging ? "staging" : "production"),
         // Limite por IP no login (ticket 03 de acesso-e-termo): 30 tentativas por minuto e por IP, separado para pessoas e Master.
         // Camada a mais, não o único freio: o bloqueio por nome digitado e o Turnstile vivem no banco (docs/runbooks/bloqueio-de-login.md).
         // O `namespace` é um número da conta Cloudflare; um por ambiente para os contadores não se misturarem.

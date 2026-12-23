@@ -1,0 +1,13 @@
+/* Faixa de homologação: Carbon com borda Swiss Red, para não se confundir com o aviso âmbar (.recovery-notice). Só existe no staging. */
+.environment-banner {
+  margin: 0;
+  padding: 6px 12px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--pdv-pill-bg);
+  color: var(--pdv-pill-ink);
+  border-bottom: var(--pdv-bw) solid var(--pdv-primary);
+}
