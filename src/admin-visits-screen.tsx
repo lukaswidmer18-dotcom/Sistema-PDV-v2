@@ -1,30 +1,69 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { type Visit } from "./app-types";
 import { formatDate, requestJson, visitStatusLabel } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { AdminLunchPanel } from "./admin-lunch-panel";
 import { VisitDetailPanel } from "./visit-detail-panel";
+import { VisitFilterBar, type PromoterOption } from "./visit-filter-bar";
+import { EMPTY_VISIT_FILTERS, changeVisitFilters, hasActiveVisitFilters, parseStoredVisitFilters, visitFiltersProblem, visitsQuery, type VisitFilterState } from "./visit-filters-model";
+import { usePersistedState } from "./use-persisted-state";
 
-export function VisitsScreen() {
+/** Filtros e página guardados por usuário (12 h): sobrevivem à troca de menu, ao F5 e a reabrir o navegador. */
+export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canPickPromoter: boolean }) {
+  const [filters, setFilters] = usePersistedState<VisitFilterState>(userId, "visitas-admin", EMPTY_VISIT_FILTERS, parseStoredVisitFilters);
+  const [promoters, setPromoters] = useState<PromoterOption[]>([]);
   const [rows, setRows] = useState<Visit[]>([]);
-  const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Visit | null>(null);
+  const page = filters.page;
+  const change = useCallback((next: Partial<VisitFilterState>) => setFilters((current) => changeVisitFilters(current, next)), [setFilters]);
+  const clear = useCallback(() => setFilters(EMPTY_VISIT_FILTERS), [setFilters]);
+  const problem = visitFiltersProblem(filters);
+  const query = visitsQuery(filters);
   useEffect(() => {
+    if (!canPickPromoter) return;
+    let current = true;
+    requestJson<{ promoters: Array<{ id: string; username: string }> }>("/api/promoters")
+      .then((data) => {
+        if (current) setPromoters(data.promoters.map((promoter) => ({ id: promoter.id, name: promoter.username })));
+      })
+      .catch(() => {
+        if (current) setPromoters([]);
+      });
+    return () => {
+      current = false;
+    };
+  }, [canPickPromoter]);
+  useEffect(() => {
+    if (problem) {
+      setRows([]);
+      setHasMore(false);
+      setLoading(false);
+      return;
+    }
     let current = true;
     setLoading(true);
-    requestJson<{ visits: Visit[]; hasMore: boolean }>(`/api/visits?audit=1&page=${page}&pageSize=50`)
+    requestJson<{ visits: Visit[]; hasMore: boolean }>(query)
       .then((data) => {
         if (current) {
+          if (data.visits.length === 0 && page > 1) {
+            // A página guardada deixou de existir (poucas visitas hoje): volta uma.
+            setFilters((state) => ({ ...state, page: Math.max(1, state.page - 1) }));
+            return;
+          }
           setRows(data.visits);
           setHasMore(data.hasMore);
           setError("");
         }
       })
       .catch((e) => {
-        if (current) setError(e instanceof Error ? e.message : "Erro ao carregar visitas");
+        if (current) {
+          setRows([]);
+          setHasMore(false);
+          setError(e instanceof Error ? e.message : "Erro ao carregar visitas");
+        }
       })
       .finally(() => {
         if (current) setLoading(false);
@@ -32,10 +71,11 @@ export function VisitsScreen() {
     return () => {
       current = false;
     };
-  }, [page]);
+  }, [query, problem, page, setFilters]);
   return (
     <section className="panel data-panel">
       <PanelHeading eyebrow="Operação de campo" title="Visitas" />
+      <VisitFilterBar filters={filters} promoters={promoters} onChange={change} onClear={clear} />
       <ErrorNotice error={error} />
       <div className="table-wrap">
         {loading && !rows.length ? (
@@ -93,19 +133,25 @@ export function VisitsScreen() {
             </tbody>
           </table>
         )}
-        {!loading && !rows.length ? <EmptyState title="Nenhuma visita" description="As visitas dos promotores aparecerão aqui." /> : null}
+        {!loading && !rows.length && !problem ? (
+          hasActiveVisitFilters(filters) ? (
+            <EmptyState title="Nenhuma visita com esses filtros" description="Mude ou limpe os filtros para ver outras visitas." />
+          ) : (
+            <EmptyState title="Nenhuma visita" description="As visitas dos promotores aparecerão aqui." />
+          )
+        ) : null}
       </div>
       <nav className="pagination-controls" aria-label="Páginas de visitas">
         <button
           className="ghost-button"
           type="button"
-          onClick={() => setPage((current) => Math.max(1, current - 1))}
+          onClick={() => change({ page: Math.max(1, page - 1) })}
           disabled={page === 1 || loading}
         >
           Anterior
         </button>
         <span>Página {page}</span>
-        <button className="ghost-button" type="button" onClick={() => setPage((current) => current + 1)} disabled={!hasMore || loading}>
+        <button className="ghost-button" type="button" onClick={() => change({ page: page + 1 })} disabled={!hasMore || loading}>
           Próxima
         </button>
       </nav>

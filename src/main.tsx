@@ -5,6 +5,7 @@ import { roleIsPromoter, type User } from "./app-types";
 import { forgetPromoter, offlinePromoterSession, rememberPromoter } from "./offline-session";
 import { startUpdateWatch } from "./app-update";
 import { browserStorage } from "./promoter-drafts";
+import { clearPersistedFilters } from "./persisted-filters";
 import { requestJson } from "./app-helpers";
 import { isNetworkFailure, onSessionExpired, SESSION_EXPIRED_MESSAGE } from "./api-client";
 import { clearFieldPackage, readFieldPackage } from "./field-package";
@@ -112,6 +113,7 @@ function App() {
     } catch {
       /* Clear local view even if server is unavailable. */
     } finally {
+      if (leaving) clearPersistedFilters(browserStorage(), leaving.id);
       if (leaving && roleIsPromoter(leaving.role)) {
         forgetPromoter(browserStorage());
         clearFieldPackage(leaving.id).catch(() => undefined);

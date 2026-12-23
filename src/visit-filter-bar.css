@@ -1,0 +1,7 @@
+.visit-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0 0; }
+.visit-filters label { display: grid; flex: 1 1 150px; gap: 6px; color: var(--pdv-ink); font-size: .74rem; font-weight: 800; }
+.visit-filters .visit-filters-search { flex: 2 1 220px; }
+.visit-filters input, .visit-filters select { min-height: 44px; padding: 8px 10px; border: 2px solid var(--pdv-line); color: var(--pdv-ink); background: var(--pdv-card); font: inherit; font-weight: 500; }
+.visit-filters input:focus-visible, .visit-filters select:focus-visible { outline: 3px solid var(--pdv-focus); outline-offset: 3px; }
+.visit-filters .ghost-button { min-height: 44px; }
+.visit-filters-problem { flex-basis: 100%; margin: 0; }
