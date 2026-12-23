@@ -9,6 +9,7 @@ import {
   FileText,
   LayoutDashboard,
   MapPin,
+  MessageSquareText,
   Package,
   Route,
   ShieldCheck,
@@ -27,6 +28,7 @@ export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; grou
   { label: "Campos dos Formulários", icon: SlidersHorizontal, group: "Operação de campo" },
   { label: "GPS", icon: MapPin, group: "Operação de campo" },
   { label: "Revisão", icon: AlertTriangle, group: "Operação de campo" },
+  { label: "Justificativas", icon: MessageSquareText, group: "Operação de campo" },
   { label: "PDVs", icon: Store, group: "Cadastros" },
   { label: "Produtos", icon: Package, group: "Cadastros" },
   { label: "Regiões", icon: MapPin, group: "Cadastros" },
@@ -42,7 +44,7 @@ export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; grou
 ];
 
 const DIRECTORATE_SCREENS: readonly Screen[] = ["Resumo", "Desempenho", "PDVs em atraso", "Auditoria"];
-const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Visitas", "Revisão", "Desempenho", "PDVs em atraso", "Conteúdo"];
+const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Visitas", "Revisão", "Justificativas", "Desempenho", "PDVs em atraso", "Conteúdo"];
 
 /** Itens do menu de cada perfil. A Diretoria não tem Conteúdo; o Supervisor tem, só nas Regiões dele (o servidor limita os dados). */
 export function visibleNavItems(role: Role): typeof navItems {

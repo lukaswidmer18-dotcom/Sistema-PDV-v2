@@ -36,6 +36,7 @@ import { parsePdvClass } from "./visit-frequency";
 import { createDeviceRoutes } from "./device-routes";
 import { createConsentRoutes } from "./consent-routes";
 import { createLunchRoutes } from "./lunch-routes";
+import { createJustificationRoutes } from "./stop-justification-routes";
 import { hasOpenLunch, isLunchEnabled, lunchOfJourney } from "./lunch";
 import { createCompanySwitchRoutes } from "./company-switch-routes";
 import { routeBuildRefusal } from "./route-builder-policy";
@@ -2445,6 +2446,7 @@ app.route("/", createConsentRoutes<{ Bindings: Bindings; Variables: { companyDb?
 app.route("/", createLunchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createCompanySwitchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createJustificationRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

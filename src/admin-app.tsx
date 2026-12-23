@@ -26,6 +26,7 @@ const ContentScreen = lazy(() => import("./content-screen").then((module) => ({ 
 
 const OverdueScreen = lazy(() => import("./overdue-screen").then((module) => ({ default: module.OverdueScreen })));
 
+const JustificationsScreen = lazy(() => import("./justifications-screen").then((module) => ({ default: module.JustificationsScreen })));
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
 
 const DegustationScreen = lazy(() => import("./degustation-screen").then((module) => ({ default: module.DegustationScreen })));
@@ -89,6 +90,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     if (screen === "PDVs em atraso") return <OverdueScreen aggregateOnly={user.role === "diretoria"} canEdit={roleIsAdmin(user.role)} />;
     if (screen === "Conteúdo" && user.role !== "diretoria") return <ContentScreen />;
     if (screen === "Revisão") return <ReviewScreen />;
+    if (screen === "Justificativas") return <JustificationsScreen />;
     if (screen === "Degustação") return <DegustationScreen companyId={user.companyId} canDecide={roleIsAdmin(user.role)} />;
     if (screen === "Visitas") return <VisitsScreen />;
     if (screen === "GPS" && roleIsAdmin(user.role)) return <GpsScreen />;
