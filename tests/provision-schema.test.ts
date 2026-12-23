@@ -1,3 +1,4 @@
+import { constants } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { OPERATIONAL_SCHEMA, describeMissingSchema, diffSchema, missingOperationalSchema } from "../src/operational-schema";
 import { createAppHarness, type AppHarness } from "./app-harness";
@@ -24,6 +25,14 @@ describe("esquema operacional exigido", () => {
     const missing = await missingOperationalSchema(d1);
     expect(missing).toEqual(expect.arrayContaining(["form_field_configs", "checklist_items.active"]));
     expect(missing).not.toContain("users");
+  });
+
+  it("no D1 real a tabela interna _cf_KV é protegida: a leitura do esquema não pode tocar nela", async () => {
+    const { sqlite, d1 } = createTestDatabase();
+    sqlite.exec("CREATE TABLE _cf_KV (key TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID");
+    // O D1 recusa (SQLITE_AUTH) qualquer leitura de _cf_KV, inclusive pragma_table_info; o autorizador reproduz isso.
+    sqlite.setAuthorizer((_action, arg1, arg2) => (arg1 === "_cf_KV" || arg2 === "_cf_KV" ? constants.SQLITE_DENY : constants.SQLITE_OK));
+    expect(await missingOperationalSchema(d1)).toEqual([]);
   });
 
   it("diffSchema é puro e separa tabela inteira de coluna", () => {

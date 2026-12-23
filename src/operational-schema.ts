@@ -69,10 +69,15 @@ export function diffSchema(required: SchemaSpec, present: ReadonlyMap<string, Re
   return missing;
 }
 
-/** Lê tabelas e colunas do banco numa só consulta (SQLite/D1: `pragma_table_info` por tabela) e compara com o exigido. */
+/**
+ * Lê tabelas e colunas do banco numa só consulta (SQLite/D1: `pragma_table_info` por tabela) e compara com o exigido.
+ * Fica de fora o que é do próprio SQLite/Cloudflare (`sqlite_*`, `_cf_*`): o D1 recusa com SQLITE_AUTH qualquer leitura
+ * de `_cf_KV`, e varrê-la derrubava a validação inteira em banco real (nos testes, que não têm essa tabela, passava).
+ */
 export async function missingOperationalSchema(db: D1Database, required: SchemaSpec = OPERATIONAL_SCHEMA): Promise<string[]> {
   const rows = await db.prepare(`SELECT m.name AS table_name, p.name AS column_name
-    FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table'`).all<{ table_name: string; column_name: string }>();
+    FROM sqlite_master m JOIN pragma_table_info(m.name) p
+    WHERE m.type='table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`).all<{ table_name: string; column_name: string }>();
   const present = new Map<string, Set<string>>();
   for (const row of rows.results) {
     const columns = present.get(row.table_name) ?? new Set<string>();
