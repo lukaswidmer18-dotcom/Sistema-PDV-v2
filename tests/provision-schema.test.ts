@@ -61,6 +61,17 @@ describe("POST /api/master/companies/:id/provision", () => {
     expect(result.status).toBe(409);
   });
 
+  it("sem o binding no Worker publicado, diz o que falta e que os ambientes não compartilham Empresas", async () => {
+    h.control.sqlite.exec("UPDATE companies SET d1_provisioned=0 WHERE id='c1'");
+    delete h.env[h.binding];
+    const result = await h.request("/api/master/companies/c1/provision", { method: "POST", masterToken: master });
+    expect(result.status).toBe(409);
+    expect(result.json.code).toBe("company_binding_missing");
+    expect(result.json.error).toContain("db/company-databases.json");
+    expect(result.json.error).toContain("Homologação e produção não compartilham");
+    expect(h.control.sqlite.prepare("SELECT d1_provisioned AS p FROM companies WHERE id='c1'").get()).toEqual({ p: 0 });
+  });
+
   it("exige sessão Master", async () => {
     expect((await h.request("/api/master/companies/c1/provision", { method: "POST" })).status).toBe(401);
   });

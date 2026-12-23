@@ -523,7 +523,7 @@ app.post("/master/companies/:id/provision", async (c) => {
   const companyId=c.req.param("id");const company=await c.env.DB.prepare("SELECT id,customer_id,name FROM companies WHERE id=?1").bind(companyId).first<{id:string;customer_id:string|null;name:string}>();
   if(!company)return c.json({error:"Empresa não encontrada"},404);
   const binding=companyBindingName(companyId);const db=c.env[binding] as D1Database|undefined;
-  if(!db||typeof db.prepare!=="function")return c.json({error:"Binding da Empresa não está incluído nesta versão do Worker"},409);
+  if(!db||typeof db.prepare!=="function")return c.json({error:"Este ambiente ainda não tem o banco desta Empresa no Worker publicado. Falta criar o banco, registrá-lo em db/company-databases.json e publicar (docs/runbooks/acesso-master-central.md). Homologação e produção não compartilham Empresas nem bancos.",code:"company_binding_missing"},409);
   let missing:string[];
   try{missing=await missingOperationalSchema(db);}catch{return c.json({error:"Banco da Empresa não pôde ser lido para conferir o esquema"},409);}
   if(missing.length)return c.json({error:describeMissingSchema(missing),missing},409);
