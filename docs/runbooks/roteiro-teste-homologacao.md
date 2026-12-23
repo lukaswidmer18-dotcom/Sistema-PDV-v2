@@ -1,6 +1,6 @@
 # Roteiro de teste na homologação (prontidão para teste real)
 
-Ambiente: https://sistema-pdv-v2-staging.lukaswidmer18.workers.dev (Worker `sistema-pdv-v2-staging`). Só dados fictícios. **Nunca publique em produção a partir deste roteiro.**
+Ambiente: https://sistema-pdv-v2-staging.lukaswidmer18.workers.dev (Worker `sistema-pdv-v2-staging`). Só dados fictícios. **Nunca publique em produção a partir deste roteiro.** Desde 23/12/2026 a homologação não recebe a `main` sozinha (`docs/runbooks/publicacao-automatica.md`): o que está aqui é a última publicação manual.
 
 Credenciais não ficam no repositório. Para entrar como Admin da homologação, use a senha do responsável ou redefina com `npm run reset:admin -- --mode staging` (`docs/runbooks/resetar-acesso-admin.md`). O Promotor de teste é criado/ajustado pelo Admin em Promotores.
 
