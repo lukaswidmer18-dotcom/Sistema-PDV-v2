@@ -133,7 +133,7 @@ export function MasterLoginScreen({
         ) : null}
         {showRecovery ? (
           <p className="lede compact">
-            Peca a outro Master para gerar um codigo temporario. Informe seu nome e use o codigo neste campo de senha; depois o sistema
+            Peca ao dono da plataforma para gerar um codigo temporario. Informe seu nome e use o codigo neste campo de senha; depois o sistema
             pedira uma nova senha.
           </p>
         ) : null}

@@ -274,6 +274,33 @@ describe("Master: equipe", () => {
     expect(attempts).toEqual([{ who: pedro.id }, { who: pedro.id }]);
   });
 
+  it("só o dono redefine senhas: um Master que não é o dono recebe 403 até para outro colega", async () => {
+    const owner = await readyMaster();
+    const pedro = await colleagueSession(owner);
+    const rita = await colleagueSession(owner, "Rita Suporte", "rita@exemplo.com");
+    const reset = (token: string, id: string) => h.request(`/api/master/team/${id}/reset-password`, { method: "POST", masterToken: token });
+    const hashOf = (id: string) => h.control.sqlite.prepare("SELECT password_hash FROM master_users WHERE id=?").get(id);
+    const before = hashOf(rita.id);
+
+    const blocked = await reset(pedro.token, rita.id);
+    expect(blocked.status).toBe(403);
+    expect(blocked.json.error).toMatch(/dono da plataforma/i);
+    expect(blocked.json.temporaryPassword).toBeUndefined();
+    expect(hashOf(rita.id)).toEqual(before);
+    expect((await h.request("/api/master/me", { masterToken: rita.token })).status).toBe(200);
+    expect(h.control.sqlite.prepare("SELECT master_user_id AS who FROM master_audit_log WHERE action='master.user.protected_attempt'").all()).toEqual([{ who: pedro.id }]);
+
+    // a própria conta: 409 com a orientação certa para cada papel, sem contar como tentativa bloqueada
+    expect((await reset(pedro.token, pedro.id)).json.error).toMatch(/dono da plataforma para redefinir a sua senha/i);
+    expect((await reset(owner.token, owner.id)).status).toBe(409);
+
+    // o dono redefine e a sessão da pessoa cai
+    const done = await reset(owner.token, rita.id);
+    expect(done.status).toBe(200);
+    expect(done.json.temporaryPassword).toMatch(/^[A-Za-z0-9]{10}$/);
+    expect((await h.request("/api/master/me", { masterToken: rita.token })).status).toBe(401);
+  });
+
   it("o dono desativa qualquer colega e a sessão do colega cai na hora (botão de pânico)", async () => {
     const owner = await readyMaster();
     const colleague = await colleagueSession(owner);

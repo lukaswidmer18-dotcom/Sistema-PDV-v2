@@ -47,10 +47,11 @@ describe("botões da Equipe Master", () => {
     expect(teamRowActions(inactive, owner.id, true)).toEqual({ canToggle: true, canReset: false });
   });
 
-  it("quem não é o dono não vê Ativar nem Desativar em ninguém, só Redefinir senha de colega ativo", () => {
+  it("quem não é o dono não vê botão nenhum em ninguém: nem Ativar, nem Desativar, nem Redefinir senha", () => {
     const other = { id: "outro", active: 1, is_owner: 0 };
-    expect(teamRowActions(colleague, other.id, false)).toEqual({ canToggle: false, canReset: true });
+    expect(teamRowActions(colleague, other.id, false)).toEqual({ canToggle: false, canReset: false });
     expect(teamRowActions(inactive, other.id, false)).toEqual({ canToggle: false, canReset: false });
+    expect(teamRowActions(owner, other.id, false)).toEqual({ canToggle: false, canReset: false });
   });
 
   it("ninguém vê botões na linha do dono, nem o próprio dono", () => {

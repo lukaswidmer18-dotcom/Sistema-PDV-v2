@@ -10,7 +10,7 @@ Ticket 03 de `acesso-e-termo`. Vale para o login das pessoas (`POST /api/login`,
 | 3º erro na janela de 15 min | A **próxima** tentativa só segue com Turnstile válido. Sem o token: `403 turnstile_required`, com a chave do widget; a tela mostra o widget. Essa tentativa não conta como erro (a senha nem foi conferida). |
 | 5º erro na janela | A conta fica **bloqueada por 15 minutos**. Durante o bloqueio até a senha certa recebe o mesmo `401` genérico, sem cookie. O bloqueio expira sozinho. |
 | Login correto | O contador volta a zero. |
-| Admin redefine a senha de alguém | Destrava na hora e derruba as sessões (já fazia). Para o Master, outro Master redefine a senha dele. |
+| Admin redefine a senha de alguém | Destrava na hora e derruba as sessões (já fazia). Para o Master, o dono da plataforma redefine a senha dele. |
 | Usuário desativado | As sessões caem (já fazia, ao sincronizar a conta). |
 | Mais de 30 tentativas por minuto do mesmo IP | `429 too_many_requests` com `Retry-After: 60`, antes de olhar nome ou senha. |
 
@@ -45,7 +45,7 @@ Turnstile fora do ar (a Cloudflare não responde) tem o mesmo efeito para quem j
 
 ## Quando alguém reclama que não consegue entrar
 
-1. Peça para aguardar 15 minutos (o bloqueio expira sozinho) **ou** o Admin redefine a senha dela (destrava na hora). Para o Master, outro Master redefine.
+1. Peça para aguardar 15 minutos (o bloqueio expira sozinho) **ou** o Admin redefine a senha dela (destrava na hora). Para o Master, o dono da plataforma redefine.
 2. A mensagem na tela é a mesma de senha errada, de propósito.
 3. Se aparecer "A verificação de segurança está indisponível", é Turnstile fora do ar ou não configurado no ambiente (ver acima).
 4. Não existe tela nem rota só para destravar; redefinir a senha é o caminho.
