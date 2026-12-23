@@ -24,7 +24,7 @@ Na Central do ambiente, cadastre um Cliente e uma Empresa. Para cada Empresa:
 2. Registre o binding no repositório: `node scripts/register-company-d1.mjs <production|staging> <COMPANY_ID> <D1_NAME> <D1_ID>`. O `COMPANY_ID` é o da Central do **mesmo** ambiente. Revise `db/company-databases.json`.
 3. Crie o esquema: `node scripts/migrate-d1.mjs --mode <production|staging>`. Só aplica o que falta, banco de controle primeiro; os bancos que já estão em dia aparecem como "em dia".
 4. Insira o espelho local da Empresa no D1 operacional, com os IDs e nomes exatos da Central: `INSERT INTO customers (id,name) VALUES ('legacy-' || '<CUSTOMER_ID>','<CUSTOMER_NAME>');` e `INSERT INTO companies (id,name,customer_id) VALUES ('<COMPANY_ID>','<COMPANY_NAME>','legacy-' || '<CUSTOMER_ID>');`. Os dois usam o **ID do Cliente** (a Empresa referencia o Cliente espelho; usar o ID da Empresa no primeiro comando quebra a chave estrangeira).
-5. Faça commit e PR do `db/company-databases.json`. O merge publica na homologação e depois em produção; o binding só passa a existir no Worker depois desse deploy.
+5. Faça commit e PR do `db/company-databases.json`. O merge publica em produção (a homologação só recebe por publicação manual, ver `publicacao-automatica.md`); o binding só passa a existir no Worker depois desse deploy.
 6. Na Central Master do ambiente, selecione **Validar banco**. A API confere binding, tabelas e Empresa local antes de marcar o banco como pronto. Sem o passo 5 publicado ela recusa com "Binding da Empresa não está incluído nesta versão do Worker".
 7. Crie o primeiro Admin e, depois, habilite o suporte para a Empresa.
 

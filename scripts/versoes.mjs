@@ -1,4 +1,4 @@
-// Mostra, lado a lado, a versão da main e a que homologação e produção estão rodando: `npm run versoes`.
+// Mostra, lado a lado, a versão da main e a que a produção está rodando: `npm run versoes`. Com `--homologacao`, inclui também a homologação (que só muda por publicação manual).
 // Responde "o que eu fiz já está em produção?" sem abrir o GitHub. Só lê (git fetch, git log e o /api/health dos ambientes); não altera nada.
 // Mudança só de documentação (docs/**, .scratch/**, *.md) não publica (deploy.yml); por isso "em dia" ignora esses commits.
 // Com --strict, sai com código 1 se algum ambiente não estiver em dia (para usar em automação).
@@ -9,8 +9,9 @@ const HEALTH_TIMEOUT_MS = 10_000;
 const FETCH_TIMEOUT_MS = 25_000;
 // Mesmos caminhos que o deploy.yml ignora: só o que muda código ou configuração conta como "publicação".
 const CODE_ONLY = ["--", ".", ":(exclude)docs", ":(exclude).scratch", ":(exclude,glob)**/*.md"];
+// A main publica só em produção (deploy.yml); a homologação entra na conferência apenas quando pedida.
 const ENVIRONMENTS = [
-  { label: "homologação", mode: "staging" },
+  ...(process.argv.includes("--homologacao") ? [{ label: "homologação", mode: "staging" }] : []),
   { label: "produção", mode: "production" },
 ];
 
@@ -64,7 +65,7 @@ async function main() {
     if (row.missing) console.log(`\nAinda não está em ${row.label}:\n${row.missing}`);
   }
   const allCurrent = rows.every((row) => row.status === "em-dia");
-  console.log(allCurrent ? "\nTudo que está na main (com código) já está publicado nos dois ambientes." : "\nHá ambiente fora de dia ou sem informação: veja as linhas acima.");
+  console.log(allCurrent ? `\nTudo que está na main (com código) já está publicado ${rows.length > 1 ? "nos dois ambientes" : "em produção"}.` : "\nHá ambiente fora de dia ou sem informação: veja as linhas acima.");
   return process.argv.includes("--strict") && !allCurrent ? 1 : 0;
 }
 

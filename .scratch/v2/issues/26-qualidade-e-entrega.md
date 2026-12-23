@@ -68,6 +68,14 @@ O dono do produto decidiu, para não ter versões diferentes entre ambientes e m
 - **Implementação:** `.github/workflows/deploy.yml`, a ação `.github/actions/deploy-env`, `scripts/migrate-d1.mjs` e a trava `npm run check:migrations` (da migration 0049 em diante, comando que apaga ou renomeia exige a linha `-- destructive-ok: <motivo>`). Os segredos da Cloudflare ficam nos Environments `staging` e `production` do GitHub, presos ao ramo `main`, e a `main` precisa estar protegida antes de criá-los; passo a passo em `docs/runbooks/publicacao-automatica.md`. Sem os segredos o deploy falha e os checks seguem normais. Revisão de segurança independente feita antes do PR.
 - **Dados reais:** a regra não muda o aviso do mapa: produção ainda não está pronta para dados reais de Promotores (tickets 16 e 19 pendentes).
 
+### Revisão de 23/12/2026: a main publica direto em produção, sem homologação
+
+O dono do produto pediu que todas as atualizações vão para produção e não para homologação. Isto **revisa** o fluxo da revisão de 21/12/2026: o degrau de homologação sai do caminho. O resto continua valendo (PR com checks verdes, migração antes do Worker, controle primeiro, token só nos segredos do GitHub).
+
+- **Fluxo:** push na `main` → checks → produção (migrations, build, deploy e conferência do carimbo de versão). Check ou migration que falha impede o deploy. A homologação (`sistema-pdv-v2-staging`) não recebe mais a `main` sozinha; só por publicação manual (`docs/runbooks/publicacao-automatica.md`).
+- **O que se perde a mais:** o ensaio das migrations no banco de homologação antes de tocar a produção. Migração que muda ou remove dado: ensaiar à mão na homologação antes do merge, além da regra de expandir e contrair. O rollback do Worker continua não desfazendo o banco.
+- **Implementação:** `.github/workflows/deploy.yml` (job `staging` removido; `production` depende só de `verify`) e `scripts/versoes.mjs` (compara só com produção; `--homologacao` inclui a outra).
+
 ### Pendências e riscos registrados
 
 - **Pipeline não testado.** O fluxo do item 8 (deploy por Actions em `workers.dev`, `migrations apply --remote` em 2 bancos, migração que falha, `wrangler rollback`, restauração por Time Travel) e o escopo mínimo do token da Cloudflare só se confirmam com teste real: vai para o teste 9 do ticket 17.
