@@ -36,23 +36,29 @@ describe("aviso da senha provisória", () => {
   });
 });
 
-/** O dono da plataforma (primeiro Master) não pode ser desativado nem ter a senha redefinida por outro Master; o servidor também recusa. */
+/** Só o dono da plataforma (primeiro Master) ativa e desativa contas Master, e ninguém redefine a senha dele; o servidor também recusa. */
 describe("botões da Equipe Master", () => {
   const owner = { id: "dono", active: 1, is_owner: 1 };
   const colleague = { id: "colega", active: 1, is_owner: 0 };
   const inactive = { id: "inativo", active: 0, is_owner: 0 };
 
   it("o dono vê Desativar e Redefinir senha em qualquer colega, e Ativar em quem está desativado", () => {
-    expect(teamRowActions(colleague, owner.id)).toEqual({ canToggle: true, canReset: true });
-    expect(teamRowActions(inactive, owner.id)).toEqual({ canToggle: true, canReset: false });
+    expect(teamRowActions(colleague, owner.id, true)).toEqual({ canToggle: true, canReset: true });
+    expect(teamRowActions(inactive, owner.id, true)).toEqual({ canToggle: true, canReset: false });
+  });
+
+  it("quem não é o dono não vê Ativar nem Desativar em ninguém, só Redefinir senha de colega ativo", () => {
+    const other = { id: "outro", active: 1, is_owner: 0 };
+    expect(teamRowActions(colleague, other.id, false)).toEqual({ canToggle: false, canReset: true });
+    expect(teamRowActions(inactive, other.id, false)).toEqual({ canToggle: false, canReset: false });
   });
 
   it("ninguém vê botões na linha do dono, nem o próprio dono", () => {
-    expect(teamRowActions(owner, colleague.id)).toEqual({ canToggle: false, canReset: false });
-    expect(teamRowActions(owner, owner.id)).toEqual({ canToggle: false, canReset: false });
+    expect(teamRowActions(owner, colleague.id, false)).toEqual({ canToggle: false, canReset: false });
+    expect(teamRowActions(owner, owner.id, true)).toEqual({ canToggle: false, canReset: false });
   });
 
   it("ninguém vê botões na própria linha", () => {
-    expect(teamRowActions(colleague, colleague.id)).toEqual({ canToggle: false, canReset: false });
+    expect(teamRowActions(colleague, colleague.id, false)).toEqual({ canToggle: false, canReset: false });
   });
 });

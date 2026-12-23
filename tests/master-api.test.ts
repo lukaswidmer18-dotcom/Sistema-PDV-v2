@@ -204,8 +204,8 @@ describe("Master: equipe", () => {
   });
 
   /** Colega Master pronto para operar (senha já trocada, autenticador verificado), criado pelo dono. */
-  async function colleagueSession(owner: { token: string }) {
-    const created = await h.request("/api/master/team", { method: "POST", masterToken: owner.token, body: { username: "Pedro Suporte", email: "pedro@exemplo.com" } });
+  async function colleagueSession(owner: { token: string }, username = "Pedro Suporte", email = "pedro@exemplo.com") {
+    const created = await h.request("/api/master/team", { method: "POST", masterToken: owner.token, body: { username, email } });
     expect(created.status).toBe(201);
     const id = created.json.id as string;
     h.control.sqlite.prepare("UPDATE master_users SET must_change_password=0 WHERE id=?").run(id);
@@ -230,6 +230,7 @@ describe("Master: equipe", () => {
     expect(blocked.status).toBe(403);
     expect(blocked.json.error).toMatch(/dono da plataforma/i);
     expect(h.control.sqlite.prepare("SELECT active FROM master_users WHERE id=?").get(owner.id)).toEqual({ active: 1 });
+    expect(h.control.sqlite.prepare("SELECT detail FROM master_audit_log WHERE action='master.user.protected_attempt'").all()).toEqual([{ detail: expect.stringContaining("dono da plataforma") }]);
     expect((await h.request("/api/master/me", { masterToken: owner.token })).status).toBe(200);
     expect((await h.request("/api/master/team", { masterToken: owner.token })).status).toBe(200);
     expect(h.control.sqlite.prepare("SELECT master_user_id AS who, action FROM master_audit_log WHERE action='master.user.protected_attempt'").all()).toEqual([{ who: colleague.id, action: "master.user.protected_attempt" }]);
@@ -246,6 +247,31 @@ describe("Master: equipe", () => {
     expect(blocked.json.temporaryPassword).toBeUndefined();
     expect(h.control.sqlite.prepare("SELECT password_hash FROM master_users WHERE id=?").get(owner.id)).toEqual(before);
     expect((await h.request("/api/master/me", { masterToken: owner.token })).status).toBe(200);
+  });
+
+  it("só o dono ativa e desativa: um Master que não é o dono recebe 403 até para outro colega", async () => {
+    const owner = await readyMaster();
+    const pedro = await colleagueSession(owner);
+    const rita = await colleagueSession(owner, "Rita Suporte", "rita@exemplo.com");
+    const patch = (token: string, id: string, active: boolean) => h.request(`/api/master/team/${id}`, { method: "PATCH", masterToken: token, body: { active } });
+
+    const blocked = await patch(pedro.token, rita.id, false);
+    expect(blocked.status).toBe(403);
+    expect(blocked.json.error).toMatch(/dono da plataforma/i);
+    expect(h.control.sqlite.prepare("SELECT active FROM master_users WHERE id=?").get(rita.id)).toEqual({ active: 1 });
+    expect((await h.request("/api/master/me", { masterToken: rita.token })).status).toBe(200);
+
+    // reativar também é só do dono: senão um colega desfaria o botão de pânico
+    expect((await patch(owner.token, rita.id, false)).status).toBe(200);
+    expect((await patch(pedro.token, rita.id, true)).status).toBe(403);
+    expect(h.control.sqlite.prepare("SELECT active FROM master_users WHERE id=?").get(rita.id)).toEqual({ active: 0 });
+    expect((await patch(owner.token, rita.id, true)).status).toBe(200);
+
+    // ninguém se desativa, nem o dono: a recusa de sempre (409), sem contar como tentativa bloqueada
+    expect((await patch(pedro.token, pedro.id, false)).status).toBe(409);
+    expect((await patch(owner.token, owner.id, false)).status).toBe(409);
+    const attempts = h.control.sqlite.prepare("SELECT master_user_id AS who FROM master_audit_log WHERE action='master.user.protected_attempt'").all();
+    expect(attempts).toEqual([{ who: pedro.id }, { who: pedro.id }]);
   });
 
   it("o dono desativa qualquer colega e a sessão do colega cai na hora (botão de pânico)", async () => {

@@ -267,6 +267,11 @@ async function requireUser(c: AuthContext, options: { allowPasswordChange?: bool
 async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active,m.password_hash,m.must_change_password,m.temporary_password_expires_at,m.mfa_enabled,s.mfa_verified,m.mfa_secret_ciphertext FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
 async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } if (master.must_change_password || !master.mfa_verified) { c.status(403); return null; } return master; }
 // O dono da plataforma é o primeiro Master (quem fez o bootstrap, guardado em master_bootstrap_claim). Outros Masters não o desativam nem redefinem a senha dele.
+/** Id do dono da plataforma (o Master do bootstrap) ou null quando a plataforma não tem dono registrado. */
+async function platformOwnerId(c: AuthContext) {
+  const claim = await c.env.DB.prepare("SELECT master_user_id AS id FROM master_bootstrap_claim WHERE singleton=1").first<{ id: string }>();
+  return claim?.id ?? null;
+}
 async function isPlatformOwner(c: AuthContext, masterId: string) {
   const claim = await c.env.DB.prepare("SELECT 1 AS owner FROM master_bootstrap_claim WHERE singleton=1 AND master_user_id=?1").bind(masterId).first();
   return Boolean(claim);
@@ -412,9 +417,11 @@ app.patch("/master/team/:id", async (c) => {
   const id = c.req.param("id"); const body = await readJsonObject<{active?:unknown}>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (typeof body.active !== "boolean") return bad(c,"Informe o novo estado da conta");
   if (id===master.id&&!body.active) return bad(c,"Não é possível desativar a própria conta",409);
-  if (!body.active && await isPlatformOwner(c,id)) {
-    await writeMasterAudit(c,master.id,"master.user.protected_attempt",{detail:`${master.username} tentou desativar a conta do dono da plataforma`});
-    return bad(c,"A conta do dono da plataforma não pode ser desativada por outro Master",403);
+  const ownerId = await platformOwnerId(c);
+  if (ownerId && ownerId !== master.id) {
+    const alvo = id === ownerId ? "a conta do dono da plataforma" : `a conta ${id}`;
+    await writeMasterAudit(c,master.id,"master.user.protected_attempt",{detail:`${master.username} tentou ${body.active?"reativar":"desativar"} ${alvo}`});
+    return bad(c,"Só o dono da plataforma ativa ou desativa contas Master",403);
   }
   const result = await c.env.DB.prepare("UPDATE master_users SET active=?1 WHERE id=?2").bind(body.active?1:0,id).run();
   if (!result.meta.changes) return c.json({error:"Conta Master não encontrada"},404);
