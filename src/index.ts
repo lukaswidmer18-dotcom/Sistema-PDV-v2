@@ -266,6 +266,12 @@ async function requireUser(c: AuthContext, options: { allowPasswordChange?: bool
 }
 async function currentMaster(c: AuthContext) { const token = getCookie(c, masterCookieName(c)); if (!token) return null; return c.env.DB.prepare(`SELECT m.id,m.username,m.email,m.active,m.password_hash,m.must_change_password,m.temporary_password_expires_at,m.mfa_enabled,s.mfa_verified,m.mfa_secret_ciphertext FROM master_sessions s JOIN master_users m ON m.id=s.master_user_id WHERE s.token_hash=?1 AND s.expires_at>datetime('now') AND m.active=1`).bind(await hashToken(token)).first<MasterRow>(); }
 async function requireMaster(c: AuthContext) { const master = await currentMaster(c); if (!master) { c.status(401); return null; } if (master.must_change_password || !master.mfa_verified) { c.status(403); return null; } return master; }
+// O dono da plataforma é o primeiro Master (quem fez o bootstrap, guardado em master_bootstrap_claim). Só ele ativa, desativa e redefine a senha de contas Master; ninguém redefine a dele.
+/** Id do dono da plataforma (o Master do bootstrap) ou null quando a plataforma não tem dono registrado. */
+async function platformOwnerId(c: AuthContext) {
+  const claim = await c.env.DB.prepare("SELECT master_user_id AS id FROM master_bootstrap_claim WHERE singleton=1").first<{ id: string }>();
+  return claim?.id ?? null;
+}
 async function writeMasterAudit(c: AuthContext, masterId: string, action: string, options: { customerId?: string; companyId?: string; supportSessionId?: string; detail?: string } = {}) {
   await c.env.DB.prepare(`INSERT INTO master_audit_log (id,master_user_id,customer_id,company_id,support_session_id,action,detail) VALUES (?1,?2,?3,?4,?5,?6,?7)`)
     .bind(crypto.randomUUID(), masterId, options.customerId ?? null, options.companyId ?? null, options.supportSessionId ?? null, action, options.detail ?? null).run();
@@ -389,7 +395,7 @@ app.post("/master/mfa/confirm", async (c) => {
 });
 app.get("/master/team", async (c) => {
   if (!await requireMaster(c)) return c.json({ error: "Não autenticado" }, 401);
-  const rows = await c.env.DB.prepare("SELECT id,username,email,active,created_at,last_login_at FROM master_users ORDER BY username").all();
+  const rows = await c.env.DB.prepare("SELECT m.id,m.username,m.email,m.active,m.created_at,m.last_login_at,CASE WHEN b.master_user_id IS NULL THEN 0 ELSE 1 END AS is_owner FROM master_users m LEFT JOIN master_bootstrap_claim b ON b.master_user_id=m.id ORDER BY m.username").all();
   return c.json({ users: rows.results });
 });
 app.post("/master/team", async (c) => {
@@ -407,6 +413,12 @@ app.patch("/master/team/:id", async (c) => {
   const id = c.req.param("id"); const body = await readJsonObject<{active?:unknown}>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (typeof body.active !== "boolean") return bad(c,"Informe o novo estado da conta");
   if (id===master.id&&!body.active) return bad(c,"Não é possível desativar a própria conta",409);
+  const ownerId = await platformOwnerId(c);
+  if (ownerId && ownerId !== master.id) {
+    const alvo = id === ownerId ? "a conta do dono da plataforma" : `a conta ${id}`;
+    await writeMasterAudit(c,master.id,"master.user.protected_attempt",{detail:`${master.username} tentou ${body.active?"reativar":"desativar"} ${alvo}`});
+    return bad(c,"Só o dono da plataforma ativa ou desativa contas Master",403);
+  }
   const result = await c.env.DB.prepare("UPDATE master_users SET active=?1 WHERE id=?2").bind(body.active?1:0,id).run();
   if (!result.meta.changes) return c.json({error:"Conta Master não encontrada"},404);
   if (!body.active) { await c.env.DB.prepare("DELETE FROM master_sessions WHERE master_user_id=?1").bind(id).run(); await c.env.DB.prepare("UPDATE support_sessions SET ended_at=datetime('now') WHERE master_user_id=?1 AND ended_at IS NULL").bind(id).run(); }
@@ -415,7 +427,14 @@ app.patch("/master/team/:id", async (c) => {
 });
 app.post("/master/team/:id/reset-password", async (c) => {
   const master = await requireMaster(c); if (!master) return c.json({ error: "Não autenticado" }, 401);
-  const id=c.req.param("id"); if(id===master.id)return bad(c,"Use a recuperação assistida para redefinir a própria senha",409); const temporaryPassword=generateTemporaryPassword();
+  const id=c.req.param("id"); const ownerId=await platformOwnerId(c);
+  if(id===master.id)return bad(c,ownerId===master.id?"A senha do dono da plataforma só se redefine pelo acesso à Cloudflare do projeto":"Peça ao dono da plataforma para redefinir a sua senha",409);
+  if(ownerId&&ownerId!==master.id){
+    const alvo=id===ownerId?"a senha do dono da plataforma":`a senha da conta ${id}`;
+    await writeMasterAudit(c,master.id,"master.user.protected_attempt",{detail:`${master.username} tentou redefinir ${alvo}`});
+    return bad(c,"Só o dono da plataforma redefine a senha de contas Master",403);
+  }
+  const temporaryPassword=generateTemporaryPassword();
   const result=await c.env.DB.prepare("UPDATE master_users SET password_hash=?1,must_change_password=1,temporary_password_expires_at=datetime('now','+7 days') WHERE id=?2 AND active=1").bind(await hashPassword(temporaryPassword),id).run();
   if(!result.meta.changes)return c.json({error:"Conta ativa não encontrada"},404);
   await c.env.DB.prepare("DELETE FROM master_sessions WHERE master_user_id=?1").bind(id).run();

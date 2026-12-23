@@ -33,7 +33,7 @@ Antes, a sessão do Master nascia marcada como verificada sem pedir código. Ago
 2. **Senha certa de um Master sem autenticador**: a sessão nasce **restrita**. Só trocar a senha, ver `me`, configurar o autenticador e sair respondem; o resto da Central devolve `401`. Depois de confirmar o primeiro código a mesma sessão passa a valer. A tela leva o Master direto: senha provisória, senha pessoal, autenticador, Central.
 3. **Sem a chave de cifra no ambiente** (`MASTER_MFA_ENCRYPTION_KEY`): o login do Master responde `503 second_factor_unavailable` e não abre só com a senha.
 4. **Código de recuperação**: vale uma vez. O login mostra quantos restam, e a Central mostra "Códigos de recuperação: N de 10" no menu lateral. Cada uso fica na auditoria do Master (`master.mfa.recovery_used`, com a contagem).
-5. **Trocar ou redefinir a senha não mexe no autenticador.** Quem tem a senha redefinida por outro Master continua entrando com senha, código e só então troca a senha.
+5. **Trocar ou redefinir a senha não mexe no autenticador.** Quem tem a senha redefinida pelo dono da plataforma continua entrando com senha, código e só então troca a senha.
 6. **Código errado conta no bloqueio de login do Master** (ticket 03: 5 erros em 15 minutos), e o limite por IP vale também para o segundo passo. O 5º erro, do Master ou de qualquer pessoa, também **apaga os desafios de código ainda abertos** dela: quem já tinha a senha não continua tentando códigos nesses desafios durante o bloqueio.
 
 As sessões abertas antes desta migration foram **encerradas** por ela (`DELETE FROM master_sessions`, como a `0015`): cada Master entra de novo uma vez.

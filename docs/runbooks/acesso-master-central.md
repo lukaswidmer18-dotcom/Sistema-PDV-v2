@@ -5,8 +5,9 @@
 1. Use `MASTER_BOOTSTRAP_SECRET` apenas para criar a primeira conta Master e remova esse segredo do Worker depois do cadastro.
 2. As migrações são aplicadas por `scripts/migrate-d1.mjs` (o deploy automático roda o script; ver `publicacao-automatica.md`): ele aplica o que falta no banco de controle e em cada D1 de Empresa registrado em `db/company-databases.json`. Não aplique migration à mão.
 3. A senha definida no bootstrap e temporaria. Contas Master adicionais e redefinicoes tambem recebem um codigo temporario, valido por 7 dias e exibido uma unica vez. O primeiro login obriga a criar uma senha pessoal antes de abrir a Central.
-4. A recuperacao e assistida: outro Master ativo gera o codigo na Central e o entrega ao titular por um canal externo. O titular entra com o proprio nome e o codigo no campo de senha. Nao ha envio automatico de e-mail neste fluxo.
+4. A recuperacao e assistida: o dono da plataforma (item 6) gera o codigo na Central e o entrega ao titular por um canal externo. O titular entra com o proprio nome e o codigo no campo de senha. Nao ha envio automatico de e-mail neste fluxo.
 5. Depois da troca, o login normal usa nome e senha pessoal, sem codigo adicional.
+6. **Dono da plataforma.** A conta do primeiro Master (a do bootstrap, registrada em `master_bootstrap_claim`) é a do dono. Só o dono ativa e desativa contas Master (o "botão de pânico"): na hora a conta cai e as sessões e o suporte dela se encerram. Outro Master que tente ativar ou desativar qualquer conta recebe 403, e a API registra `master.user.protected_attempt` na auditoria. Só o dono redefine a senha de outra conta Master (a recuperação assistida do item 4); outro Master que tente recebe 403 e o mesmo registro na auditoria. Ninguém redefine a senha do dono. Sem dono registrado (plataforma sem bootstrap), a regra não se aplica e qualquer Master ativa, desativa ou redefine a senha. Por isso a recuperação assistida do item 4 não vale para o dono: se ele perder a senha, quem tem acesso à Cloudflare do projeto redefine pelo banco de controle. A Central não transfere o título de dono.
 
 ## Central e suporte
 
@@ -52,7 +53,7 @@ Ao adicionar Empresas, repita o provisionamento e a validação por Empresa. Nã
 
 - A cobrança é manual: plano, estado, observações e data prevista. Não há gateway de pagamento nem livro razão de faturas e pagamentos.
 - A configuração de produção atende a Empresa de demonstração atual. Novos Clientes/Empresas ainda precisam de provisionamento D1 e binding no deploy.
-- O login Master exige a senha e o codigo do autenticador (ou um codigo de recuperacao); sem autenticador a sessao fica restrita a configuracao dele. Detalhes e o que fazer se o Master perder o celular: `docs/runbooks/registro-de-seguranca.md`. A recuperacao de senha e manual, feita por outro Master; envio de codigo por e-mail ainda nao esta configurado.
+- O login Master exige a senha e o codigo do autenticador (ou um codigo de recuperacao); sem autenticador a sessao fica restrita a configuracao dele. Detalhes e o que fazer se o Master perder o celular: `docs/runbooks/registro-de-seguranca.md`. A recuperacao de senha e manual, feita pelo dono da plataforma (item 6 de "Configuração e segurança"); envio de codigo por e-mail ainda nao esta configurado.
 
 
 A migracao `0014_master_temporary_password.sql` adiciona o estado de troca obrigatoria e a validade dos codigos temporarios de contas Master. A `0015_require_bootstrap_master_password_change.sql` marca a conta Master inicial para troca e revoga as sessoes anteriores. Ambas devem estar aplicadas no D1 de controle e nos D1 operacionais.

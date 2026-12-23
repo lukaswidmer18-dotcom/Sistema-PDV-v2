@@ -20,3 +20,5 @@
 .support-banner { position: sticky; z-index: 5; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 -18px 18px; padding: 12px 18px; border: 2px solid var(--pdv-danger-text); color: var(--pdv-danger-text); background: var(--pdv-danger-bg); box-shadow: 0 4px 0 var(--pdv-danger-text); }
 .support-banner .ghost-button { min-height: 38px; }
 @media (max-width: 760px) { .master-sidebar .master-credit { display: none; } .master-shell { display: block; } .master-sidebar { position: static; height: auto; padding: 14px 18px; } .master-sidebar-foot { display: flex; justify-content: space-between; margin-top: 0; } .master-content { padding: 0 16px 32px; } .master-content .page-heading { padding: 30px 0 20px; } .support-banner { align-items: flex-start; flex-direction: column; margin: 0 -8px 14px; } }
+/* Botões da caixa da senha provisória (Copiar / Ocultar). */
+.credential-box .credential-actions { display: flex; flex-wrap: wrap; gap: 8px; }
