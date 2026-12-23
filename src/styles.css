@@ -140,7 +140,6 @@ h3 { margin-bottom: 8px; font-size: 1.1rem; }
 .route-stop-card.stop-atendido::before { background: var(--pdv-success-text); }
 .route-stop-card.stop-em-atendimento::before { background: var(--pdv-accent); }
 .route-stop-card.stop-não-atendido::before { background: var(--pdv-danger-text); }
-.route-stop-card.stop-atrasado::before { background: repeating-linear-gradient(180deg, var(--pdv-danger-text) 0 6px, transparent 6px 10px); }
 .stop-topline { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .stop-order { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 6px; color: var(--pdv-primary-ink); background: var(--pdv-primary); font-size: .74rem; font-weight: 800; }
 .stop-clifor { color: var(--pdv-ink-soft); font-size: .63rem; font-weight: 700; }
@@ -153,7 +152,7 @@ h3 { margin-bottom: 8px; font-size: 1.1rem; }
 .stop-atendido .status-mini { color: var(--pdv-success-text); background: var(--pdv-success-bg); }
 .stop-em-atendimento .status-mini { color: var(--pdv-accent-text); background: var(--pdv-accent-soft); }
 .stop-não-atendido .status-mini { color: var(--pdv-danger-text); background: var(--pdv-danger-bg); }
-.stop-atrasado .status-mini { color: var(--pdv-danger-text); background: transparent; box-shadow: inset 0 0 0 1px var(--pdv-danger-text); }
+.late-mini { color: var(--pdv-danger-text); background: transparent; box-shadow: inset 0 0 0 1px var(--pdv-danger-text); }
 .route-empty { display: grid; min-height: 250px; place-content: center; justify-items: center; gap: 8px; padding: 20px 10px; color: var(--pdv-ink-soft); font-size: .72rem; text-align: center; }
 .success-banner { padding: 12px 14px; border: 1px solid var(--pdv-success-text); border-radius: var(--pdv-r-md); color: var(--pdv-success-text); background: var(--pdv-success-bg); font-size: .82rem; font-weight: 700; }
 
