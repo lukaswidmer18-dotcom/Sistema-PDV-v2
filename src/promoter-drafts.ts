@@ -5,7 +5,7 @@
  */
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export type PendingKind = "journey-start" | "journey-finish" | "visit-start" | "form-record" | "checklist-answer" | "finish" | "incomplete";
+export type PendingKind = "journey-start" | "journey-finish" | "visit-start" | "form-record" | "checklist-answer" | "finish" | "incomplete" | "stop-justification";
 export type PendingItem = {
   id: string;
   kind: PendingKind;

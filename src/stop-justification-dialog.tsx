@@ -61,9 +61,9 @@ export function StopJustificationDialog({ target, online, onClose, onSubmit }: {
             {error}
           </p>
         ) : null}
-        {!online ? <p className="form-note">Sem conexão: enviar a Justificativa exige internet.</p> : null}
-        <button className="primary-button full-width" type="submit" disabled={busy || !online || !valid}>
-          {busy ? "Enviando..." : "Enviar Justificativa"}
+        {!online ? <p className="form-note">Sem conexão: a Justificativa fica guardada neste aparelho e é enviada quando houver sinal.</p> : null}
+        <button className="primary-button full-width" type="submit" disabled={busy || !valid}>
+          {busy ? "Enviando..." : online ? "Enviar Justificativa" : "Guardar Justificativa"}
         </button>
       </form>
     </PromoterModal>

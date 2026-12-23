@@ -10,6 +10,17 @@ const record = (overrides: Partial<BatchRecord> = {}): BatchRecord => ({
   rawAt: "2026-12-20T12:00:00.000Z", correctedAt: "2026-12-20T12:00:02.000Z", payload: { kind: "validity", productId: "p" }, ...overrides,
 });
 
+describe("requestFor: Justificativa de PDV não visitado", () => {
+  const JUSTIFICATION = "7d1f2a9e-4b3c-4d5e-8f60-123456789abc";
+  it("vira POST /justifications com o UUID do registro como clientId, sem confiar no clientId do conteúdo", () => {
+    const request = requestFor(record({ kind: "stop-justification", visitId: JUSTIFICATION, payload: { pdvId: "p1", routeDate: "2026-12-21", text: "Loja fechada hoje", clientId: "outro" } }));
+    expect(request).toMatchObject({ method: "POST", path: "/justifications", body: { pdvId: "p1", routeDate: "2026-12-21", text: "Loja fechada hoje", clientId: JUSTIFICATION } });
+  });
+  it("identificador que não serve de caminho não vira chamada", () => {
+    expect(requestFor(record({ kind: "stop-justification", visitId: "../x", payload: {} }))).toBeNull();
+  });
+});
+
 describe("requestFor: Jornada e Visita (tarefa 06)", () => {
   it("início de Jornada e de Visita levam o UUID do fato como identificador, para o reenvio devolver o original", () => {
     expect(requestFor(record({ kind: "journey-start", visitId: JOURNEY, payload: { latitude: -23.5 } })))

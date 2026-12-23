@@ -4,16 +4,18 @@ import { EmptyState } from "./app-shared";
 import { MapPin } from "lucide-react";
 import type { PromoterView } from "./use-promoter-app";
 import { formatDayMonth } from "./promoter-logic";
-import { justificationKey, useStopJustifications } from "./use-stop-justifications";
+import { justificationKey, useStopJustifications, type ShownJustification } from "./use-stop-justifications";
 import { StopJustificationDialog, type StopJustificationTarget } from "./stop-justification-dialog";
 import { justificationDeadline, justificationStateLabel } from "./stop-justification-rules";
-import type { Justification } from "./stop-justification";
+
 
 /** Estado da Justificativa de uma parada, em texto; a reprovada mostra a nota de quem decidiu. */
-function JustificationStatus({ item }: { item: Justification }) {
+function JustificationStatus({ item }: { item: ShownJustification }) {
   return (
     <>
-      <span className={`status-chip${item.state === "APPROVED" ? " status-completed" : ""}`}>Justificativa {justificationStateLabel[item.state].toLowerCase()}</span>
+      <span className={`status-chip${item.state === "APPROVED" ? " status-completed" : ""}`}>
+        {item.queued ? "Justificativa guardada, será enviada" : `Justificativa ${justificationStateLabel[item.state].toLowerCase()}`}
+      </span>
       {item.decisionNote ? <p className="route-address">Retorno: {item.decisionNote}</p> : null}
     </>
   );
@@ -48,10 +50,11 @@ export function RouteTab({ view }: { view: PromoterView }) {
     startingPdv,
     stampedPdvId,
     clearStamp,
+    outbox,
   } = view;
   // O carimbo vale só para esta abertura da aba: guarda o PDV ao abrir e já libera o aviso para a próxima.
   const [stampedHere] = useState(stampedPdvId);
-  const { byKey: justifications, send: sendJustification } = useStopJustifications(online);
+  const { byKey: justifications, send: sendJustification } = useStopJustifications(online, outbox);
   const [justifying, setJustifying] = useState<StopJustificationTarget | null>(null);
   const todayDate = view.today;
   useEffect(() => {
@@ -144,7 +147,7 @@ export function RouteTab({ view }: { view: PromoterView }) {
                     <JustificationStatus item={lateItem} />
                   ) : (
                     <>
-                      <button className="ghost-button" type="button" disabled={!online} onClick={() => setJustifying({ pdvId: row.pdv_id, pdvName: row.pdv_name, routeDate: row.route_date })}>
+                      <button className="ghost-button" type="button" onClick={() => setJustifying({ pdvId: row.pdv_id, pdvName: row.pdv_name, routeDate: row.route_date })}>
                         Justificar
                       </button>
                       <p className="route-address">Justifique até {formatDayMonth(justificationDeadline(row.route_date))}.</p>
@@ -196,7 +199,7 @@ export function RouteTab({ view }: { view: PromoterView }) {
                       {todayItem ? (
                         <JustificationStatus item={todayItem} />
                       ) : (
-                        <button className="link-button" type="button" disabled={!online} onClick={() => setJustifying({ pdvId: row.pdv_id, pdvName: row.pdv_name, routeDate: todayDate })}>
+                        <button className="link-button" type="button" onClick={() => setJustifying({ pdvId: row.pdv_id, pdvName: row.pdv_name, routeDate: todayDate })}>
                           Não vou conseguir visitar? Justificar
                         </button>
                       )}
@@ -214,7 +217,7 @@ export function RouteTab({ view }: { view: PromoterView }) {
           online={online}
           onClose={() => setJustifying(null)}
           onSubmit={async (text) => {
-            const message = await sendJustification(justifying.pdvId, justifying.routeDate, text);
+            const message = await sendJustification(justifying, text);
             if (!message) setJustifying(null);
             return message;
           }}

@@ -104,6 +104,85 @@ describe("POST /api/justifications (Promotor)", () => {
   });
 });
 
+describe("envio com UUID do aparelho (clientId) e pela fila offline", () => {
+  const uuid = () => crypto.randomUUID();
+  type Outcome = { id: string; outcome: string; code?: string };
+  const batch = async (user: TestUser, records: Array<Record<string, unknown>>) => {
+    const response = await h.request("/api/queue/batch", { method: "POST", token: user.token, body: { records } });
+    expect(response.status, response.text).toBe(200);
+    return response.json.results as Outcome[];
+  };
+  const record = (id: string, rawAt: string, payload: Record<string, unknown>, visitId = id) => ({
+    id, kind: "stop-justification", visitId, formatVersion: 2, rawAt, correctedAt: null, payload,
+  });
+
+  it("reenviar o mesmo clientId devolve a original, sem duplicar", async () => {
+    stop(ana, "2026-12-21", "p1");
+    const clientId = uuid();
+    const first = await send(ana, { pdvId: "p1", routeDate: "2026-12-21", text: TEXT, clientId });
+    expect(first.status).toBe(201);
+    expect(first.json.justification.id).toBe(clientId);
+    const again = await send(ana, { pdvId: "p1", routeDate: "2026-12-21", text: TEXT, clientId });
+    expect(again.status).toBe(200);
+    expect(again.json).toMatchObject({ duplicate: true, justification: { id: clientId, state: "PENDING" } });
+    expect(sql("SELECT id FROM stop_justifications")).toEqual([{ id: clientId }]);
+  });
+
+  it("o reenvio vale mesmo depois de decidida e depois do prazo (a resposta se perdeu, o fato já existe)", async () => {
+    stop(ana, "2026-12-21", "p1");
+    const clientId = uuid();
+    await send(ana, { pdvId: "p1", routeDate: "2026-12-21", text: TEXT, clientId });
+    await decide(admin, clientId, { decision: "APPROVED" });
+    vi.setSystemTime(new Date("2026-12-30T15:00:00Z"));
+    const again = await send(ana, { pdvId: "p1", routeDate: "2026-12-21", text: TEXT, clientId });
+    expect(again.status).toBe(200);
+    expect(again.json.justification.state).toBe("APPROVED");
+  });
+
+  it("clientId de outro Promotor ou fora do formato é recusado e nada muda", async () => {
+    stop(ana, "2026-12-21", "p1"); stop(bia, "2026-12-21", "p1");
+    const clientId = uuid();
+    await send(ana, { pdvId: "p1", routeDate: "2026-12-21", text: TEXT, clientId });
+    expect((await send(bia, { pdvId: "p1", routeDate: "2026-12-21", text: TEXT, clientId })).status).toBe(409);
+    expect((await send(bia, { pdvId: "p1", routeDate: "2026-12-21", text: TEXT, clientId: "nao-uuid" })).status).toBe(400);
+    expect(sql("SELECT promoter_id FROM stop_justifications")).toEqual([{ promoter_id: "ana" }]);
+  });
+
+  it("o lote aceita o registro stop-justification e o reenvio do mesmo UUID volta como duplicado", async () => {
+    stop(ana, "2026-12-21", "p1");
+    const id = uuid();
+    const entry = record(id, "2026-12-23T14:00:00.000Z", { pdvId: "p1", routeDate: "2026-12-21", text: TEXT });
+    expect((await batch(ana, [entry]))[0]).toMatchObject({ id, outcome: "accepted" });
+    expect((await batch(ana, [entry]))[0]).toMatchObject({ id, outcome: "duplicate" });
+    expect(sql("SELECT id,state FROM stop_justifications")).toEqual([{ id, state: "PENDING" }]);
+  });
+
+  it("o prazo é julgado pelo dia em que o Promotor justificou, não pelo da chegada", async () => {
+    stop(ana, "2026-12-21", "p1");
+    vi.setSystemTime(new Date("2026-12-26T15:00:00Z"));
+    const direct = await send(ana, { pdvId: "p1", routeDate: "2026-12-21", text: TEXT });
+    expect(direct.status).toBe(422);
+    const id = uuid();
+    const result = await batch(ana, [record(id, "2026-12-22T15:00:00.000Z", { pdvId: "p1", routeDate: "2026-12-21", text: TEXT })]);
+    expect(result[0]).toMatchObject({ id, outcome: "accepted" });
+    expect(sql("SELECT id FROM stop_justifications")).toEqual([{ id }]);
+  });
+
+  it("fato já fora do prazo quando aconteceu é recusado de vez, com o código", async () => {
+    stop(ana, "2026-12-18", "p1");
+    const id = uuid();
+    const result = await batch(ana, [record(id, "2026-12-23T14:00:00.000Z", { pdvId: "p1", routeDate: "2026-12-18", text: TEXT })]);
+    expect(result[0]).toMatchObject({ id, outcome: "refused", code: "expired" });
+  });
+
+  it("Justificativa de PDV já visitado é recusada pelo lote", async () => {
+    stop(ana, "2026-12-21", "p1", true);
+    const id = uuid();
+    const result = await batch(ana, [record(id, "2026-12-23T14:00:00.000Z", { pdvId: "p1", routeDate: "2026-12-21", text: TEXT })]);
+    expect(result[0]).toMatchObject({ outcome: "refused", code: "already_visited" });
+  });
+});
+
 describe("GET /api/justifications/mine (Promotor)", () => {
   it("devolve só as do próprio Promotor, com o estado e a nota da decisão", async () => {
     stop(ana, "2026-12-21", "p1"); stop(bia, "2026-12-21", "p2");

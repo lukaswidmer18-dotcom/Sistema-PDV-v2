@@ -317,7 +317,9 @@ export function usePromoterData(user: User, onLogout: () => void, offlineStart: 
             ? `${item.label}: este envio não será mais enviado ao servidor. Se o encerramento desta Jornada também estiver na fila, o servidor vai recusá-lo.`
             : item.kind === "journey-finish"
               ? `${item.label}: este envio não será mais enviado ao servidor. A Jornada volta a aparecer aberta; encerre-a de novo se precisar.`
-              : `${item.label}: este envio não será mais enviado ao servidor. Confira a Visita e refaça o registro se precisar.`,
+              : item.kind === "stop-justification"
+                ? `${item.label}: esta Justificativa não será mais enviada ao servidor. A parada continua sem Justificativa; escreva de novo se ainda estiver no prazo.`
+                : `${item.label}: este envio não será mais enviado ao servidor. Confira a Visita e refaça o registro se precisar.`,
       confirmLabel: dismissal ? "Dispensar aviso" : "Descartar",
       destructive: !dismissal,
     });
