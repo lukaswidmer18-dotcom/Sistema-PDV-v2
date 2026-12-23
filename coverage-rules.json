@@ -172,7 +172,9 @@
 
     { "file": "src/operational-schema.ts", "area": "Provisionamento do banco da Empresa" },
 
-    { "file": "src/environment-info.ts", "area": "Aviso de ambiente (homologação)" }
+    { "file": "src/environment-info.ts", "area": "Aviso de ambiente (homologação)" },
+
+    { "file": "src/master-team-rules.ts", "area": "Equipe Master (dono da plataforma)" }
   ],
   "excluded": [
     { "pattern": "src/use-*.ts", "reason": "Hooks de tela do React: o fluxo crítico (login, Jornada, Visita, sincronizar) é de responsabilidade do E2E do ticket 10, sem meta de porcentagem." },

@@ -7,6 +7,7 @@
 3. A senha definida no bootstrap e temporaria. Contas Master adicionais e redefinicoes tambem recebem um codigo temporario, valido por 7 dias e exibido uma unica vez. O primeiro login obriga a criar uma senha pessoal antes de abrir a Central.
 4. A recuperacao e assistida: outro Master ativo gera o codigo na Central e o entrega ao titular por um canal externo. O titular entra com o proprio nome e o codigo no campo de senha. Nao ha envio automatico de e-mail neste fluxo.
 5. Depois da troca, o login normal usa nome e senha pessoal, sem codigo adicional.
+6. **Dono da plataforma.** A conta do primeiro Master (a do bootstrap, registrada em `master_bootstrap_claim`) é a do dono. Outro Master não a desativa nem redefine a senha dela: a API responde 403 e registra `master.user.protected_attempt` na auditoria. O dono desativa qualquer outra conta na hora e encerra as sessões dela (o "botão de pânico"). Por isso a recuperação assistida do item 4 não vale para o dono: se ele perder a senha, quem tem acesso à Cloudflare do projeto redefine pelo banco de controle. A Central não transfere o título de dono.
 
 ## Central e suporte
 

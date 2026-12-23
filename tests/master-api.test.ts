@@ -202,6 +202,61 @@ describe("Master: equipe", () => {
     expect((await h.request("/api/master/me", { masterToken: pedro.token })).status).toBe(401);
     expect((await loginMaster("Pedro Suporte", result.json.temporaryPassword)).status).toBe(200);
   });
+
+  /** Colega Master pronto para operar (senha já trocada, autenticador verificado), criado pelo dono. */
+  async function colleagueSession(owner: { token: string }) {
+    const created = await h.request("/api/master/team", { method: "POST", masterToken: owner.token, body: { username: "Pedro Suporte", email: "pedro@exemplo.com" } });
+    expect(created.status).toBe(201);
+    const id = created.json.id as string;
+    h.control.sqlite.prepare("UPDATE master_users SET must_change_password=0 WHERE id=?").run(id);
+    const token = `colega-${randomBytes(6).toString("hex")}`;
+    h.control.sqlite.prepare("INSERT INTO master_sessions(id,master_user_id,token_hash,expires_at,mfa_verified) VALUES (?,?,?,datetime('now','+8 hours'),1)").run(`ms-${token}`, id, hashTokenForTest(token));
+    return { id, token };
+  }
+
+  it("a lista marca quem é o dono da plataforma (o primeiro Master)", async () => {
+    const owner = await readyMaster();
+    const colleague = await colleagueSession(owner);
+    const users = (await h.request("/api/master/team", { masterToken: owner.token })).json.users as Array<{ id: string; is_owner: number }>;
+    expect(users.find((user) => user.id === owner.id)?.is_owner).toBe(1);
+    expect(users.find((user) => user.id === colleague.id)?.is_owner).toBe(0);
+  });
+
+  it("outro Master não desativa o dono: a conta, as sessões e o acesso do dono ficam intactos", async () => {
+    const owner = await readyMaster();
+    const colleague = await colleagueSession(owner);
+
+    const blocked = await h.request(`/api/master/team/${owner.id}`, { method: "PATCH", masterToken: colleague.token, body: { active: false } });
+    expect(blocked.status).toBe(403);
+    expect(blocked.json.error).toMatch(/dono da plataforma/i);
+    expect(h.control.sqlite.prepare("SELECT active FROM master_users WHERE id=?").get(owner.id)).toEqual({ active: 1 });
+    expect((await h.request("/api/master/me", { masterToken: owner.token })).status).toBe(200);
+    expect((await h.request("/api/master/team", { masterToken: owner.token })).status).toBe(200);
+    expect(h.control.sqlite.prepare("SELECT master_user_id AS who, action FROM master_audit_log WHERE action='master.user.protected_attempt'").all()).toEqual([{ who: colleague.id, action: "master.user.protected_attempt" }]);
+  });
+
+  it("outro Master não redefine a senha do dono, nem derruba as sessões dele", async () => {
+    const owner = await readyMaster();
+    const colleague = await colleagueSession(owner);
+    const before = h.control.sqlite.prepare("SELECT password_hash FROM master_users WHERE id=?").get(owner.id);
+
+    const blocked = await h.request(`/api/master/team/${owner.id}/reset-password`, { method: "POST", masterToken: colleague.token });
+    expect(blocked.status).toBe(403);
+    expect(blocked.json.error).toMatch(/dono da plataforma/i);
+    expect(blocked.json.temporaryPassword).toBeUndefined();
+    expect(h.control.sqlite.prepare("SELECT password_hash FROM master_users WHERE id=?").get(owner.id)).toEqual(before);
+    expect((await h.request("/api/master/me", { masterToken: owner.token })).status).toBe(200);
+  });
+
+  it("o dono desativa qualquer colega e a sessão do colega cai na hora (botão de pânico)", async () => {
+    const owner = await readyMaster();
+    const colleague = await colleagueSession(owner);
+    expect((await h.request("/api/master/me", { masterToken: colleague.token })).status).toBe(200);
+
+    expect((await h.request(`/api/master/team/${colleague.id}`, { method: "PATCH", masterToken: owner.token, body: { active: false } })).status).toBe(200);
+    expect((await h.request("/api/master/me", { masterToken: colleague.token })).status).toBe(401);
+    expect((await h.request("/api/master/me", { masterToken: owner.token })).status).toBe(200);
+  });
 });
 
 describe("Master: autenticador (MFA)", () => {
