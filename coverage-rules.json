@@ -87,6 +87,8 @@
     { "file": "src/route-planner-settings-routes.ts", "area": "Planejador de Rotas" },
     { "file": "src/route-planner-analysis.ts", "area": "Planejador de Rotas" },
     { "file": "src/route-planner-routes.ts", "area": "Planejador de Rotas" },
+    { "file": "src/route-planner-summary.ts", "area": "Planejador de Rotas" },
+    { "file": "src/route-planner-summary-service.ts", "area": "Planejador de Rotas" },
     { "file": "src/gps-policy.ts", "area": "Chaves por Empresa" },
 
     { "file": "src/second-factor.ts", "area": "Verificação em duas etapas" },
