@@ -31,6 +31,16 @@ Adicionar agentes de IA especialistas, um grupo por Empresa cadastrada, que o Ad
 
 12. **Dashboards: tela dentro do sistema, com botão "Baixar PDF"** (23/12/2026). O Analista de dados devolve uma especificação de gráfico e a interface desenha na tela (tokens `--pdv-*`). Um botão baixa a mesma tela em PDF para levar à reunião. PowerPoint fica fora desta fase. O PDF é gerado no aparelho do Admin, a partir da tela já carregada: não custa nada por Empresa (decisão 8) e não leva dado que o Admin não estivesse vendo. Como gerar (layout de impressão do navegador ou biblioteca que baixa o arquivo direto) fica para a especificação técnica; o repositório ainda não tem geração de PDF. A tela e o PDF mostram a fonte e a data de cada número (princípio de rastreabilidade).
 
+13. **Modelo: Workers AI no piloto, outras fontes e preço por uso depois** (23/12/2026). Este é um projeto piloto. O modelo roda no Workers AI da Cloudflare, dentro da franquia gratuita, com um modelo candidato (`glm-4.7-flash`, comparado ao `gemma-4-26b-a4b-it`). Mais adiante o desenho olha outras fontes de IA e o preço para as Empresas passa a ser calculado em cima do uso medido, não antes. Pesquisa de 23/12/2026, que sustenta isto:
+    - **Franquia:** 10.000 Neurons por dia por conta Cloudflare, somando todas as Empresas; zera às 00:00 UTC; acima disso a chamada falha. Pago: plano Workers Paid (US$ 5 por mês) e US$ 0,011 por 1.000 Neurons.
+    - **Ordem de grandeza (estimativa nossa, não da Cloudflare):** com 3 chamadas ao modelo por pergunta, cerca de 3.000 tokens de entrada e 400 de saída por chamada, o `glm-4.7-flash` gasta cerca de 93 Neurons por pergunta (cerca de 107 perguntas por dia na franquia, para todas as Empresas) e o `gemma-4-26b-a4b-it` cerca de 115 (cerca de 87 por dia). No plano pago, mil perguntas custam cerca de US$ 1,3, fora a mensalidade. Serve para piloto com uma Empresa.
+    - **Modelos só do plano pago:** Kimi K2.6 e K2.7-code, GLM-5.2, 5.3 e 5.3-flash, DeepSeek V4, Inkling 2 small. Ficam fora do piloto.
+    - **Não confirmado:** nenhuma página da Cloudflare diz que o modelo entende português nem quais modelos chamam ferramentas. O `glm-4.7-flash` declara 100+ idiomas e chamada de ferramentas em várias voltas, o Gemma declara 140+ idiomas, mas só teste real decide.
+    - **Antes de fixar o modelo:** montar 20 a 30 perguntas reais em português sobre os dados e rodar nos candidatos (conjunto de avaliação do princípio de auditoria).
+    - **Catálogo muda:** a Cloudflare retira modelos com aviso. Por isso a interface própria para o modelo (decisão 8) vale desde o primeiro dia.
+    - **Dado do Admin passa pelo Workers AI:** o ticket 19 continua valendo, mesmo sendo Cloudflare.
+    - **Evolução:** ao entrar a segunda Empresa, ir para o Workers Paid; outras fontes de IA (inclusive externas, com o jurídico) entram na avaliação quando o piloto der números de uso reais. Cada pergunta registra Empresa, agente, modelo e Neurons gastos, para o preço sair do uso medido.
+
 ## Princípios propostos (a confirmar)
 
 - **Lê e sugere; nunca age sozinho.** O Planejador cria rascunho de Rota e o Admin publica. Nenhum agente escreve no sistema sem o Admin.
@@ -89,8 +99,8 @@ Km estimado por Rota; km por Visita concluída; PDVs fora do caminho; PDV de Cla
 2. ~~Custo~~ Respondida (decisão 10): só distância e combustível, sem salário nem horas. Falta definir onde o Admin cadastra preço do litro e consumo médio, e se o consumo é um só por Empresa ou por Promotor/veículo.
 3. ~~Personagens de partida~~ Respondida (decisão 11): nome simples por função, só Planejador de Rotas e Analista de dados.
 4. ~~Dashboards para apresentação~~ Respondida (decisão 12): tela com botão "Baixar PDF"; PowerPoint fora.
-5. **Onde roda o modelo:** pela decisão 8, começa dentro da Cloudflare (Workers AI, sem fornecedor novo). Verificar: a franquia gratuita atual e se a qualidade do modelo disponível dá conta de perguntas sobre os dados em português. Modelo externo fica para a evolução, e depende do jurídico (ticket 19).
-6. **Preço e limite:** como o uso entra no plano de cada Empresa (franquia mensal de perguntas, por agente ou geral).
+5. ~~Onde roda o modelo~~ Respondida (decisão 13): Workers AI no piloto; outras fontes e preço por uso depois.
+6. **Preço e limite:** como o uso entra no plano de cada Empresa (franquia mensal de perguntas, por agente ou geral). Decisão 13: o preço será calculado em cima do uso medido do piloto; por ora não há preço nem limite fechado.
 7. **Provedor de matriz de distâncias:** aprovar a recomendação acima (OpenRouteService com cache no D1 e interface própria) e levar à HeiGIT a pergunta sobre uso comercial.
 
 ## Fora do escopo desta fase
