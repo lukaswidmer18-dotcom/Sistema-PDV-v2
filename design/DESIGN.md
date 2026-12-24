@@ -57,6 +57,8 @@ Seis traços do teste são parte da identidade, não enfeite: a **pastilha escur
 
 A peça é rígida e tem sombra dura: ela só se desloca no eixo da sombra (baixo e à direita) e para. A única exceção é o campo com erro, que sacode de lado. Sem fade longo, sem ressalto (bounce), sem desfoque, sem escalonar itens de lista. Só `transform` e `box-shadow` se movem; nunca largura, altura, rolagem ou listas longas (a Rota chega a 300 PDVs).
 
+> **Exceção autorizada em 24/12/2026: a aba Agentes.** O dono do produto liberou mais movimento só nessa aba (transição do catálogo para a conversa, entrada das mensagens, "pensando" e escrita da resposta). Tempos e tokens saem quando a aba for construída e entram na tabela abaixo. O resto do sistema continua seco e tátil, e "Reduzir movimento" desliga tudo, inclusive na aba Agentes.
+
 | Situação | Movimento | Tempo |
 |---|---|---|
 | Toque (botão, cartão tocável, aba, item de menu) | Cai sobre a sombra, que vai a zero | 80 ms (`--pdv-motion-press`) |

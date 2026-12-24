@@ -16,5 +16,6 @@
 - [ ] Chave por Empresa, desligada por padrão, ligada pelo Master na Central (ticket 31): decidir entre recriar `company_switches` (o `CHECK` fechado em três chaves exige recriar a tabela) e tabela própria `company_agents` (`agent_key`, `enabled`, limite diário), e registrar a decisão.
 - [ ] Registro de uso por Empresa: pergunta, ferramentas chamadas, resposta, modelo, Neurons gastos, hora e nota boa ou ruim do Admin; teto diário por Empresa que corta com aviso claro quando acabar.
 - [ ] Rotas só para `admin`, só da própria Empresa; Master vê o uso medido por Empresa.
+- [ ] Revisão de 24/12/2026: as ferramentas leem o transporte, o consumo e o preço do litro **de cada Promotor** (ficha 08), e o agente nunca ordena nem compara Promotores por km ou custo (ADR 0007). A aba Agentes e a tela de conversa (ticket 32, decisões 16 e 17) ainda não têm ficha própria: entram aqui quando o dono do produto mandar começar.
 - [ ] Testes: só chama ferramenta declarada; texto malicioso não amplia ferramenta; nome e coordenada não vão na entrada do modelo quando não precisam; limite diário corta; registro grava Empresa, modelo e Neurons; Empresa A nunca recebe dado da B; conversa desligada responde como desligada.
 - [ ] Não liga em produção antes do parecer do ticket 19 (dado fora do Brasil).

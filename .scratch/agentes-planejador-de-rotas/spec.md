@@ -1,6 +1,6 @@
 # Especificação: Planejador de Rotas (agente de IA, primeira especialidade)
 
-Status: ready-for-agent (avalizada pelo dono do produto em 23/12/2026: um consumo médio por Empresa; camada 1 liberada a todo Admin)
+Status: ready-for-agent (avalizada pelo dono do produto em 23/12/2026; **revisada em 24/12/2026**: consumo e preço do litro passam a ser por Promotor, perguntados no cadastro, e o agente passa a morar numa aba Agentes com conversa; camada 1 liberada a todo Admin)
 
 Fontes de decisão: ticket 32 (agentes de IA especialistas por Empresa; decisões 1 a 14), ticket 13 (Classe, Frequência, Revisão da Rota), ticket 20 (relatórios; sem custo por Visita), ADR 0007 (localização prova a Visita e não controla jornada), ticket 19 (jurídico: dado fora do Brasil, aberto), ticket 31 (Central Master). Specs vizinhas: `rotas-nota-e-importacao` (Rota, Revisão, Repetição), `revisao-e-antifraude`.
 
@@ -18,6 +18,15 @@ A entrega tem duas camadas, nesta ordem:
 2. **Conversa em linguagem natural.** Quando a camada 1 existir, o Admin passa a perguntar em texto livre ("quais Rotas do João estão mais longas esta semana?"). O modelo só escolhe e chama as funções da camada 1 (ferramentas) e redige a resposta; ele nunca calcula nem consulta o banco por SQL livre. Modelo no Workers AI do piloto, atrás de uma interface própria (ticket 32, decisões 8 e 13).
 
 A distância vem de uma interface própria, o **provedor de matriz**. O degrau zero é a **estimativa própria**: distância em linha reta entre PDVs vezes um fator de circuidade. Provedor real (OpenRouteService com cache no D1) é uma fatia posterior, bloqueada pela resposta da HeiGIT (ticket 32, decisão 14).
+
+### Revisão de 24/12/2026
+
+O dono do produto corrigiu dois pontos do que foi entregue até a ficha 04:
+
+- **O Planejador é um agente de conversa, não uma tela de análise.** Os agentes ficam numa aba **Agentes**: o Admin vê o catálogo, escolhe o agente (o Planejador de Rotas é um deles) e abre o chat. A análise por código das fichas 01 a 04 continua valendo, mas passa a ser o conjunto de **ferramentas** que o agente chama. A tela **Planejador** do menu Indicadores é a base disso; o destino dela (ficar como "ver detalhes" ou sair) se decide quando a aba Agentes existir.
+- **Transporte e combustível são do Promotor, não da Empresa.** Ao cadastrar um Promotor, o sistema pergunta como ele se desloca e, quando for o caso, o consumo e o preço do litro da região dele. Isto **substitui** a decisão de 23/12/2026 ("um consumo médio só por Empresa").
+
+A Rota continua vindo da aba **Rotas de Visita** (`src/routes-screen.tsx`), onde o Admin monta as Rotas do dia; o Planejador só lê o que está lá.
 
 ## User Stories
 
@@ -48,6 +57,19 @@ A distância vem de uma interface própria, o **provedor de matriz**. O degrau z
 18. Como Admin, quero marcar cada resposta como boa ou ruim, para a Empresa formar o próprio conjunto de testes.
 19. Como Master, quero ligar e desligar a **conversa** do Planejador (camada 2) por Empresa e ver o uso medido por Empresa, para vender e cobrar (ticket 31). A análise por código (camada 1) fica liberada a todo Admin, sem chave.
 
+### Transporte do Promotor (revisão de 24/12/2026)
+23. Como Admin, ao cadastrar um Promotor, quero informar como ele se desloca (carro, moto, a pé ou transporte público), para o Planejador estimar o custo certo para ele.
+24. Como Admin, para carro e moto, quero informar o consumo (km por litro), o tipo de combustível e o preço do litro da região do Promotor, porque o preço varia de uma região para outra.
+25. Como Admin, quero que Promotor a pé tenha km estimado e nenhum custo calculado, sem aviso de erro: a pé não gasta combustível nem passagem.
+26. Como Admin, para transporte público, quero informar o valor da passagem do Promotor e ver o custo de passagem da Rota e do período (uma passagem por perna entre PDVs), junto com o combustível, para saber quanto o deslocamento custa à Empresa.
+27. Como Admin, quero que o Promotor sem transporte cadastrado não quebre a análise: a tela diz "transporte do Promotor não cadastrado" e usa o padrão da Empresa quando existir (suposição da ficha 08, ainda não confirmada pelo dono do produto).
+28. Como Admin, quero ver o custo estimado de cada Promotor só para mim e nunca em comparação com outro Promotor, para o dado não virar controle de jornada (ADR 0007).
+
+### Aba Agentes (revisão de 24/12/2026)
+29. Como Admin, quero uma aba **Agentes** com o catálogo dos agentes da minha Empresa, para escolher com qual deles falar.
+30. Como Admin, quero abrir um agente e conversar com ele em texto livre, vendo quando ele está pensando e quando respondeu, para saber que o pedido foi entendido.
+31. Como Admin, quero que um agente desligado pelo Master apareça no catálogo como indisponível, com o motivo, em vez de sumir.
+
 ### Isolamento e limites
 20. Como Admin de uma Empresa, quero que nada do que eu cadastro ou pergunto apareça para outra Empresa, nem como comparação anônima.
 21. Como dono do produto, quero que nenhum agente escreva no sistema, para o Admin continuar sendo o único que muda Rota, PDV e parâmetros.
@@ -61,9 +83,19 @@ A distância vem de uma interface própria, o **provedor de matriz**. O degrau z
 
 ### Parâmetros de combustível
 - Tabela nova `route_cost_settings` no banco operacional, uma linha por Empresa: `company_id` (chave), `fuel_price_cents` (inteiro, centavos por litro, 1 a 5.000), `km_per_liter_tenths` (inteiro, décimos de km por litro, 10 a 400), `updated_by`, `updated_at`. Sem linha, combustível não é calculado.
-- **Decidido (23/12/2026):** um consumo médio só por Empresa, não por Promotor nem por veículo. Tabela por veículo fica para quando houver cadastro de veículo.
+- **Decidido em 23/12/2026 e revisado em 24/12/2026:** a decisão original era um consumo médio só por Empresa. O dono do produto trocou por **consumo, tipo de combustível e preço do litro por Promotor** (o preço varia por região), perguntados no cadastro do Promotor. Seção "Transporte do Promotor" abaixo. A tabela `route_cost_settings` (ficha 01, migration `0053`) fica como **padrão da Empresa** para Promotor sem transporte cadastrado, se a ficha 08 confirmar esse uso.
 - `GET` e `PUT /api/route-planner/settings`, só Admin, com validação de faixa e trilha de quem e quando. Sem salário, sem hora: nenhum campo de pessoal.
 - Migration compatível com o código antigo (tabela nova, nada existente muda), rodando nos dois bancos, pelo padrão das migrations recentes (próximo número livre depois de `0052`).
+
+### Transporte do Promotor (revisão de 24/12/2026)
+- Cada Promotor tem **um** meio de transporte (não há cadastro de veículo com placa nem vários veículos): `carro`, `moto`, `a_pe` ou `transporte_publico`.
+- `carro` e `moto` gastam combustível: consumo (km por litro, em décimos, mesma faixa de `route_cost_settings`), tipo de combustível (gasolina, etanol, diesel, a lista final sai da ficha 08) e preço do litro em centavos. O preço é do Promotor porque a região muda o valor.
+- `a_pe`: o km estimado aparece e **nenhum custo é calculado**. Não é erro nem lacuna de dado; o texto diz "a pé: sem custo de deslocamento".
+- `transporte_publico`: tem custo em dinheiro. **Decidido em 24/12/2026:** o Admin informa o valor da passagem do Promotor e a Rota conta uma passagem por perna entre PDVs (custo da Rota = passagem × número de pernas). A Empresa vê esse custo por Rota e no resumo do período, junto com o combustível. A Rota estima só entre PDVs: a ida de casa ao primeiro PDV continua fora, como hoje.
+- Promotor sem transporte cadastrado (todos os existentes, no começo): suposição da ficha 08 (o dono do produto ainda não confirmou) é usar o padrão da Empresa (`route_cost_settings`) se houver e, sem ele, mostrar km e "transporte do Promotor não cadastrado".
+- **Privacidade e ADR 0007:** o dado é do Admin. O Promotor não vê o custo estimado dele. Nenhuma tela nem resposta do agente ordena nem compara Promotores por km ou por custo; o resumo por Região soma, mas não ranqueia. A passagem é despesa de deslocamento, não salário nem hora.
+- Migration nova compatível com o código antigo (tabela nova ligada ao usuário; nada existente muda).
+- O cadastro do Promotor pergunta isso no próprio formulário, sem obrigar: o Admin pode pular e completar depois. A completude do Planejador (ficha 03) passa a contar a fração de Promotores com transporte cadastrado no lugar dos "parâmetros de combustível da Empresa".
 
 ### Provedor de matriz (interface própria)
 - Interface `DistanceProvider` com uma operação: dada uma lista de pontos, devolve as distâncias entre pares e a origem do dado (`"estimativa"` ou `"provedor"`). Injetada nos módulos de rota, como as dependências de `route-copy-routes.ts`.
@@ -95,6 +127,12 @@ Módulo novo `src/route-planner-routes.ts`, recebendo suas dependências por inj
 - O indicador de completude fica no topo, com a lista do que falta.
 - Toda tela e todo texto dizem "estimativa" ao lado de km e custo.
 
+### Aba Agentes (revisão de 24/12/2026)
+- Entrada própria no menu do Admin, **Agentes**. Mostra o catálogo: Planejador de Rotas (ativo quando a Empresa tem a conversa ligada) e, depois, o Analista de dados. Cada cartão tem o nome, o personagem, o que o agente sabe fazer e o estado (disponível, desligado pelo Master, limite do dia).
+- Escolher o agente abre a conversa: campo de texto, mensagens do Admin e do agente, indicador de "pensando", resposta com os números, a fonte e a data de cada um (história 15), e botões de nota boa ou ruim (história 18).
+- A aba Agentes e a conversa **ainda não têm ficha própria**: entram junto com a ficha 05, quando o dono do produto mandar começar.
+- **Movimento (exceção à regra seca):** o dono do produto autorizou mais movimento nesta aba. O princípio "seco e tátil" do `design/DESIGN.md` continua no resto do sistema; na aba Agentes entram transição do catálogo para a conversa, entrada das mensagens, indicador de "pensando" e escrita da resposta. Os tempos e os tokens saem quando a aba for construída e são registrados no `DESIGN.md`. "Reduzir movimento" continua valendo e desliga tudo.
+
 ### Camada 2: conversa (detalhar quando as fatias 1 a 5 existirem)
 Registrada aqui só no que já está decidido:
 - **Interface `LanguageModel`** própria (uma operação: mensagens e ferramentas entram, texto e chamadas de ferramenta saem, mais Neurons gastos). Implementação do piloto no Workers AI; trocar de modelo ou de fornecedor não mexe no Planejador.
@@ -113,10 +151,11 @@ Registrada aqui só no que já está decidido:
 5. Interface `LanguageModel`, ferramentas, conversa e registro de uso, ligado pela Central Master. Bloqueada pelo conjunto de avaliação em português.
 6. Provedor real de matriz (OpenRouteService, cache de pares no D1, limite por Empresa). Bloqueada pela HeiGIT e pela fatia 2.
 7. Planilha de venda por PDV e retorno financeiro. Bloqueada pela definição do layout; o ticket 27 segue tratando da integração.
+8. Transporte do Promotor no cadastro (consumo, combustível, preço do litro e passagem por Promotor), com a análise e o resumo passando a usar o transporte de cada Promotor. Revisão de 24/12/2026.
 
-Ordem: 1 libera 2; 2 libera 3 e 4; 5 pode começar depois da 3; 6 e 7 são independentes.
+Ordem: 1 libera 2; 2 libera 3 e 4; 5 pode começar depois da 3; 6 e 7 são independentes. Depois da revisão de 24/12/2026: 8 depende só da 01 e muda o que as fatias 02 a 04 leem.
 
-Tickets das fatias em `issues/` (`01` a `07`, mesma numeração).
+Tickets das fatias em `issues/` (`01` a `08`, mesma numeração).
 
 ## Testing Decisions
 
@@ -137,7 +176,7 @@ Tickets das fatias em `issues/` (`01` a `07`, mesma numeração).
 - Km realmente rodado a partir dos pings de GPS: a v2 não tem rastro (ticket 20) e isso viraria controle de deslocamento. O Planejador só estima o km planejado da Rota.
 - Traçado por ruas e trânsito em tempo real (ticket 13).
 - Retorno financeiro do PDV e planilha de venda (fatia 7); integração automática com o sistema comercial (ticket 27).
-- Consumo por veículo e cadastro de veículo.
+- Cadastro de veículo (placa, modelo) e vários veículos por Promotor. O Promotor tem um meio de transporte e um consumo (revisão de 24/12/2026).
 - Preço e limite comercial por Empresa (ticket 32, pergunta 6; sai do uso medido no piloto).
 - Ligar o agente em produção antes de o ticket 19 (jurídico) responder sobre dado fora do Brasil.
 
@@ -148,4 +187,4 @@ Tickets das fatias em `issues/` (`01` a `07`, mesma numeração).
 - **Revisão da Rota:** a análise usa a Revisão vigente. Rota fechada e analisada depois usa a Revisão entregue ao Aparelho, a mesma da Cobertura, para o km bater com o que o Promotor viu.
 - **Rota de hoje em diante** entra no período como "planejada" e nunca no denominador de nada que seja Cobertura.
 - **Plano gratuito do Workers AI** é por conta, somando todas as Empresas (cerca de 100 perguntas por dia pela estimativa do ticket 32): serve a uma Empresa piloto. A segunda Empresa pede o Workers Paid.
-- **Pendências fora do código:** perguntar à HeiGIT sobre uso comercial do plano gratuito; parecer do ticket 19. Decididos em 23/12/2026: um consumo médio por Empresa e a camada 1 liberada a todo Admin.
+- **Pendências fora do código:** perguntar à HeiGIT sobre uso comercial do plano gratuito; parecer do ticket 19. Decidido em 23/12/2026: a camada 1 liberada a todo Admin. O consumo médio por Empresa, também de 23/12/2026, foi trocado em 24/12/2026 por transporte, consumo e preço do litro por Promotor. Passagem do transporte público decidida em 24/12/2026: o Admin informa o valor e a Rota conta uma por perna. Ainda suposição, não confirmada: o padrão da Empresa como reserva para Promotor sem cadastro (ficha 08).
