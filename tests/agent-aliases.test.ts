@@ -48,6 +48,20 @@ describe("buildAliases", () => {
     expect(aliases.show("PROMOTOR_2 passa no PDV_2; PROMOTOR_99 não existe.")).toBe("Maria Souza passa no Sabor da Terra; PROMOTOR_99 não existe.");
   });
 
+  it("devolve o nome também quando o modelo escreve só o número do código", () => {
+    expect(aliases.show("Os PDVs 1 e 2 ficam fora do caminho")).toBe("Os PDVs Sabor da Terra - Cambuí e Sabor da Terra ficam fora do caminho");
+    expect(aliases.show("Os PDVs 2, 1 aparecem")).toBe("Os PDVs Sabor da Terra, Sabor da Terra - Cambuí aparecem");
+    expect(aliases.show("Desvio no PDV 2: 9,5 km")).toBe("Desvio no PDV Sabor da Terra: 9,5 km");
+    expect(aliases.show("PDV_1, 2 e PDV2")).toBe("Sabor da Terra - Cambuí, Sabor da Terra e PDV2");
+  });
+
+  it("não confunde número que não é código de PDV", () => {
+    expect(aliases.show("PDV 2, 1,5 km de desvio")).toBe("PDV Sabor da Terra, 1,5 km de desvio");
+    for (const text of ["PDVs 1 e 9", "Total de PDVs: 2", "2 PDVs sem coordenada", "PDVs 2 vezes por semana", "PDV 1,2 km adiante", "PDVs de Classe C", "PDV 2 visitas completas"]) {
+      expect(aliases.show(text), text).toBe(text);
+    }
+  });
+
   it("resolve o código de volta para o id e diz o código de um id", () => {
     expect(aliases.promoterId("PROMOTOR_3")).toBe("u3");
     expect(aliases.promoterId("PDV_1")).toBeNull();

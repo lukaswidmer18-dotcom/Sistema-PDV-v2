@@ -1,7 +1,7 @@
 /**
  * Ferramentas da conversa do Planejador (ficha 05): as leituras das fichas 01 a 04, 08 e 09, todas só de leitura e presas à Empresa da sessão.
  *
- * O modelo vê códigos (PROMOTOR_n, PDV_n) no lugar de nomes, nunca vê coordenada nem id, e recebe dinheiro já formatado para não calcular.
+ * O modelo vê códigos (PROMOTOR_n, PDV_n) no lugar de nomes, nunca vê coordenada nem id, e recebe dinheiro e datas já formatados para não calcular nem converter.
  * ADR 0007: uma pergunta lê no máximo um Promotor, para o agente não comparar nem ordenar Promotores por km ou custo.
  */
 import type { Aliases } from "./agent-aliases";
@@ -73,13 +73,17 @@ function transportText(transport: PromoterTransport | null) {
   return { meio: transportLabel(transport.mode) };
 }
 
+/** Os resultados saem em DD/MM/AAAA e o modelo copia a data de volta: os dois formatos valem. */
+const isoDate = (value: unknown) => (typeof value === "string" ? value.replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, "$3-$2-$1") : undefined);
+
 function readDate(value: unknown): string {
-  if (typeof value !== "string" || !validateSummaryPeriod(value, value).ok) throw new ToolError("Data inválida: use aaaa-mm-dd");
-  return value;
+  const date = isoDate(value);
+  if (date === undefined || !validateSummaryPeriod(date, date).ok) throw new ToolError("Data inválida: use aaaa-mm-dd");
+  return date;
 }
 
 function readPeriod(from: unknown, to: unknown) {
-  const check = validateSummaryPeriod(typeof from === "string" ? from : undefined, typeof to === "string" ? to : undefined);
+  const check = validateSummaryPeriod(isoDate(from), isoDate(to));
   if (!check.ok) throw new ToolError(check.error);
   return { from: check.from, to: check.to };
 }
@@ -119,7 +123,7 @@ const listRoutes = (context: ToolContext, readPromoter: ReadPromoter): Run => as
     result: {
       promotor: promoter.code,
       rotas: routes.map((route) => ({
-        data: route.routeDate, situacao: route.closed ? "fechada" : "planejada", paradas: route.stops, km: route.km,
+        data: brDate(route.routeDate), situacao: route.closed ? "fechada" : "planejada", paradas: route.stops, km: route.km,
         paradasSemCoordenada: route.missingStops, combustivel: fuelText(route.fuel), passagem: fareText(route.fare), avisoCusto: route.costNotice,
       })),
     },
@@ -138,7 +142,7 @@ const analyzeRoute = (context: ToolContext, readPromoter: ReadPromoter): Run => 
     source: analysis.source,
     result: {
       promotor: promoter.code,
-      data: date,
+      data: brDate(date),
       paradas: analysis.stops.map(pdv),
       kmTotal: analysis.totalKm,
       trechos: analysis.legs.map((leg) => ({ de: context.aliases.pdvCode(leg.fromPdvId), para: context.aliases.pdvCode(leg.toPdvId), km: leg.km })),
@@ -164,10 +168,11 @@ const suggestOrder = (context: ToolContext, readPromoter: ReadPromoter): Run => 
     label: `Ordem sugerida para a Rota de ${promoter.name} em ${brDate(date)}`,
     source: order.source,
     result: {
-      promotor: promoter.code, data: date, temSugestao: order.suggested, motivo: order.reason,
+      promotor: promoter.code, data: brDate(date), temSugestao: order.suggested, motivo: order.reason,
       atual: { ordem: codes(order.current.order), km: order.current.km },
       sugerida: { ordem: codes(order.proposed.order), km: order.proposed.km },
       kmEconomizados: order.savedKm, podeAplicar: order.canApply, motivoNaoAplicar: order.applyBlockedReason,
+      aviso: "Nada foi aplicado na Rota. Diga isso na resposta: quem aplica é o Admin, na tela do Planejador.",
     },
   };
 };
@@ -211,7 +216,7 @@ const summarize = (context: ToolContext, readPromoter: ReadPromoter): Run => asy
   return {
     label: `Resumo${scope} de ${brDate(period.from)} a ${brDate(period.to)}`,
     source: summary.source,
-    result: { periodo: period, ...(promoter ? { promotor: promoter.code } : {}), ...summaryText(context, summary) },
+    result: { periodo: { de: brDate(period.from), ate: brDate(period.to) }, ...(promoter ? { promotor: promoter.code } : {}), ...summaryText(context, summary) },
   };
 };
 

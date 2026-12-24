@@ -19,6 +19,18 @@ export interface Aliases {
 const MIN_NAME_LENGTH = 3;
 const PARTICLES = new Set(["de", "da", "do", "das", "dos", "e"]);
 const CODE = /\b(?:PROMOTOR|PDV)(?:_AMBIGUO)?_\d+\b/g;
+/** O modelo às vezes larga o código e escreve "PDVs 2, 3 e 4". Número seguido de decimal ou unidade não é código. */
+const NUMBER = String.raw`\d+(?!\d|[.,]\d|\s*(?:km|%|vezes|dias|paradas|visitas|rotas))`;
+const PDV_BY_NUMBER = new RegExp(String.raw`\b(PDVs?)( +|_)(${NUMBER}(?:(?: *, *| +e +)${NUMBER})*)`, "g");
+
+/** Só troca se todos os números da lista forem de um PDV; "PDVs 2, 3" mantém a palavra, "PDV_2, 3" vira só os nomes. */
+function showPdvNumbers(text: string, names: ReadonlyMap<string, string>): string {
+  return text.replace(PDV_BY_NUMBER, (match: string, word: string, separator: string, list: string) => {
+    if (!list.match(/\d+/g)?.every((number) => names.has(`PDV_${number}`))) return match;
+    const prefix = separator === "_" ? "" : `${word}${separator}`;
+    return prefix + list.replace(/\d+/g, (number) => names.get(`PDV_${number}`) ?? number);
+  });
+}
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 type Word = { value: string; start: number; end: number };
@@ -127,7 +139,7 @@ export function buildAliases(input: { promoters: readonly Named[]; pdvs: readonl
   const promoterIds = new Map([...promoterCodes].map(([id, code]) => [code, id]));
   return {
     hide: (text) => replaceNames(text, built),
-    show: (text) => text.replace(CODE, (code) => names.get(code) ?? code),
+    show: (text) => showPdvNumbers(text, names).replace(CODE, (code) => names.get(code) ?? code),
     promoterId: (code) => (typeof code === "string" ? promoterIds.get(code.trim().toUpperCase()) ?? null : null),
     promoterCode: (id) => promoterCodes.get(id) ?? "PROMOTOR",
     pdvCode: (id) => pdvCodes.get(id) ?? "PDV",
