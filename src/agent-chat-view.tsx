@@ -1,0 +1,100 @@
+/** A conversa com um agente: só apresentação. O estado e as chamadas ficam em src/agent-chat.tsx. */
+import type { CSSProperties, FormEvent, KeyboardEvent } from "react";
+import { ArrowLeft, Send, ThumbsDown, ThumbsUp } from "lucide-react";
+import type { CatalogAgent } from "./agent-catalog-view";
+
+export type ChatSource = { tool: string; label: string; source: string; calculatedAt: string };
+export type Rating = "bom" | "ruim";
+export type ChatMessage = { key: string; role: "user" | "assistant"; text: string; id?: string; sources?: ChatSource[]; rating?: Rating | null };
+
+const HISTORY_TURNS = 6;
+/** Atraso máximo da "escrita": resposta longa não pode demorar a aparecer. */
+const MAX_WRITE_DELAY_STEPS = 60;
+
+export const historyOf = (messages: readonly ChatMessage[]) => messages.slice(-HISTORY_TURNS).map(({ role, text }) => ({ role, text }));
+
+const calculated = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+
+/** Cada palavra entra um instante depois da outra; sem animação (reduzir movimento), o texto já está inteiro. */
+function WrittenText({ text }: { text: string }) {
+  return <>{text.split(/(\s+)/).map((part, index) => (/^\s*$/.test(part)
+    ? part
+    : <span key={index} className="agent-word" style={{ "--agent-word": Math.min(index / 2, MAX_WRITE_DELAY_STEPS) } as CSSProperties}>{part}</span>))}</>;
+}
+
+function Answer({ message, onRate }: { message: ChatMessage; onRate: (message: ChatMessage, rating: Rating) => void }) {
+  return (
+    <>
+      <p className="agent-text"><WrittenText text={message.text} /></p>
+      {message.sources?.length ? (
+        <ul className="agent-sources" aria-label="De onde vieram os números">
+          {message.sources.map((source, index) => (
+            <li key={index}><strong>{source.label}</strong> · {source.source} · calculado em {calculated(source.calculatedAt)}</li>
+          ))}
+        </ul>
+      ) : null}
+      {message.id ? (
+        <div className="agent-rating">
+          <button type="button" aria-pressed={message.rating === "bom"} onClick={() => onRate(message, "bom")}><ThumbsUp size={16} aria-hidden="true" /> Resposta boa</button>
+          <button type="button" aria-pressed={message.rating === "ruim"} onClick={() => onRate(message, "ruim")}><ThumbsDown size={16} aria-hidden="true" /> Resposta ruim</button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+interface AgentChatViewProps {
+  agent: CatalogAgent;
+  messages: readonly ChatMessage[];
+  draft: string;
+  pending: boolean;
+  error: string;
+  onDraft: (value: string) => void;
+  onSend: (question: string) => void;
+  onRate: (message: ChatMessage, rating: Rating) => void;
+  onBack: () => void;
+}
+
+export function AgentChatView({ agent, messages, draft, pending, error, onDraft, onSend, onRate, onBack }: AgentChatViewProps) {
+  const canSend = !pending && draft.trim() !== "";
+  const submit = (event: FormEvent) => { event.preventDefault(); if (canSend) onSend(draft); };
+  const keyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (canSend) onSend(draft);
+  };
+
+  return (
+    <section className="agent-chat">
+      <header className="agent-chat-header">
+        <button type="button" className="agent-back" onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Agentes</button>
+        <h2>{agent.name}</h2>
+        <p>Agente de IA: pode errar. Confira os números na fonte de cada resposta.</p>
+      </header>
+      <ol className="agent-messages" aria-live="polite">
+        {messages.length === 0 ? (
+          <li className="agent-examples">
+            <p>Pergunte, por exemplo:</p>
+            {agent.examples.map((example) => <button type="button" key={example} onClick={() => onDraft(example)}>{example}</button>)}
+          </li>
+        ) : null}
+        {messages.map((message) => (
+          <li key={message.key} className={`agent-message is-${message.role}`}>
+            {message.role === "assistant" ? <Answer message={message} onRate={onRate} /> : <p className="agent-text">{message.text}</p>}
+          </li>
+        ))}
+        {pending ? (
+          <li className="agent-message is-assistant agent-thinking">
+            <span className="agent-dots" aria-hidden="true"><i /><i /><i /></span> Pensando
+          </li>
+        ) : null}
+      </ol>
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      <form className="agent-compose" onSubmit={submit}>
+        <label htmlFor="agent-question">Sua pergunta</label>
+        <textarea id="agent-question" rows={2} maxLength={1000} value={draft} onChange={(event) => onDraft(event.target.value)} onKeyDown={keyDown} placeholder="Escreva e aperte Enter" />
+        <button type="submit" className="primary-button" disabled={!canSend}><Send size={16} aria-hidden="true" /> Enviar</button>
+      </form>
+    </section>
+  );
+}

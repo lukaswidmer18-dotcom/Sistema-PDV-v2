@@ -1,0 +1,58 @@
+/* Aba Agentes. É a única tela com mais movimento (autorizado em 24/12/2026; ver design/DESIGN.md, "Movimento"). */
+.agents-page { display: grid; gap: var(--pdv-s5); padding: var(--pdv-s2) 0 var(--pdv-s8); color: var(--pdv-ink); }
+.agents-header h1 { margin: 0 0 var(--pdv-s2); }
+.agents-header p:not(.eyebrow) { margin: 0; color: var(--pdv-ink-soft); }
+
+.agents-catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--pdv-s5); }
+.agent-card { display: grid; justify-items: start; gap: var(--pdv-s3); padding: var(--pdv-s6); border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 6px 6px 0 var(--pdv-shadow); }
+.agent-card h2, .agent-card p { margin: 0; line-height: 1.5; }
+.agent-avatar { display: grid; width: 56px; height: 56px; place-items: center; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-primary-ink); background: var(--pdv-primary); }
+.agent-state { display: inline-flex; align-items: center; gap: var(--pdv-s2); font-size: .8rem; font-weight: 800; }
+.agent-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pdv-dot-neutral); }
+.agent-card.is-available .agent-dot { background: var(--pdv-dot-success); }
+.agent-card.is-limit .agent-dot { background: var(--pdv-dot-warn); }
+.agent-reason { color: var(--pdv-ink-soft); font-size: .84rem; }
+
+.agent-chat { display: grid; gap: var(--pdv-s4); max-width: 820px; width: 100%; margin: 0 auto; }
+.agent-chat-header h2 { margin: var(--pdv-s3) 0 var(--pdv-s1); }
+.agent-chat-header p { margin: 0; color: var(--pdv-ink-soft); font-size: .84rem; }
+.agent-back, .agent-examples button, .agent-rating button { display: inline-flex; min-height: var(--pdv-touch-min); align-items: center; gap: var(--pdv-s2); padding: 0 var(--pdv-s3); border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-card); font: inherit; font-weight: 700; cursor: pointer; }
+.agent-rating button[aria-pressed="true"] { color: var(--pdv-primary-ink); background: var(--pdv-primary); }
+.agent-messages { display: flex; flex-direction: column; gap: var(--pdv-s4); margin: 0; padding: 0; list-style: none; }
+.agent-examples { display: flex; flex-direction: column; align-items: flex-start; gap: var(--pdv-s3); }
+.agent-examples p { margin: 0; color: var(--pdv-ink-soft); }
+.agent-message { max-width: 90%; padding: var(--pdv-s3) var(--pdv-s4); border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-lg); }
+.agent-message.is-user { align-self: flex-end; color: var(--pdv-primary-ink); background: var(--pdv-primary); box-shadow: -4px 4px 0 var(--pdv-shadow); }
+.agent-message.is-assistant { align-self: flex-start; background: var(--pdv-card); box-shadow: 4px 4px 0 var(--pdv-shadow); }
+.agent-text { margin: 0; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.agent-sources { display: grid; gap: var(--pdv-s1); margin: var(--pdv-s3) 0 0; padding: var(--pdv-s3) 0 0; border-top: 1px solid var(--pdv-line-soft); color: var(--pdv-ink-soft); font-size: .78rem; list-style: none; }
+.agent-rating { display: flex; flex-wrap: wrap; gap: var(--pdv-touch-gap); margin-top: var(--pdv-s3); font-size: .78rem; }
+.agent-thinking { display: inline-flex; align-items: center; gap: var(--pdv-s3); font-weight: 700; }
+.agent-dots { display: inline-flex; gap: var(--pdv-s1); }
+.agent-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--pdv-primary); }
+.agent-compose { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--pdv-s3); }
+.agent-compose label { grid-column: 1 / -1; font-size: .8rem; font-weight: 800; }
+.agent-compose textarea { min-height: var(--pdv-touch-min); padding: var(--pdv-s3); border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-card); font: inherit; resize: vertical; }
+.agent-back:focus-visible, .agent-examples button:focus-visible, .agent-rating button:focus-visible, .agent-compose textarea:focus-visible { outline: 3px solid var(--pdv-focus); outline-offset: 2px; }
+@media (max-width: 560px) { .agent-compose { grid-template-columns: 1fr; } .agent-message { max-width: 100%; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .agents-header, .agent-card, .agent-chat-header, .agent-compose { animation: agent-rise var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease) both; }
+  .agent-card:nth-child(2) { animation-delay: var(--pdv-motion-press); }
+  .agent-card { transition: transform var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease), box-shadow var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease); }
+  .agent-card.is-available:hover { transform: translate(-3px, -3px); box-shadow: 9px 9px 0 var(--pdv-shadow); }
+  .agent-card.is-available:hover .agent-avatar { animation: agent-wiggle var(--pdv-motion-agent-think) var(--pdv-motion-agent-ease); }
+  .agent-message.is-user { animation: agent-from-right var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease) both; }
+  .agent-message.is-assistant, .agent-examples > * { animation: agent-from-left var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease) both; }
+  .agent-word { animation: agent-write var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease) both; animation-delay: calc(var(--agent-word) * var(--pdv-motion-agent-word)); }
+  .agent-dots i { animation: agent-bounce var(--pdv-motion-agent-think) var(--pdv-motion-agent-ease) infinite; }
+  .agent-dots i:nth-child(2) { animation-delay: calc(var(--pdv-motion-agent-think) / 6); }
+  .agent-dots i:nth-child(3) { animation-delay: calc(var(--pdv-motion-agent-think) / 3); }
+}
+
+@keyframes agent-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes agent-from-right { from { opacity: 0; transform: translate(32px, 8px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes agent-from-left { from { opacity: 0; transform: translate(-32px, 8px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes agent-write { from { opacity: 0; } to { opacity: 1; } }
+@keyframes agent-bounce { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-7px); } }
+@keyframes agent-wiggle { 0%, 100% { transform: none; } 30% { transform: rotate(-8deg); } 60% { transform: rotate(6deg); } }

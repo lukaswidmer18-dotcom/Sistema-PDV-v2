@@ -57,7 +57,9 @@ Seis traços do teste são parte da identidade, não enfeite: a **pastilha escur
 
 A peça é rígida e tem sombra dura: ela só se desloca no eixo da sombra (baixo e à direita) e para. A única exceção é o campo com erro, que sacode de lado. Sem fade longo, sem ressalto (bounce), sem desfoque, sem escalonar itens de lista. Só `transform` e `box-shadow` se movem; nunca largura, altura, rolagem ou listas longas (a Rota chega a 300 PDVs).
 
-> **Exceção autorizada em 24/12/2026: a aba Agentes.** O dono do produto liberou mais movimento só nessa aba (transição do catálogo para a conversa, entrada das mensagens, "pensando" e escrita da resposta). Tempos e tokens saem quando a aba for construída e entram na tabela abaixo. O resto do sistema continua seco e tátil, e "Reduzir movimento" desliga tudo, inclusive na aba Agentes.
+> **Exceção autorizada em 24/12/2026: a aba Agentes.** O dono do produto liberou mais movimento só nessa aba (transição do catálogo para a conversa, entrada das mensagens, "pensando" e escrita da resposta). O resto do sistema continua seco e tátil, e "Reduzir movimento" desliga tudo, inclusive na aba Agentes.
+>
+> Na aba (`src/agents-screen.css`): cartão e cabeçalho sobem com fade e o cartão disponível levanta ao passar o mouse; mensagem do Admin entra pela direita e a do agente pela esquerda (320 ms, `--pdv-motion-agent-enter`, curva `--pdv-motion-agent-ease`); a resposta aparece palavra a palavra (18 ms cada, `--pdv-motion-agent-word`, no máximo cerca de 1 s); "pensando" são três bolinhas que pulam em ciclo de 900 ms (`--pdv-motion-agent-think`).
 
 | Situação | Movimento | Tempo |
 |---|---|---|

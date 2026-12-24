@@ -54,6 +54,9 @@ export default defineConfig(({ mode }) => {
         // O `namespace` é um número da conta Cloudflare; um por ambiente para os contadores não se misturarem.
         LOGIN_RATE_LIMIT: bindings.rateLimit({ namespace: isStaging ? "2001" : "2002", simple: { limit: 30, period: 60 } }),
         ...(isStaging ? { TURNSTILE_SITE_KEY: bindings.text(stagingTurnstileSiteKey) } : {}),
+        // Conversa dos agentes (ficha 05 de agentes-planejador-de-rotas): Workers AI só na homologação. Produção fica sem o binding,
+        // e a conversa responde "indisponível", até o parecer do ticket 19 (dado fora do Brasil).
+        ...(isStaging ? { AI: bindings.ai() } : {}),
         ...Object.fromEntries(tenantDatabases.map(({ binding, id, name }) => [binding, bindings.d1({ id, name })])),
       },
       ...(isStaging ? { triggers: [stagingScheduledJobs] } : {}),

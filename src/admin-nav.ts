@@ -3,6 +3,7 @@ import {
   AlarmClock,
   AlertTriangle,
   BarChart3,
+  Bot,
   Compass,
   Scale,
   CheckCircle2,
@@ -23,6 +24,7 @@ import {
 
 export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; group: string }> = [
   { label: "Resumo", icon: LayoutDashboard, group: "Visão geral" },
+  { label: "Agentes", icon: Bot, group: "Visão geral" },
   { label: "Rotas", icon: Route, group: "Operação de campo" },
   { label: "Visitas", icon: CheckCircle2, group: "Operação de campo" },
   { label: "Checklist", icon: CheckCircle2, group: "Operação de campo" },
@@ -52,5 +54,5 @@ const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Visitas", "Revisão", 
 export function visibleNavItems(role: Role): typeof navItems {
   if (role === "diretoria") return navItems.filter((item) => DIRECTORATE_SCREENS.includes(item.label));
   if (role === "supervisor") return navItems.filter((item) => SUPERVISOR_SCREENS.includes(item.label));
-  return navItems.filter((item) => (item.label !== "GPS" || roleIsAdmin(role)) && (item.label !== "Planejador" || role === "admin"));
+  return navItems.filter((item) => (item.label !== "GPS" || roleIsAdmin(role)) && ((item.label !== "Planejador" && item.label !== "Agentes") || role === "admin"));
 }
