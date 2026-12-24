@@ -2,6 +2,7 @@
  * Edição da Rota e histórico de revisões (spec rotas-nota-e-importacao, ticket 01).
  *
  *  PUT /routes/:id/stops       Admin troca a lista de PDVs de uma Rota de hoje ou futura (incluir, retirar, reordenar); gera uma revisão
+ *                              (`origin: "planner"` marca a revisão como vinda do Planejador de Rotas; sem `origin`, é edição manual)
  *  GET /routes/:id/revisions   Admin (Empresa toda) e Supervisor (Rotas da Região dele) leem o histórico de revisões
  *  GET /routes/:id/deletion-impact   Admin vê o que muda ao apagar a Rota (ticket 10)
  *  DELETE /routes/:id          Admin apaga a Rota de hoje ou futura, com motivo e confirmação; esconde com trilha, nunca remove linha
@@ -11,7 +12,7 @@
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { activePdvOrder, editStatements, isRouteDayEditable, loadRevisionHistory, MAX_ROUTE_STOPS, type EditableStop } from "./route-revisions";
+import { activePdvOrder, editStatements, isRouteDayEditable, loadRevisionHistory, MAX_ROUTE_STOPS, type EditableStop, type RouteRevisionSource } from "./route-revisions";
 import { supervisorRegion } from "./review-queue";
 import { selectIn } from "./import-plan";
 import { deletionReasonOk, deletionStatements, DELETION_REASON_MAX, DELETION_REASON_MIN, loadDeletionImpact } from "./route-deletion";
@@ -56,8 +57,10 @@ export function createRouteRevisionRoutes<E extends RouteRevisionEnv>(deps: Rout
     const route = await loadRoute(db, actor.company_id, c.req.param("id"));
     if (!route) return c.json({ error: "Rota não encontrada" }, 404);
     if (route.deleted_at) return c.json({ error: "Esta Rota foi apagada. Crie a Rota de novo para esse Promotor e essa data", code: "route_deleted" }, 409);
-    let body: { pdvIds?: unknown };
+    let body: { pdvIds?: unknown; origin?: unknown };
     try { body = await c.req.json(); } catch { return c.json({ error: "Corpo da requisição inválido" }, 400); }
+    if (body.origin !== undefined && body.origin !== "planner") return c.json({ error: "Origem da edição inválida" }, 400);
+    const revisionSource: RouteRevisionSource = body.origin === "planner" ? "planner" : "manual_edit";
     const desired = Array.isArray(body.pdvIds) ? body.pdvIds.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80) : null;
     if (!desired || desired.length !== (body.pdvIds as unknown[]).length) return c.json({ error: "Informe a lista de PDVs da Rota" }, 400);
     if (!desired.length) return c.json({ error: "A Rota precisa de pelo menos um PDV" }, 422);
@@ -91,7 +94,7 @@ export function createRouteRevisionRoutes<E extends RouteRevisionEnv>(deps: Rout
     const warnings = elsewhere.map((row) => `O PDV "${pdvById.get(row.pdv_id)?.name ?? ""}" também está na Rota de ${row.promoter_name} neste dia.`);
 
     try {
-      await db.batch(editStatements(db, route.id, actor.id, current, desired));
+      await db.batch(editStatements(db, route.id, actor.id, current, desired, revisionSource));
     } catch {
       return c.json({ error: "Não foi possível salvar a Rota. Tente de novo" }, 409);
     }

@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { OUT_OF_WAY_MIN_KM, OUT_OF_WAY_SHARE } from "./route-planner-order";
 
 /** Resposta de `GET /api/route-planner/routes/:routeId/analysis` (src/route-planner-routes.ts). */
 export type RouteAnalysisResult = {
@@ -11,6 +12,8 @@ export type RouteAnalysisResult = {
   partial: boolean;
   missing: Array<{ pdvId: string; name: string }>;
   reason: string | null;
+  /** Paradas fora do caminho (ficha 04): desvio em km e fatia (0 a 1) do km da Rota. */
+  outOfWay: Array<{ pdvId: string; name: string; detourKm: number; shareOfRoute: number }>;
   fuel: { millilitres: number; costCents: number } | null;
   fuelNotice: string | null;
 };
@@ -55,6 +58,11 @@ export function RouteAnalysisView({ analysis }: { analysis: RouteAnalysisResult 
     {analysis.legs.length > 0
       ? <ol className="route-planner-legs">{analysis.legs.map((leg) => <li key={`${leg.fromPdvId}-${leg.toPdvId}`}>
         <span>{`${leg.fromName} até ${leg.toName}`}</span><strong>{`${formatKm(leg.km)} (${label})`}</strong></li>)}</ol>
+      : null}
+    {analysis.outOfWay.length > 0
+      ? <div className="route-planner-out-of-way"><h3>Fora do caminho</h3>
+        <p className="route-planner-help">{`Paradas que alongam a Rota: o desvio é a distância a mais por passar nelas, a partir de ${OUT_OF_WAY_MIN_KM} km e ${Math.round(OUT_OF_WAY_SHARE * 100)}% da Rota. Vale olhar a Região ou a ordem.`}</p>
+        <ul>{analysis.outOfWay.map((stop) => <li key={stop.pdvId}><span>{stop.name}</span><strong>{`desvio de ${formatKm(stop.detourKm)} (${Math.round(stop.shareOfRoute * 100)}% da Rota, ${label})`}</strong></li>)}</ul></div>
       : null}
     {analysis.missing.length > 0
       ? <div className="route-planner-missing"><h3>PDVs sem coordenada</h3>

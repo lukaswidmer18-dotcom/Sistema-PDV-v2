@@ -22,6 +22,7 @@ Edição da Rota, histórico de revisões, entrega da revisão no pacote e Cober
 | `route_deleted` | Rota apagada pelo Admin (ticket 10), com o motivo em `note` |
 | `day_off` | Rota esvaziada por Dia sem Rota (ticket 03), com o motivo em `note`. Ver `docs/runbooks/dia-sem-rota.md` |
 | `copy` | Rota criada por Copiar Rota (ticket 04), com a origem em `note`. É intenção do Admin: a Rota é exceção da Repetição. Ver `docs/runbooks/copiar-rota.md` |
+| `planner` | Ordem sugerida pelo Planejador de Rotas e aplicada pelo Admin (`PUT /api/routes/:id/stops` com `origin: "planner"`), com o Admin como autor. É intenção do Admin: a Rota é exceção da Repetição. Ver `docs/runbooks/planejador-de-rotas-combustivel.md` |
 | `repetition` | Rota criada ou refeita pela Repetição (ticket 02); sem autor quando é a rotina agendada. Ver `docs/runbooks/repeticao-de-rotas.md` |
 | `backfill` | revisão 1 das Rotas que já existiam quando a migration rodou (autoria = quem criou a Rota) |
 
