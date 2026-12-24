@@ -1,6 +1,7 @@
 /**
  * Modelo de linguagem atrás de uma interface própria (ticket 32, decisões 8 e 13): trocar de modelo ou de fornecedor não mexe no agente.
  * Implementação do piloto no Workers AI, no formato de chat com ferramentas dos tipos do Workers (`ChatCompletionsOutput`).
+ * O teste na máquina local usa o mesmo formato pela Groq (src/groq-model.ts).
  */
 export type ModelToolCall = { id: string; name: string; arguments: string };
 export type ModelMessage =
@@ -13,6 +14,11 @@ export type ModelReply = { text: string; toolCalls: ModelToolCall[]; neurons: nu
 /** Resposta inaproveitável que mesmo assim gastou Neurons. */
 export class ModelReplyError extends Error {
   constructor(message: string, readonly neurons: number) { super(message); }
+}
+
+/** O fornecedor recusou por excesso de pedidos: quem perguntou precisa esperar. */
+export class ModelBusyError extends ModelReplyError {
+  constructor(message: string, readonly retryAfterSeconds: number) { super(message, 0); }
 }
 
 export interface LanguageModel {
@@ -48,7 +54,10 @@ function toWire(message: ModelMessage) {
   };
 }
 
-type WireResponse = {
+export const toWireMessages = (messages: readonly ModelMessage[]) => messages.map(toWire);
+export const toWireTools = (tools: readonly ModelTool[]) => tools.map((tool) => ({ type: "function" as const, function: tool }));
+
+export type WireResponse = {
   choices?: Array<{ message?: { content?: string | null; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: unknown } }> } }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
 };
@@ -60,12 +69,21 @@ function readToolCalls(response: WireResponse): ModelToolCall[] {
   });
 }
 
-function neuronsOf(model: WorkersAiModelName, response: WireResponse, input: unknown): number {
-  const price = WORKERS_AI_MODELS[model];
+type NeuronPrice = { inputNeurons: number; outputNeurons: number };
+
+function neuronsOf(price: NeuronPrice, response: WireResponse, input: unknown): number {
   const estimate = (value: unknown) => Math.ceil(JSON.stringify(value ?? "").length / CHARS_PER_TOKEN);
   const inputTokens = response.usage?.prompt_tokens ?? estimate(input);
   const outputTokens = response.usage?.completion_tokens ?? estimate(response.choices?.[0]?.message);
   return Math.ceil((inputTokens * price.inputNeurons + outputTokens * price.outputNeurons) / 1_000_000);
+}
+
+/** Lê a resposta do formato de chat; sem mensagem, falha sem perder a contagem do que foi gasto. */
+export function readReply(price: NeuronPrice, response: WireResponse | null | undefined, input: unknown): ModelReply {
+  const message = response?.choices?.[0]?.message;
+  const neurons = neuronsOf(price, response ?? {}, input);
+  if (!message) throw new ModelReplyError("Resposta do modelo sem mensagem", neurons);
+  return { text: message.content?.trim() ?? "", toolCalls: readToolCalls(response!), neurons };
 }
 
 export function workersAiModel(ai: AiBinding, model: WorkersAiModelName = DEFAULT_WORKERS_AI_MODEL): LanguageModel {
@@ -73,17 +91,13 @@ export function workersAiModel(ai: AiBinding, model: WorkersAiModelName = DEFAUL
     name: model,
     async run(messages, tools) {
       const input = {
-        messages: messages.map(toWire),
-        tools: tools.map((tool) => ({ type: "function", function: tool })),
+        messages: toWireMessages(messages),
+        tools: toWireTools(tools),
         max_completion_tokens: MAX_OUTPUT_TOKENS,
         temperature: 0,
         chat_template_kwargs: { enable_thinking: false },
       };
-      const response = await ai.run(model, input) as WireResponse;
-      const message = response?.choices?.[0]?.message;
-      const neurons = neuronsOf(model, response ?? {}, input);
-      if (!message) throw new ModelReplyError("Resposta do modelo sem mensagem", neurons);
-      return { text: message.content?.trim() ?? "", toolCalls: readToolCalls(response), neurons };
+      return readReply(WORKERS_AI_MODELS[model], await ai.run(model, input) as WireResponse, input);
     },
   };
 }

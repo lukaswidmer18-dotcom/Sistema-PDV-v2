@@ -27,6 +27,8 @@ const publishedCommit = (globalThis as { process?: { env?: Record<string, string
 
 export default defineConfig(({ mode }) => {
   const isStaging = mode === "staging";
+  // `npm run dev` sem --mode. Build e publicação usam "production" ou "staging".
+  const isLocalDev = mode === "development";
   const database = isStaging ? stagingDatabase : productionDatabase;
   const tenantDatabases = companyDatabases[isStaging ? "staging" : "production"];
 
@@ -57,6 +59,10 @@ export default defineConfig(({ mode }) => {
         // Conversa dos agentes (ficha 05 de agentes-planejador-de-rotas): Workers AI só na homologação. Produção fica sem o binding,
         // e a conversa responde "indisponível", até o parecer do ticket 19 (dado fora do Brasil).
         ...(isStaging ? { AI: bindings.ai() } : {}),
+        // Teste dos agentes na máquina local pela Groq (docs/runbooks/agente-planejador.md): a chave vem de `.dev.vars` e nunca é publicada.
+        // Só com dado fictício (ticket 19). Sem estas duas linhas publicadas, produção e homologação ignoram a chave.
+        // USER_MFA_ENCRYPTION_KEY: sem ela o Admin não entra; na máquina local o script dos dados fictícios gera uma.
+        ...(isLocalDev ? { AGENT_TEST_PROVIDER: bindings.text("groq"), GROQ_API_KEY: bindings.secret(), USER_MFA_ENCRYPTION_KEY: bindings.secret() } : {}),
         ...Object.fromEntries(tenantDatabases.map(({ binding, id, name }) => [binding, bindings.d1({ id, name })])),
       },
       ...(isStaging ? { triggers: [stagingScheduledJobs] } : {}),

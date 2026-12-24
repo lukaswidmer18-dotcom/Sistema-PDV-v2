@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppHarness, type AppHarness, type TestUser } from "./app-harness";
 import { snapshotRevision } from "./route-seed";
 
@@ -325,5 +325,40 @@ describe("registro de uso, limite e nota", () => {
     expect((await rate("nao-existe", "ruim")).status).toBe(404);
     const other = h.addUser({ role: "admin", username: "Admin Dois" });
     expect((await rate(id, "ruim", other)).status).toBe(404);
+  });
+});
+
+describe("modelo de teste na máquina local (Groq)", () => {
+  let sent: any[];
+  const groqAnswers = (body: unknown, init: ResponseInit = { status: 200 }) => vi.stubGlobal("fetch", async (_url: string, request: RequestInit) => {
+    sent.push(JSON.parse(String(request.body)));
+    return new Response(JSON.stringify(body), init);
+  });
+
+  beforeEach(async () => {
+    sent = [];
+    delete h.env.AI;
+    Object.assign(h.env, { AGENT_TEST_PROVIDER: "groq", GROQ_API_KEY: "chave-de-teste" });
+    await enable();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("responde pela mesma conversa, sem mandar nomes, e registra o modelo usado", async () => {
+    groqAnswers({ choices: [{ message: { role: "assistant", content: "PROMOTOR_1 vai de carro" } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } });
+    const response = await ask("Como a Ana Prado se desloca?");
+
+    expect(response.status).toBe(200);
+    expect(response.json.answer).toContain("Ana Prado");
+    expect(JSON.stringify(sent)).not.toContain("Ana Prado");
+    expect(logRows()[0]).toMatchObject({ status: "ok", model: "groq/openai/gpt-oss-120b", neurons: 10 });
+  });
+
+  it("no limite da Groq a pessoa é avisada para esperar", async () => {
+    groqAnswers({ error: { message: "Rate limit reached" } }, { status: 429, headers: { "retry-after": "20" } });
+    const response = await ask("oi");
+
+    expect(response.status).toBe(429);
+    expect(response.json.error).toContain("20 segundos");
+    expect(logRows()[0]).toMatchObject({ status: "erro" });
   });
 });

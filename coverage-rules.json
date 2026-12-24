@@ -102,6 +102,8 @@
     { "file": "src/agent-routes.ts", "area": "Planejador de Rotas" },
     { "file": "src/agent-store.ts", "area": "Planejador de Rotas" },
     { "file": "src/workers-ai-model.ts", "area": "Planejador de Rotas" },
+    { "file": "src/groq-model.ts", "area": "Planejador de Rotas" },
+    { "file": "src/agent-model.ts", "area": "Planejador de Rotas" },
     { "file": "src/gps-policy.ts", "area": "Chaves por Empresa" },
 
     { "file": "src/second-factor.ts", "area": "Verificação em duas etapas" },
