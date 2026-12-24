@@ -82,6 +82,11 @@
     { "file": "src/company-switch-routes.ts", "area": "Chaves por Empresa" },
     { "file": "src/route-builder-policy.ts", "area": "Frequência, Rota e Revisão" },
     { "file": "src/route-builder-policy-routes.ts", "area": "Frequência, Rota e Revisão" },
+
+    { "file": "src/route-cost-settings.ts", "area": "Planejador de Rotas" },
+    { "file": "src/route-planner-settings-routes.ts", "area": "Planejador de Rotas" },
+    { "file": "src/route-planner-analysis.ts", "area": "Planejador de Rotas" },
+    { "file": "src/route-planner-routes.ts", "area": "Planejador de Rotas" },
     { "file": "src/gps-policy.ts", "area": "Chaves por Empresa" },
 
     { "file": "src/second-factor.ts", "area": "Verificação em duas etapas" },
