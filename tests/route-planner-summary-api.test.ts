@@ -89,6 +89,23 @@ describe("Rotas fechadas e planejadas", () => {
     expect(byClass.C).toEqual({ km: km(leg(P1, P2) + leg(P2, P3)), completedVisits: 2 });
   });
 
+  it("Classe com parada sem coordenada e nenhum km medido: km desconhecido (nulo), nunca zero", async () => {
+    addRoute("closed2", day(-4), ["p1", "p4", "p2"]);
+    const { byClass } = (await summary()).json.closed;
+    expect(byClass.B.km).toBeNull();
+    // A só aparece como primeira parada e tem coordenada: não andou mesmo, é zero de verdade
+    expect(byClass.A.km).toBe(0);
+    expect(byClass.C.km).toBeGreaterThan(0);
+  });
+
+  it("trecho que chega a um PDV sem como ser medido deixa a Classe dele desconhecida, mesmo com coordenada", async () => {
+    addRoute("closed2", day(-4), ["p4", "p1"]);
+    const { byClass } = (await summary()).json.closed;
+    // O trecho p4 -> p1 (Classe A) foi andado e não dá para medir; p4 é a primeira parada, ninguém andou até ela
+    expect(byClass.A.km).toBeNull();
+    expect(byClass.B.km).toBe(0);
+  });
+
   it("Visita não completa e Visita anulada não entram na conta", async () => {
     addVisit("v4", "p1", day(-4), ana, "INCOMPLETE");
     addVisit("v5", "p1", day(-5));
@@ -206,6 +223,21 @@ const saveTransport = (user: TestUser, mode = "a_pe") => db().prepare(`INSERT IN
   VALUES ('c1',?,?,?,?,?,?,?)`).run(user.id, mode, mode === "carro" || mode === "moto" ? "gasolina" : null, mode === "carro" ? 115 : mode === "moto" ? 300 : null,
   mode === "carro" || mode === "moto" ? 619 : null, mode === "transporte_publico" ? 550 : null, admin.id);
 const fuelOf = (meters: number, price: number, tenths: number) => ({ millilitres: Math.round((meters * 10) / tenths), costCents: Math.round((meters * price) / (100 * tenths)) });
+
+describe("km por Classe sem coordenada", () => {
+  it("nenhuma Rota fechada com km calculável: todas as Classes ficam com km nulo", async () => {
+    db().prepare("UPDATE pdvs SET latitude=NULL,longitude=NULL WHERE company_id='c1'").run();
+    addRoute("closed1", D3, ["p1", "p2", "p3"]);
+    const { closed } = (await summary()).json;
+    expect(closed.km).toBeNull();
+    expect([closed.byClass.A.km, closed.byClass.B.km, closed.byClass.C.km]).toEqual([null, null, null]);
+  });
+  it("sem Rota fechada, a tabela fica em zero: não há o que medir", async () => {
+    const { closed } = (await summary()).json;
+    expect(closed.routes).toBe(0);
+    expect([closed.byClass.A.km, closed.byClass.B.km, closed.byClass.C.km]).toEqual([0, 0, 0]);
+  });
+});
 
 describe("completude", () => {
   it("3 de 4 PDVs ativos da Região com coordenada, sem transporte: 53%, e diz o que falta", async () => {

@@ -28,6 +28,12 @@ const base: RouteSummaryResult = {
 const render = (summary: RouteSummaryResult) => renderToString(createElement(RouteSummaryView, { summary }));
 
 describe("visão do resumo do período", () => {
+  it("km por Classe desconhecido aparece como \"sem coordenada\", nunca como 0,0 km", () => {
+    const html = render({ ...base, closed: { ...base.closed, byClass: { A: { km: null, completedVisits: 2 }, B: { km: 0, completedVisits: 0 }, C: { km: 12.5, completedVisits: 1 } } } });
+    expect(html).toContain("sem coordenada");
+    expect(html).toContain("12,5 km (estimativa)");
+    expect(html.match(/0,0 km/g)).toHaveLength(1);
+  });
   it("mostra a completude no topo, com o que falta", () => {
     const html = render(base);
     expect(html).toContain("Planejador de Rotas: 53%");

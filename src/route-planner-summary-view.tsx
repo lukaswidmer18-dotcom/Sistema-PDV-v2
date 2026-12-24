@@ -7,7 +7,8 @@ type Bucket = {
   /** Promotores (não Rotas) sem custo, por motivo (ficha 08). */
   withoutCost: { onFoot: number; notRegistered: number; notApplicable: number };
 };
-type ClassFigure = { km: number; completedVisits: number };
+/** `km: null` é desconhecido (falta coordenada), diferente de zero. */
+type ClassFigure = { km: number | null; completedVisits: number };
 
 /** Resposta de `GET /api/route-planner/summary` (src/route-planner-summary-service.ts). */
 export type RouteSummaryResult = {
@@ -63,13 +64,15 @@ function ClosedCards({ summary }: { summary: RouteSummaryResult }) {
   </div>;
 }
 
+const classKm = (km: number | null, source: string) => (km === null ? "sem coordenada" : `${formatKm(km)} (${source})`);
+
 function ClassTable({ summary }: { summary: RouteSummaryResult }) {
   return <table className="route-planner-class-table">
     <caption>Distância e Visitas por Classe (o km de cada perna vai para o PDV de chegada)</caption>
     <thead><tr><th scope="col">Classe</th><th scope="col">Distância</th><th scope="col">Visitas completas</th></tr></thead>
     <tbody>{CLASSES.map((pdvClass) => <tr key={pdvClass}>
       <th scope="row">{`Classe ${pdvClass}`}</th>
-      <td>{`${formatKm(summary.closed.byClass[pdvClass].km)} (${summary.source})`}</td>
+      <td>{classKm(summary.closed.byClass[pdvClass].km, summary.source)}</td>
       <td>{summary.closed.byClass[pdvClass].completedVisits}</td></tr>)}</tbody>
   </table>;
 }

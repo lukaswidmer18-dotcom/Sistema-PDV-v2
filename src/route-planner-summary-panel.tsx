@@ -22,35 +22,49 @@ export function summaryUrl(query: SummaryQuery): string {
   return `/api/route-planner/summary?${params.toString()}`;
 }
 
-/** Visão Período do Planejador (ticket 32, ficha 03): carrega sozinha os últimos 30 dias e deixa o Admin filtrar por Região ou Promotor. */
-export function RoutePlannerSummaryPanel() {
+/**
+ * Visão Período do Planejador (ticket 32, ficha 03): carrega sozinha os últimos 30 dias e deixa o Admin filtrar por Região ou Promotor.
+ * `refreshKey` muda quando a tela salva um transporte ou o padrão da Empresa, e o resumo é refeito com o último filtro enviado.
+ */
+export function RoutePlannerSummaryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   const [query, setQuery] = useState<SummaryQuery>(() => ({ ...defaultSummaryPeriod(), regionId: "", promoterId: "" }));
   const [regions, setRegions] = useState<Region[]>([]);
   const [promoters, setPromoters] = useState<PromoterOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [summary, setSummary] = useState<RouteSummaryResult | null>(null);
+  const [submitted, setSubmitted] = useState<SummaryQuery>(query);
 
-  const load = useCallback(async (next: SummaryQuery) => {
-    if (!next.from || !next.to) { setError("Escolha as duas datas."); return; }
+  // Com `signal`, o pedido não é compartilhado com um igual ainda em voo, que pode ter saído antes do que acabou de ser salvo.
+  const load = useCallback(async (next: SummaryQuery, signal: AbortSignal) => {
     setLoading(true); setError("");
-    try { setSummary(await requestJson<RouteSummaryResult>(summaryUrl(next))); }
-    catch (cause) { setSummary(null); setError(cause instanceof Error ? cause.message : "Não foi possível montar o resumo"); }
-    finally { setLoading(false); }
+    try {
+      const result = await requestJson<RouteSummaryResult>(summaryUrl(next), { signal });
+      if (!signal.aborted) setSummary(result);
+    } catch (cause) {
+      if (signal.aborted) return;
+      setSummary(null); setError(cause instanceof Error ? cause.message : "Não foi possível montar o resumo");
+    } finally { if (!signal.aborted) setLoading(false); }
   }, []);
 
   useEffect(() => {
     let active = true;
     requestJson<{ regions: Region[] }>("/api/regions").then((response) => { if (active) setRegions(response.regions); }).catch(() => undefined);
     requestJson<{ promoters: PromoterOption[] }>("/api/promoters").then((response) => { if (active) setPromoters(response.promoters); }).catch(() => undefined);
-    void load(query);
     return () => { active = false; };
-    // Carrega uma vez ao abrir, com o período padrão; depois só pelo botão.
   }, []);
+
+  // Ao abrir, com o período padrão; depois pelo botão ou quando um cadastro da tela muda.
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(submitted, controller.signal);
+    return () => controller.abort();
+  }, [load, submitted, refreshKey]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void load(query);
+    if (!query.from || !query.to) { setError("Escolha as duas datas."); return; }
+    setSubmitted({ ...query });
   }
 
   return <section className="route-planner-panel" aria-labelledby="route-planner-summary-title">
