@@ -5,7 +5,7 @@
 import { buildAliases, type Aliases, type Named } from "./agent-aliases";
 import type { DistanceProvider } from "./route-planner-analysis";
 import { createToolbox, parseToolArguments, ROUTE_PLANNER_TOOLS, type ToolSource } from "./route-planner-tools";
-import { ModelReplyError, type LanguageModel, type ModelMessage } from "./workers-ai-model";
+import { ModelBusyError, ModelReplyError, type LanguageModel, type ModelMessage } from "./workers-ai-model";
 
 export const MAX_MODEL_CALLS = 4;
 export const MAX_TOOLS_PER_CALL = 5;
@@ -22,6 +22,8 @@ export type HistoryTurn = { role: "user" | "assistant"; text: string };
 export type Conversation = { question: string; history: readonly HistoryTurn[] };
 export type ConversationResult = {
   answer: string; sources: ToolSource[]; tools: Array<{ name: string; args: unknown }>; neurons: number; failed: boolean;
+  /** Presente quando o fornecedor recusou por excesso de pedidos. */
+  retryAfterSeconds?: number;
 };
 export type ConversationContext = { db: D1Database; companyId: string; provider: DistanceProvider; now: Date; model: LanguageModel };
 
@@ -120,6 +122,7 @@ export async function runConversation(context: ConversationContext, conversation
   } catch (error) {
     console.error(JSON.stringify({ error: "agent_conversation_failed", companyId: context.companyId, reason: error instanceof Error ? error.message : "desconhecido" }));
     const spent = error instanceof ModelReplyError ? error.neurons : 0;
-    return { ...result, neurons: result.neurons + spent, answer: "", failed: true };
+    const retryAfterSeconds = error instanceof ModelBusyError ? error.retryAfterSeconds : undefined;
+    return { ...result, neurons: result.neurons + spent, answer: "", failed: true, retryAfterSeconds };
   }
 }

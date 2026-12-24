@@ -4,7 +4,7 @@ Para quem opera o sistema: onde a conversa funciona, como ligar, o que ela lê e
 
 ## Onde funciona
 
-Só na **homologação**. A produção não tem o binding `AI` (`cloudflare.config.ts`), e a conversa aparece como "Indisponível" até o parecer do ticket 19 sobre dado fora do Brasil. Para ligar em produção depois do parecer: acrescentar o binding no lado de produção e publicar.
+Publicado, só na **homologação** (para testar sem publicar, veja "Testar na própria máquina"). A produção não tem o binding `AI` (`cloudflare.config.ts`), e a conversa aparece como "Indisponível" até o parecer do ticket 19 sobre dado fora do Brasil. Para ligar em produção depois do parecer: acrescentar o binding no lado de produção e publicar.
 
 A homologação só muda por publicação manual (`publicacao-automatica.md`):
 
@@ -12,6 +12,22 @@ A homologação só muda por publicação manual (`publicacao-automatica.md`):
 node scripts/migrate-d1.mjs --mode staging
 npm exec cf -- deploy --mode staging
 ```
+
+## Testar na própria máquina (Groq)
+
+Serve para ver a conversa funcionando sem publicar nada. **Só com dado fictício:** a pergunta e os números saem do Brasil para a Groq (ticket 19). Não copie dado de Empresa para o banco local.
+
+1. `node scripts/seed-agente-local.mjs`. Cria no banco **local** uma Empresa fictícia (um Admin, dois Promotores, seis PDVs e Rotas de poucos dias), já com o agente ligado, e gera `USER_MFA_ENCRYPTION_KEY` no `.dev.vars` se faltar. Mostra a senha do Admin.
+2. Crie uma chave em https://console.groq.com/keys e acrescente ao `.dev.vars` a linha `GROQ_API_KEY=a-sua-chave`. O arquivo está no `.gitignore`; a chave não vai em chat, commit nem print.
+3. `npm run dev` e entre como `Teste Admin`. No primeiro acesso o app pede um autenticador. Depois: menu **Agentes**.
+
+Se o script falhar numa migration, o banco local é de uma versão antiga: renomeie a pasta `.cloudflare/state` e rode de novo.
+
+Como funciona: a configuração declara `AGENT_TEST_PROVIDER` e `GROQ_API_KEY` só no `npm run dev` sem `--mode` (`cloudflare.config.ts`). Produção e homologação ignoram a chave, mesmo que alguém a grave como segredo do Worker (`src/agent-model.ts`). Por isso **nunca publique com `--mode development`**: esse modo aponta para o Worker e os bancos de produção e ligaria a Groq lá. O deploy automático só aceita `staging` ou `production`.
+
+- Modelo: `openai/gpt-oss-120b`, fixo em `src/groq-model.ts`. O plano gratuito tem limite de pedidos por minuto e por dia; confira os números da conta em https://console.groq.com/settings/limits. No limite, a tela pede para esperar.
+- Os Neurons registrados nesse teste são um equivalente (preço do glm), só para o limite diário funcionar.
+- O resultado não escolhe o modelo definitivo: o conjunto de avaliação precisa rodar no modelo que for para produção.
 
 ## Como ligar
 

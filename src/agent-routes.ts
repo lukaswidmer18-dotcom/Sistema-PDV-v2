@@ -7,7 +7,7 @@
  *  GET /master/companies/:id/agents             Master: chave, limite e uso medido da Empresa
  *  PUT /master/companies/:id/agents/:key        Master: liga ou desliga `{ enabled, dailyNeuronLimit? }`, com trilha
  *
- * A Empresa vem da sessão. Sem o binding de IA no ambiente, a conversa responde indisponível (produção até o parecer do ticket 19).
+ * A Empresa vem da sessão. Sem modelo no ambiente (src/agent-model.ts), a conversa responde indisponível (produção até o parecer do ticket 19).
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
@@ -15,10 +15,10 @@ import {
   AGENT_KEYS, AGENT_STATUS_REASONS, AGENTS, isAgentKey, MAX_DAILY_NEURON_LIMIT, type AgentKey, type AgentStatus,
 } from "./agent-catalog";
 import { runConversation, type HistoryTurn } from "./agent-conversation";
+import { agentModel } from "./agent-model";
 import { finishUsage, loadAgentSwitch, neuronsUsedToday, rateUsage, reserveUsage, saveAgentSwitch, usageTotals } from "./agent-store";
 import { readJsonObject } from "./json-body";
 import { StraightLineProvider, type DistanceProvider } from "./route-planner-analysis";
-import { isAiBinding, workersAiModel } from "./workers-ai-model";
 
 export const MAX_QUESTION_LENGTH = 1_000;
 const MAX_HISTORY_TURNS = 6;
@@ -37,12 +37,15 @@ export interface AgentRouteDeps<E extends AgentEnv> {
 
 const PRIVATE = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" } as const;
 
-const aiOf = (env: object) => { const ai = (env as { AI?: unknown }).AI; return isAiBinding(ai) ? ai : null; };
+function busyMessage(seconds: number): string {
+  const wait = seconds > 90 ? `${Math.ceil(seconds / 60)} minutos` : `${seconds} segundos`;
+  return `O modelo atingiu o limite de pedidos. Espere ${wait} e pergunte de novo.`;
+}
 
-async function agentStatus(db: D1Database, companyId: string, key: AgentKey, hasAi: boolean): Promise<{ status: AgentStatus; dailyNeuronLimit: number; used: number }> {
+async function agentStatus(db: D1Database, companyId: string, key: AgentKey, hasModel: boolean): Promise<{ status: AgentStatus; dailyNeuronLimit: number; used: number }> {
   const { enabled, dailyNeuronLimit } = await loadAgentSwitch(db, companyId, key);
   const used = enabled ? await neuronsUsedToday(db, companyId, key) : 0;
-  const status: AgentStatus = !enabled ? "off" : !hasAi ? "unavailable" : used >= dailyNeuronLimit ? "limit" : "available";
+  const status: AgentStatus = !enabled ? "off" : !hasModel ? "unavailable" : used >= dailyNeuronLimit ? "limit" : "available";
   return { status, dailyNeuronLimit, used };
 }
 
@@ -73,7 +76,7 @@ function addAdminRoutes<E extends AgentEnv>(routes: Hono<E>, deps: AgentRouteDep
     if (!actor) return refusal;
     const db = deps.operationDatabase(c);
     const agents = await Promise.all(AGENT_KEYS.map(async (key) => {
-      const { status } = await agentStatus(db, actor.company_id, key, aiOf(c.env) !== null);
+      const { status } = await agentStatus(db, actor.company_id, key, agentModel(c.env) !== null);
       return { ...AGENTS[key], status, reason: AGENT_STATUS_REASONS[status] };
     }));
     return c.json({ agents }, 200, PRIVATE);
@@ -83,8 +86,8 @@ function addAdminRoutes<E extends AgentEnv>(routes: Hono<E>, deps: AgentRouteDep
     const { actor, refusal } = await requireAdmin(c);
     if (!actor) return refusal;
     const db = deps.operationDatabase(c);
-    const ai = aiOf(c.env);
-    const { status, dailyNeuronLimit } = await agentStatus(db, actor.company_id, "route_planner", ai !== null);
+    const model = agentModel(c.env);
+    const { status, dailyNeuronLimit } = await agentStatus(db, actor.company_id, "route_planner", model !== null);
     if (status !== "available") return c.json({ error: AGENT_STATUS_REASONS[status], status }, BLOCKED_HTTP[status], PRIVATE);
 
     const body = await readJsonObject<{ question?: unknown; history?: unknown }>(c.req);
@@ -93,12 +96,12 @@ function addAdminRoutes<E extends AgentEnv>(routes: Hono<E>, deps: AgentRouteDep
     if (!question || question.length > MAX_QUESTION_LENGTH) return c.json({ error: `Escreva uma pergunta de até ${MAX_QUESTION_LENGTH} caracteres` }, 400, PRIVATE);
     if (!history) return c.json({ error: "Histórico da conversa inválido" }, 400, PRIVATE);
 
-    const model = workersAiModel(ai!);
     const id = crypto.randomUUID();
-    const reserved = await reserveUsage(db, { id, companyId: actor.company_id, agentKey: "route_planner", userId: actor.id, question, model: model.name }, dailyNeuronLimit);
+    const reserved = await reserveUsage(db, { id, companyId: actor.company_id, agentKey: "route_planner", userId: actor.id, question, model: model!.name }, dailyNeuronLimit);
     if (!reserved) return c.json({ error: AGENT_STATUS_REASONS.limit, status: "limit" }, BLOCKED_HTTP.limit, PRIVATE);
-    const result = await runConversation({ db, companyId: actor.company_id, provider, now: clock(), model }, { question, history });
+    const result = await runConversation({ db, companyId: actor.company_id, provider, now: clock(), model: model! }, { question, history });
     await finishUsage(db, actor.company_id, id, { answer: result.answer, tools: result.tools, neurons: result.neurons, status: result.failed ? "erro" : "ok" });
+    if (result.retryAfterSeconds) return c.json({ error: busyMessage(result.retryAfterSeconds) }, 429, PRIVATE);
     if (result.failed) return c.json({ error: "O agente não conseguiu responder agora. Tente de novo em instantes." }, 502, PRIVATE);
     return c.json({ id, answer: result.answer, sources: result.sources }, 200, PRIVATE);
   });
@@ -126,7 +129,7 @@ function addMasterRoutes<E extends AgentEnv>(routes: Hono<E>, deps: AgentRouteDe
     const agents = await Promise.all(AGENT_KEYS.map(async (key) => ({
       key, name: AGENTS[key].name, ...await loadAgentSwitch(db, companyId, key), usage: await usageTotals(db, companyId, key),
     })));
-    return c.json({ agents, available: aiOf(c.env) !== null }, 200, PRIVATE);
+    return c.json({ agents, available: agentModel(c.env) !== null }, 200, PRIVATE);
   });
 
   routes.put("/master/companies/:id/agents/:key", async (c) => {
