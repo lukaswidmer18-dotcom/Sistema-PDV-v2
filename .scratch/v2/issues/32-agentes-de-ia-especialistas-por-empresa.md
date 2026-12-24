@@ -27,6 +27,8 @@ Adicionar agentes de IA especialistas, um grupo por Empresa cadastrada, que o Ad
 
 10. **Custo do Planejador: só distância e combustível** (23/12/2026). Sem salário, sem hora e sem custo por Promotor nesta fase. O combustível sai de dois parâmetros que o Admin cadastra por Empresa: preço do litro e consumo médio (km por litro). Isto confirma a restrição herdada (ADR 0007; tickets 02, 16 e 20). Custo com pessoal só volta a ser discutido depois do parecer jurídico do ticket 16.
 
+11. **Personagens: nome simples por função, só os dois de partida** (23/12/2026). Os agentes se chamam **Planejador de Rotas** e **Analista de dados**, sem nome próprio nem gênero. Nenhum terceiro agente entra agora. O nome serve só para o Admin saber com quem fala; escopo, ferramentas e limites vêm do motor único (decisão 6). Trocar por personagem com nome próprio depois não mexe no motor. Tom: o Planejador é objetivo e marca "estimativa" quando o número não é exato; o Analista mostra de onde veio cada número e apresenta dados sem opinar sobre pessoas.
+
 ## Princípios propostos (a confirmar)
 
 - **Lê e sugere; nunca age sozinho.** O Planejador cria rascunho de Rota e o Admin publica. Nenhum agente escreve no sistema sem o Admin.
@@ -83,7 +85,7 @@ Km estimado por Rota; km por Visita concluída; PDVs fora do caminho; PDV de Cla
 
 1. ~~Retorno do PDV~~ Respondida (decisão 9): Classe primeiro, planilha de venda depois. Falta definir o layout da planilha de venda (período, valor, chave do PDV) quando essa etapa começar.
 2. ~~Custo~~ Respondida (decisão 10): só distância e combustível, sem salário nem horas. Falta definir onde o Admin cadastra preço do litro e consumo médio, e se o consumo é um só por Empresa ou por Promotor/veículo.
-3. **Personagens de partida:** os dois acima (Planejador de Rotas e Analista de dados)? Nome e persona de cada um?
+3. ~~Personagens de partida~~ Respondida (decisão 11): nome simples por função, só Planejador de Rotas e Analista de dados.
 4. **Dashboards para apresentação:** tela dentro do sistema ou arquivo para baixar (PDF ou PowerPoint)?
 5. **Onde roda o modelo:** pela decisão 8, começa dentro da Cloudflare (Workers AI, sem fornecedor novo). Verificar: a franquia gratuita atual e se a qualidade do modelo disponível dá conta de perguntas sobre os dados em português. Modelo externo fica para a evolução, e depende do jurídico (ticket 19).
 6. **Preço e limite:** como o uso entra no plano de cada Empresa (franquia mensal de perguntas, por agente ou geral).
