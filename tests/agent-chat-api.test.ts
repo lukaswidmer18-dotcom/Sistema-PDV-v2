@@ -14,6 +14,7 @@ let master: string;
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const D3 = day(-3);
+const br = (date: string) => date.split("-").reverse().join("/");
 const db = () => h.company.sqlite;
 
 type Call = { model: string; input: any };
@@ -135,12 +136,12 @@ describe("conversa com ferramentas", () => {
     const response = await ask("Analisa a rota da Ana Prado");
     expect(response.status).toBe(200);
     expect(response.json.answer).toBe("A Rota de Ana Prado passa por Mercado Alfa, Mercado Beta e Mercado Gama (estimativa).");
-    expect(response.json.sources).toEqual([expect.objectContaining({ tool: "analisar_rota", source: "estimativa", label: `Rota de Ana Prado em ${D3.split("-").reverse().join("/")}` })]);
+    expect(response.json.sources).toEqual([expect.objectContaining({ tool: "analisar_rota", source: "estimativa", label: `Rota de Ana Prado em ${br(D3)}` })]);
     expect(Number.isNaN(Date.parse(response.json.sources[0].calculatedAt))).toBe(false);
 
     const sent = JSON.stringify(calls);
     for (const secret of ["Ana Prado", "Mercado", "-23.5", "-46.6", ana.id]) expect(sent, secret).not.toContain(secret);
-    expect(toolResults()[0]).toMatchObject({ promotor: "PROMOTOR_1", data: D3, paradas: ["PDV_1", "PDV_2", "PDV_3"], fonte: "estimativa" });
+    expect(toolResults()[0]).toMatchObject({ promotor: "PROMOTOR_1", data: br(D3), paradas: ["PDV_1", "PDV_2", "PDV_3"], fonte: "estimativa" });
     expect(toolResults()[0].kmTotal).toBeGreaterThan(0);
   });
 
@@ -158,7 +159,11 @@ describe("conversa com ferramentas", () => {
     const response = await ask("Como está a semana da Ana?");
     expect(response.status).toBe(200);
     const [list, summary, transport, order] = toolResults();
-    expect(list.rotas).toEqual([expect.objectContaining({ data: D3, paradas: 3 })]);
+    expect(list.rotas).toEqual([expect.objectContaining({ data: br(D3), paradas: 3 })]);
+    // Datas já no formato da resposta: o modelo copia, não converte.
+    expect(summary.periodo).toEqual({ de: br(day(-10)), ate: br(day(1)) });
+    expect(order.data).toBe(br(D3));
+    expect(order.aviso).toContain("Nada foi aplicado");
     expect(list.rotas[0].combustivel.custo).toMatch(/^R\$ \d+,\d{2}$/);
     expect(summary.fechadas.rotas).toBe(2);
     expect(summary.completude.percentual).toBeGreaterThan(0);
@@ -214,6 +219,17 @@ describe("conversa com ferramentas", () => {
     expect(toolResults()[0].erro).toContain("não encontrado");
   });
 
+  it("diz ao modelo como escrever datas, até onde vai \"este mês\" e que sugestão não muda a Rota", async () => {
+    script = [{ text: "Sim." }];
+    await ask("Qual o resumo deste mês?");
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+    const [system] = calls[0].input.messages;
+    expect(system.content).toContain(`"Este mês" vai de ${today.slice(0, 8)}01 até ${today}`);
+    expect(system.content).toContain("DD/MM/AAAA");
+    expect(system.content).toContain("nada foi aplicado");
+    expect(system.content).toContain("nunca monte uma ordem");
+  });
+
   it("leva o histórico da conversa com os nomes trocados", async () => {
     script = [{ text: "Sim." }];
     await ask("E amanhã?", admin, [{ role: "user", text: "Rota da Ana Prado" }, { role: "assistant", text: "A de Ana Prado tem 3 paradas." }]);
@@ -257,6 +273,24 @@ describe("conversa com ferramentas", () => {
     script = [{ tools: [{ name: "analisar_rota", args: { promotor: "PROMOTOR_1", data: [D3] } }] }, { text: "Data inválida." }];
     expect((await ask("Rota da Ana")).status).toBe(200);
     expect(toolResults()[0].erro).toContain("Data inválida");
+  });
+
+  it("aceita de volta a data DD/MM/AAAA que a própria ferramenta devolveu", async () => {
+    script = [
+      { tools: [
+        { name: "listar_rotas_do_promotor", args: { promotor: "PROMOTOR_1", de: br(D3), ate: br(D3) } },
+        { name: "analisar_rota", args: { promotor: "PROMOTOR_1", data: br(D3) } },
+        { name: "sugerir_ordem", args: { promotor: "PROMOTOR_1", data: br(D3) } },
+        { name: "analisar_rota", args: { promotor: "PROMOTOR_1", data: "31/02/2026" } },
+      ] },
+      { text: "Pronto." },
+    ];
+    expect((await ask("Rota da Ana")).status).toBe(200);
+    const [list, analysis, order, invalid] = toolResults();
+    expect(list.rotas).toHaveLength(1);
+    expect(analysis.data).toBe(br(D3));
+    expect(order.data).toBe(br(D3));
+    expect(invalid.erro).toContain("Data inválida");
   });
 
   it("corta um modelo que só pede ferramenta", async () => {
@@ -360,5 +394,10 @@ describe("modelo de teste na máquina local (Groq)", () => {
     expect(response.status).toBe(429);
     expect(response.json.error).toContain("20 segundos");
     expect(logRows()[0]).toMatchObject({ status: "erro" });
+  });
+
+  it("espera de um segundo sai no singular", async () => {
+    groqAnswers({ error: { message: "Rate limit reached" } }, { status: 429, headers: { "retry-after": "1" } });
+    expect((await ask("oi")).json.error).toContain("Espere 1 segundo e");
   });
 });

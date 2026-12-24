@@ -38,7 +38,7 @@ export interface AgentRouteDeps<E extends AgentEnv> {
 const PRIVATE = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" } as const;
 
 function busyMessage(seconds: number): string {
-  const wait = seconds > 90 ? `${Math.ceil(seconds / 60)} minutos` : `${seconds} segundos`;
+  const wait = seconds > 90 ? `${Math.ceil(seconds / 60)} minutos` : `${seconds} ${seconds === 1 ? "segundo" : "segundos"}`;
   return `O modelo atingiu o limite de pedidos. Espere ${wait} e pergunte de novo.`;
 }
 
