@@ -3,6 +3,7 @@ import {
   AlarmClock,
   AlertTriangle,
   BarChart3,
+  Compass,
   Scale,
   CheckCircle2,
   FileSpreadsheet,
@@ -36,6 +37,7 @@ export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; grou
   { label: "Aparelhos", icon: Smartphone, group: "Cadastros" },
   { label: "Desempenho", icon: BarChart3, group: "Indicadores" },
   { label: "PDVs em atraso", icon: AlarmClock, group: "Indicadores" },
+  { label: "Planejador", icon: Compass, group: "Indicadores" },
   { label: "Pesos da Nota", icon: Scale, group: "Indicadores" },
   { label: "Conteúdo", icon: FileText, group: "Configuração" },
   { label: "Importar planilhas", icon: FileSpreadsheet, group: "Configuração" },
@@ -50,5 +52,5 @@ const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Visitas", "Revisão", 
 export function visibleNavItems(role: Role): typeof navItems {
   if (role === "diretoria") return navItems.filter((item) => DIRECTORATE_SCREENS.includes(item.label));
   if (role === "supervisor") return navItems.filter((item) => SUPERVISOR_SCREENS.includes(item.label));
-  return navItems.filter((item) => item.label !== "GPS" || roleIsAdmin(role));
+  return navItems.filter((item) => (item.label !== "GPS" || roleIsAdmin(role)) && (item.label !== "Planejador" || role === "admin"));
 }

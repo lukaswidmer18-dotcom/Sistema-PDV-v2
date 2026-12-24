@@ -26,6 +26,7 @@ const ScoreWeightsScreen = lazy(() => import("./score-weights-screen").then((mod
 const ContentScreen = lazy(() => import("./content-screen").then((module) => ({ default: module.ContentScreen })));
 
 const OverdueScreen = lazy(() => import("./overdue-screen").then((module) => ({ default: module.OverdueScreen })));
+const RoutePlannerScreen = lazy(() => import("./route-planner-screen").then((module) => ({ default: module.RoutePlannerScreen })));
 
 const JustificationsScreen = lazy(() => import("./justifications-screen").then((module) => ({ default: module.JustificationsScreen })));
 const ReviewScreen = lazy(() => import("./review-screen").then((module) => ({ default: module.ReviewScreen })));
@@ -89,6 +90,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     if (screen === "Desempenho") return <PerformanceScreen aggregateOnly={user.role === "diretoria"} />;
     if (screen === "Pesos da Nota" && roleIsAdmin(user.role)) return <ScoreWeightsScreen />;
     if (screen === "PDVs em atraso") return <OverdueScreen aggregateOnly={user.role === "diretoria"} canEdit={roleIsAdmin(user.role)} />;
+    if (screen === "Planejador" && user.role === "admin") return <RoutePlannerScreen />;
     if (screen === "Conteúdo" && user.role !== "diretoria") return <ContentScreen />;
     if (screen === "Revisão") return <ReviewScreen />;
     if (screen === "Justificativas") return <JustificationsScreen />;

@@ -1,0 +1,65 @@
+import { Fragment } from "react";
+
+/** Resposta de `GET /api/route-planner/routes/:routeId/analysis` (src/route-planner-routes.ts). */
+export type RouteAnalysisResult = {
+  route: { id: string; routeDate: string; promoterId: string; promoterName: string | null };
+  revision: { number: number; basis: "entregue" | "vigente" };
+  source: string;
+  calculatedAt: string;
+  totalKm: number | null;
+  legs: Array<{ fromPdvId: string; toPdvId: string; fromName: string; toName: string; km: number }>;
+  partial: boolean;
+  missing: Array<{ pdvId: string; name: string }>;
+  reason: string | null;
+  fuel: { millilitres: number; costCents: number } | null;
+  fuelNotice: string | null;
+};
+
+export const formatKm = (km: number): string => `${km.toFixed(1).replace(".", ",")} km`;
+export const formatLitres = (millilitres: number): string => `${(millilitres / 1000).toFixed(1).replace(".", ",")} L`;
+
+export function formatCents(cents: number): string {
+  const reais = String(Math.floor(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `R$ ${reais},${String(cents % 100).padStart(2, "0")}`;
+}
+
+function formatDay(isoDay: string): string {
+  const [year, month, day] = isoDay.split("-");
+  return year && month && day ? `${day}/${month}/${year}` : isoDay;
+}
+
+function formatInstant(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+/** Resultado da análise de uma Rota (ticket 32, ficha 02). Todo km e custo vem com a origem ("estimativa") ao lado. Sem ranking, hora nem salário (ADR 0007). */
+export function RouteAnalysisView({ analysis }: { analysis: RouteAnalysisResult }) {
+  const label = analysis.source;
+  const basis = analysis.revision.basis === "entregue" ? "entregue ao Promotor" : "vigente";
+  return <section className="route-planner-result" aria-label="Análise da Rota">
+    <p className="route-planner-help">{`${analysis.route.promoterName ?? "Promotor"} em ${formatDay(analysis.route.routeDate)}. Revisão ${analysis.revision.number} (${basis}). Calculado em ${formatInstant(analysis.calculatedAt)}.`}</p>
+    {analysis.totalKm === null
+      ? <p className="route-planner-notice" role="status">{analysis.reason ?? "Não foi possível calcular a distância desta Rota."}</p>
+      : <div className="route-planner-totals">
+        <div><span className="route-planner-total-label">Distância</span><strong>{formatKm(analysis.totalKm)}</strong><small>{label}</small></div>
+        {analysis.fuel
+          ? <Fragment>
+            <div><span className="route-planner-total-label">Combustível</span><strong>{formatLitres(analysis.fuel.millilitres)}</strong><small>{label}</small></div>
+            <div><span className="route-planner-total-label">Custo de combustível</span><strong>{formatCents(analysis.fuel.costCents)}</strong><small>{label}</small></div>
+          </Fragment>
+          : null}
+      </div>}
+    {analysis.fuelNotice ? <p className="route-planner-notice" role="status">{analysis.fuelNotice}</p> : null}
+    {analysis.partial && analysis.totalKm !== null ? <p className="route-planner-notice" role="status">Cálculo parcial: as paradas sem coordenada ficaram de fora e o km real tende a ser maior.</p> : null}
+    {analysis.legs.length > 0
+      ? <ol className="route-planner-legs">{analysis.legs.map((leg) => <li key={`${leg.fromPdvId}-${leg.toPdvId}`}>
+        <span>{`${leg.fromName} até ${leg.toName}`}</span><strong>{`${formatKm(leg.km)} (${label})`}</strong></li>)}</ol>
+      : null}
+    {analysis.missing.length > 0
+      ? <div className="route-planner-missing"><h3>PDVs sem coordenada</h3>
+        <p className="route-planner-help">Estes PDVs não entram na conta. Cadastre a coordenada deles para a análise ficar completa.</p>
+        <ul>{analysis.missing.map((stop) => <li key={stop.pdvId}>{stop.name}</li>)}</ul></div>
+      : null}
+  </section>;
+}

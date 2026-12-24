@@ -11,6 +11,11 @@ describe("menu do painel por perfil", () => {
     }
   });
 
+  it("só o Admin da casa vê o Planejador (a API recusa Admin terceiro)", () => {
+    expect(labels("admin")).toContain("Planejador");
+    for (const role of ["admin_terceiro", "supervisor", "diretoria", "promotor"] as const) expect(labels(role), role).not.toContain("Planejador");
+  });
+
   it("Supervisor vê Conteúdo, sem GPS nem Cadastros", () => {
     expect(labels("supervisor")).toEqual(["Resumo", "Visitas", "Revisão", "Justificativas", "Desempenho", "PDVs em atraso", "Conteúdo"]);
   });
