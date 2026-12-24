@@ -15,10 +15,15 @@ function scaledDecimal(text: string, decimals: number): number | null {
   return Number(match[1]) * 10 ** decimals + Number((match[2] ?? "").padEnd(decimals, "0") || 0);
 }
 
+/** "5,50", "5.5" ou "R$ 5,50" viram centavos; fora de `minCents` a `maxCents` ou mal formado vira null. */
+export function parseMoneyText(text: string, minCents: number, maxCents: number): number | null {
+  const cents = scaledDecimal(text.trim().replace(/^R\$\s*/i, ""), 2);
+  return cents !== null && cents >= minCents && cents <= maxCents ? cents : null;
+}
+
 /** "6,19", "6.19" ou "R$ 6,19" viram 619 centavos; fora da faixa ou mal formado vira null. */
 export function parseReaisText(text: string): number | null {
-  const cents = scaledDecimal(text.trim().replace(/^R\$\s*/i, ""), 2);
-  return cents !== null && cents >= FUEL_PRICE_CENTS_MIN && cents <= FUEL_PRICE_CENTS_MAX ? cents : null;
+  return parseMoneyText(text, FUEL_PRICE_CENTS_MIN, FUEL_PRICE_CENTS_MAX);
 }
 
 /** "11,5" ou "8 km/l" viram décimos de km por litro (115, 80); fora da faixa ou mal formado vira null. */

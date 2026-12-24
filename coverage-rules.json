@@ -85,6 +85,10 @@
 
     { "file": "src/route-cost-settings.ts", "area": "Planejador de Rotas" },
     { "file": "src/route-planner-settings-routes.ts", "area": "Planejador de Rotas" },
+    { "file": "src/promoter-transport.ts", "area": "Planejador de Rotas" },
+    { "file": "src/promoter-transport-draft.ts", "area": "Planejador de Rotas" },
+    { "file": "src/route-planner-cost.ts", "area": "Planejador de Rotas" },
+    { "file": "src/route-planner-transport-routes.ts", "area": "Planejador de Rotas" },
     { "file": "src/route-planner-analysis.ts", "area": "Planejador de Rotas" },
     { "file": "src/route-planner-order.ts", "area": "Planejador de Rotas" },
     { "file": "src/route-planner-routes.ts", "area": "Planejador de Rotas" },

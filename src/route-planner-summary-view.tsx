@@ -1,7 +1,12 @@
 import { formatCents, formatKm, formatLitres } from "./route-planner-analysis-view";
 
 type Fuel = { millilitres: number; costCents: number } | null;
-type Bucket = { routes: number; km: number | null; fuel: Fuel; partial: boolean; missingStops: number };
+type Fare = { costCents: number; legs: number; routes: number } | null;
+type Bucket = {
+  routes: number; km: number | null; fuel: Fuel; fare: Fare; partial: boolean; missingStops: number;
+  /** Promotores (não Rotas) sem custo, por motivo (ficha 08). */
+  withoutCost: { onFoot: number; notRegistered: number };
+};
 type ClassFigure = { km: number; completedVisits: number };
 
 /** Resposta de `GET /api/route-planner/summary` (src/route-planner-summary-service.ts). */
@@ -12,7 +17,7 @@ export type RouteSummaryResult = {
   calculatedAt: string;
   closed: Bucket & { completedVisits: number; kmPerCompletedVisit: number | null; byClass: Record<"A" | "B" | "C", ClassFigure> };
   planned: Bucket;
-  fuelNotice: string | null;
+  costNotice: string | null;
   classCAboveFrequency: {
     limitDays: number; totalPdvs: number; totalOccurrences: number;
     items: Array<{ pdvId: string; name: string; count: number; occurrences: Array<{ date: string; previousDate: string; daysBetween: number }> }>;
@@ -39,7 +44,7 @@ function CompletenessBar({ completeness }: { completeness: RouteSummaryResult["c
     <progress value={completeness.percent} max={100} aria-label={completeness.label} />
     {completeness.missing.length > 0
       ? <ul>{completeness.missing.map((item) => <li key={item}>{item}</li>)}</ul>
-      : <p className="route-planner-help">Nada falta: coordenadas e combustível cadastrados.</p>}
+      : <p className="route-planner-help">Nada falta: coordenadas e transporte dos Promotores cadastrados.</p>}
   </div>;
 }
 
@@ -51,6 +56,8 @@ function ClosedCards({ summary }: { summary: RouteSummaryResult }) {
     {closed.km === null ? null : <Card label="Distância" value={formatKm(closed.km)} note={source} />}
     {closed.fuel ? <Card label="Combustível" value={formatLitres(closed.fuel.millilitres)} note={source} /> : null}
     {closed.fuel ? <Card label="Custo de combustível" value={formatCents(closed.fuel.costCents)} note={source} /> : null}
+    {closed.fare ? <Card label="Passagens" value={String(closed.fare.legs)} note="uma passagem por perna entre PDVs" /> : null}
+    {closed.fare ? <Card label="Custo de passagem" value={formatCents(closed.fare.costCents)} note={source} /> : null}
     <Card label="Visitas completas" value={String(closed.completedVisits)} />
     {closed.kmPerCompletedVisit === null ? null : <Card label="Km por Visita completa" value={formatKm(closed.kmPerCompletedVisit)} note={source} />}
   </div>;
@@ -86,13 +93,13 @@ export function RouteSummaryView({ summary }: { summary: RouteSummaryResult }) {
   return <section className="route-planner-result" aria-label="Resumo do período">
     <CompletenessBar completeness={summary.completeness} />
     <ClosedCards summary={summary} />
-    {summary.fuelNotice ? <p className="route-planner-notice" role="status">{summary.fuelNotice}</p> : null}
+    {summary.costNotice ? <p className="route-planner-notice" role="status">{summary.costNotice}</p> : null}
     {summary.closed.partial ? <p className="route-planner-notice" role="status">{`Cálculo parcial: ${summary.closed.missingStops} paradas sem coordenada ficaram de fora e o km real tende a ser maior.`}</p> : null}
     <p className="route-planner-help">{summary.returnBasis}</p>
     <ClassTable summary={summary} />
     <AboveFrequency summary={summary} />
     {planned.routes > 0
-      ? <p className="route-planner-help">{`Rotas planejadas (hoje em diante, fora das fechadas): ${planned.routes}${planned.km === null ? "" : `, ${formatKm(planned.km)} (${summary.source})`}${planned.fuel ? `, ${formatCents(planned.fuel.costCents)} de combustível (${summary.source})` : ""}.`}</p>
+      ? <p className="route-planner-help">{`Rotas planejadas (hoje em diante, fora das fechadas): ${planned.routes}${planned.km === null ? "" : `, ${formatKm(planned.km)} (${summary.source})`}${planned.fuel ? `, ${formatCents(planned.fuel.costCents)} de combustível (${summary.source})` : ""}${planned.fare ? `, ${formatCents(planned.fare.costCents)} de passagem (${summary.source})` : ""}.`}</p>
       : null}
   </section>;
 }

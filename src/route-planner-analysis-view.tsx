@@ -14,8 +14,12 @@ export type RouteAnalysisResult = {
   reason: string | null;
   /** Paradas fora do caminho (ficha 04): desvio em km e fatia (0 a 1) do km da Rota. */
   outOfWay: Array<{ pdvId: string; name: string; detourKm: number; shareOfRoute: number }>;
+  /** Transporte do Promotor da Rota (ficha 08) e de onde vieram os valores: do Promotor ou o padrão da Empresa. */
+  transport: { mode: string | null; label: string | null; basis: "promotor" | "empresa" | null };
   fuel: { millilitres: number; costCents: number } | null;
-  fuelNotice: string | null;
+  /** Transporte público: uma passagem por perna entre PDVs. */
+  fare: { fareCents: number; legs: number; costCents: number } | null;
+  costNotice: string | null;
 };
 
 export const formatKm = (km: number): string => `${km.toFixed(1).replace(".", ",")} km`;
@@ -36,24 +40,42 @@ function formatInstant(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
+function transportLine(transport: RouteAnalysisResult["transport"]): string | null {
+  if (transport.basis === "empresa") return "Transporte: não cadastrado, usando o padrão da Empresa";
+  return transport.label ? `Transporte: ${transport.label} (valores do Promotor)` : null;
+}
+
 /** Resultado da análise de uma Rota (ticket 32, ficha 02). Todo km e custo vem com a origem ("estimativa") ao lado. Sem ranking, hora nem salário (ADR 0007). */
 export function RouteAnalysisView({ analysis }: { analysis: RouteAnalysisResult }) {
   const label = analysis.source;
   const basis = analysis.revision.basis === "entregue" ? "entregue ao Promotor" : "vigente";
   return <section className="route-planner-result" aria-label="Análise da Rota">
     <p className="route-planner-help">{`${analysis.route.promoterName ?? "Promotor"} em ${formatDay(analysis.route.routeDate)}. Revisão ${analysis.revision.number} (${basis}). Calculado em ${formatInstant(analysis.calculatedAt)}.`}</p>
-    {analysis.totalKm === null
-      ? <p className="route-planner-notice" role="status">{analysis.reason ?? "Não foi possível calcular a distância desta Rota."}</p>
-      : <div className="route-planner-totals">
-        <div><span className="route-planner-total-label">Distância</span><strong>{formatKm(analysis.totalKm)}</strong><small>{label}</small></div>
+    {analysis.totalKm === null && analysis.reason
+      ? <p className="route-planner-notice" role="status">{analysis.reason}</p>
+      : analysis.totalKm === null && !analysis.fare
+        ? <p className="route-planner-notice" role="status">Não foi possível calcular a distância desta Rota.</p>
+        : null}
+    {analysis.totalKm !== null || analysis.fare
+      ? <div className="route-planner-totals">
+        {analysis.totalKm !== null ? <div><span className="route-planner-total-label">Distância</span><strong>{formatKm(analysis.totalKm)}</strong><small>{label}</small></div> : null}
         {analysis.fuel
           ? <Fragment>
             <div><span className="route-planner-total-label">Combustível</span><strong>{formatLitres(analysis.fuel.millilitres)}</strong><small>{label}</small></div>
             <div><span className="route-planner-total-label">Custo de combustível</span><strong>{formatCents(analysis.fuel.costCents)}</strong><small>{label}</small></div>
           </Fragment>
           : null}
-      </div>}
-    {analysis.fuelNotice ? <p className="route-planner-notice" role="status">{analysis.fuelNotice}</p> : null}
+        {analysis.fare
+          ? <Fragment>
+            <div><span className="route-planner-total-label">Passagens</span><strong>{analysis.fare.legs}</strong><small>{label}</small></div>
+            <div><span className="route-planner-total-label">Custo de passagem</span><strong>{formatCents(analysis.fare.costCents)}</strong><small>{label}</small></div>
+          </Fragment>
+          : null}
+      </div>
+      : null}
+    {transportLine(analysis.transport) ? <p className="route-planner-help">{transportLine(analysis.transport)}</p> : null}
+    {analysis.fare ? <p className="route-planner-help">{`Uma passagem por perna entre PDVs (${formatCents(analysis.fare.fareCents)} cada). A ida de casa ao primeiro PDV não entra na conta.`}</p> : null}
+    {analysis.costNotice ? <p className="route-planner-notice" role="status">{analysis.costNotice}</p> : null}
     {analysis.partial && analysis.totalKm !== null ? <p className="route-planner-notice" role="status">Cálculo parcial: as paradas sem coordenada ficaram de fora e o km real tende a ser maior.</p> : null}
     {analysis.legs.length > 0
       ? <ol className="route-planner-legs">{analysis.legs.map((leg) => <li key={`${leg.fromPdvId}-${leg.toPdvId}`}>

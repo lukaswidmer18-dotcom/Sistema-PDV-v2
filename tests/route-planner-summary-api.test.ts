@@ -103,14 +103,15 @@ describe("Rotas fechadas e planejadas", () => {
     expect(body.planned.routes).toBe(1);
   });
 
-  it("sem parâmetros de combustível: mostra km e o aviso; com parâmetros: litros e centavos inteiros", async () => {
+  it("sem transporte do Promotor nem padrão da Empresa: mostra km e avisa; com o padrão da Empresa: litros e centavos inteiros", async () => {
     const without = (await summary()).json;
     expect(without.closed.fuel).toBeNull();
-    expect(without.fuelNotice).toBe("combustível não calculado: cadastre preço e consumo");
+    expect(without.closed.fare).toBeNull();
+    expect(without.costNotice).toBe("1 Promotor sem transporte cadastrado: custo não calculado");
     db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',619,115,?)").run(admin.id);
     const total = leg(P1, P2) + leg(P2, P3);
     const withFuel = (await summary()).json;
-    expect(withFuel.fuelNotice).toBeNull();
+    expect(withFuel.costNotice).toBeNull();
     expect(withFuel.closed.fuel).toEqual({ millilitres: Math.round((total * 10) / 115), costCents: Math.round((total * 619) / (100 * 115)) });
     expect(withFuel.planned.fuel.costCents).toBe(Math.round((leg(P1, P2) * 619) / (100 * 115)));
   });
@@ -201,27 +202,128 @@ describe("Classe C acima da Frequência", () => {
   });
 });
 
+const saveTransport = (user: TestUser, mode = "a_pe") => db().prepare(`INSERT INTO promoter_transport(company_id,user_id,mode,fuel_type,km_per_liter_tenths,fuel_price_cents,fare_cents,updated_by)
+  VALUES ('c1',?,?,?,?,?,?,?)`).run(user.id, mode, mode === "carro" || mode === "moto" ? "gasolina" : null, mode === "carro" ? 115 : mode === "moto" ? 300 : null,
+  mode === "carro" || mode === "moto" ? 619 : null, mode === "transporte_publico" ? 550 : null, admin.id);
+const fuelOf = (meters: number, price: number, tenths: number) => ({ millilitres: Math.round((meters * 10) / tenths), costCents: Math.round((meters * price) / (100 * tenths)) });
+
 describe("completude", () => {
-  it("3 de 4 PDVs ativos da Região com coordenada, sem combustível: 53%, e diz o que falta", async () => {
+  it("3 de 4 PDVs ativos da Região com coordenada, sem transporte: 53%, e diz o que falta", async () => {
     const body = (await summary({ regionId: "r1" })).json.completeness;
     expect(body.percent).toBe(53);
     expect(body.label).toBe("Planejador de Rotas: 53%");
-    expect(body.missing).toEqual(["1 de 4 PDVs ativos sem coordenada", "Preço do litro e consumo médio não cadastrados"]);
+    expect(body.missing).toEqual(["1 de 4 PDVs ativos sem coordenada", "1 de 1 Promotores ativos sem transporte cadastrado"]);
   });
-  it("com combustível cadastrado sobe 30 pontos", async () => {
-    db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',619,115,?)").run(admin.id);
+  it("com o transporte do Promotor da Região cadastrado sobe 30 pontos", async () => {
+    saveTransport(ana, "carro");
     expect((await summary({ regionId: "r1" })).json.completeness.percent).toBe(83);
+  });
+  it("o padrão da Empresa não conta como transporte cadastrado do Promotor", async () => {
+    db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',619,115,?)").run(admin.id);
+    expect((await summary({ regionId: "r1" })).json.completeness.percent).toBe(53);
+  });
+  it("sem filtro, conta todos os Promotores ativos da Empresa: metade cadastrada soma 15 pontos", async () => {
+    saveTransport(ana, "moto");
+    const body = (await summary()).json.completeness;
+    expect(body.missing).toContain("1 de 2 Promotores ativos sem transporte cadastrado");
   });
   it("sem filtro, conta todos os PDVs ativos da Empresa (PDV inativo fica de fora)", async () => {
     // ativos: p1,p2,p3,p4,q1 = 5; com coordenada: 4
     expect((await summary()).json.completeness.missing[0]).toBe("1 de 5 PDVs ativos sem coordenada");
   });
-  it("100% quando todos têm coordenada e há combustível", async () => {
+  it("100% quando todos têm coordenada e todos os Promotores têm transporte", async () => {
     db().prepare("UPDATE pdvs SET latitude=-23.5,longitude=-46.6 WHERE latitude IS NULL").run();
-    db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',619,115,?)").run(admin.id);
+    saveTransport(ana, "carro");
+    saveTransport(bia, "transporte_publico");
     const body = (await summary()).json.completeness;
     expect(body.percent).toBe(100);
     expect(body.missing).toEqual([]);
+  });
+});
+
+describe("transporte por Promotor", () => {
+  const closedTotal = leg(P1, P2) + leg(P2, P3);
+
+  beforeEach(() => {
+    db().exec(`INSERT INTO pdvs(id,company_id,name,clifor,region_id,pdv_class,latitude,longitude) VALUES ('q3','c1','Loja R2 c','7','r2','C',${P2[0]},${P2[1]})`);
+    addRoute("closed1", D3, ["p1", "p2", "p3"]);
+    addRoute("planned1", day(1), ["p1", "p2"]);
+  });
+
+  it("carro usa o consumo e o preço do Promotor, não os da Empresa", async () => {
+    db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',100,100,?)").run(admin.id);
+    saveTransport(ana, "carro");
+    const body = (await summary()).json;
+    expect(body.closed.fuel).toEqual(fuelOf(closedTotal, 619, 115));
+    expect(body.planned.fuel).toEqual(fuelOf(leg(P1, P2), 619, 115));
+    expect(body.closed.fare).toBeNull();
+    expect(body.costNotice).toBeNull();
+  });
+  it("Promotores com valores diferentes: soma o combustível de cada um com os valores dele", async () => {
+    addRoute("closedB", D3, ["q1", "q3"], bia);
+    saveTransport(ana, "carro");
+    saveTransport(bia, "moto");
+    const body = (await summary()).json;
+    const carro = fuelOf(closedTotal, 619, 115);
+    const moto = fuelOf(leg(P1, P2), 619, 300);
+    expect(body.closed.fuel).toEqual({ millilitres: carro.millilitres + moto.millilitres, costCents: carro.costCents + moto.costCents });
+  });
+  it("transporte público: uma passagem por perna, separada do combustível", async () => {
+    saveTransport(ana, "transporte_publico");
+    const body = (await summary()).json;
+    expect(body.closed.fare).toEqual({ costCents: 550 * 2, legs: 2, routes: 1 });
+    expect(body.planned.fare).toEqual({ costCents: 550, legs: 1, routes: 1 });
+    expect(body.closed.fuel).toBeNull();
+    expect(body.closed.km).toBe(km(closedTotal));
+  });
+  it("transporte público: a passagem conta os trechos entre todas as paradas, inclusive as sem coordenada", async () => {
+    addRoute("closed2", day(-4), ["p1", "p4", "p2"]);
+    saveTransport(ana, "transporte_publico");
+    const body = (await summary()).json;
+    // closed1 (p1,p2,p3): 2 trechos; closed2 (p1,p4,p2): 2 trechos, um deles com parada sem coordenada
+    expect(body.closed.fare).toEqual({ costCents: 550 * 4, legs: 4, routes: 2 });
+  });
+  it("a pé: mostra o km, não calcula custo e diz o motivo (nunca zero)", async () => {
+    saveTransport(ana, "a_pe");
+    const body = (await summary()).json;
+    expect(body.closed.km).toBe(km(closedTotal));
+    expect(body.closed.fuel).toBeNull();
+    expect(body.closed.fare).toBeNull();
+    expect(body.closed.withoutCost).toEqual({ onFoot: 1, notRegistered: 0 });
+    expect(body.costNotice).toBe("1 Promotor anda a pé: sem custo de deslocamento");
+  });
+  it("mistura: conta quantos Promotores ficaram sem custo e por quê", async () => {
+    addRoute("closedB", D3, ["q1", "q3"], bia);
+    saveTransport(ana, "carro");
+    saveTransport(bia, "a_pe");
+    const body = (await summary()).json;
+    expect(body.closed.withoutCost).toEqual({ onFoot: 1, notRegistered: 0 });
+    expect(body.closed.fuel).toEqual(fuelOf(closedTotal, 619, 115));
+  });
+  it("sem transporte, o Promotor usa o padrão da Empresa; os cadastrados usam o próprio", async () => {
+    addRoute("closedB", D3, ["q1", "q3"], bia);
+    db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',600,100,?)").run(admin.id);
+    saveTransport(ana, "carro");
+    const body = (await summary()).json;
+    const carro = fuelOf(closedTotal, 619, 115);
+    const padrao = fuelOf(leg(P1, P2), 600, 100);
+    expect(body.closed.fuel).toEqual({ millilitres: carro.millilitres + padrao.millilitres, costCents: carro.costCents + padrao.costCents });
+    expect(body.costNotice).toBeNull();
+  });
+  it("o filtro por Promotor soma só a Rota e o transporte dele", async () => {
+    addRoute("closedB", D3, ["q1", "q3"], bia);
+    saveTransport(ana, "carro");
+    saveTransport(bia, "transporte_publico");
+    const body = (await summary({ promoterId: bia.id })).json;
+    expect(body.closed.fare).toEqual({ costCents: 550, legs: 1, routes: 1 });
+    expect(body.closed.fuel).toBeNull();
+  });
+  it("a resposta só traz totais: nenhum nome, id nem posição de Promotor (ADR 0007)", async () => {
+    addRoute("closedB", D3, ["q1", "q3"], bia);
+    saveTransport(ana, "carro");
+    saveTransport(bia, "moto");
+    const text = JSON.stringify((await summary()).json);
+    for (const hidden of [ana.id, bia.id, "Ana", "Bia"]) expect(text).not.toContain(hidden);
   });
 });
 
@@ -236,7 +338,7 @@ describe("regras do pedido", () => {
   });
   it("sem ranking de Promotores, sem hora, salário nem custo por Visita (ADR 0007)", async () => {
     const body = (await summary()).json;
-    expect(Object.keys(body).sort()).toEqual(["calculatedAt", "classCAboveFrequency", "closed", "completeness", "filters", "fuelNotice", "period", "planned", "returnBasis", "source"]);
+    expect(Object.keys(body).sort()).toEqual(["calculatedAt", "classCAboveFrequency", "closed", "completeness", "costNotice", "filters", "period", "planned", "returnBasis", "source"]);
     const text = JSON.stringify(body).toLowerCase();
     for (const forbidden of ["ranking", "salário", "salario", "hora", "promoters"]) expect(text).not.toContain(forbidden);
   });
@@ -276,7 +378,7 @@ describe("permissões e isolamento", () => {
     expect(theirs.json.closed.routes).toBe(0);
     expect(theirs.json.planned.routes).toBe(1);
     expect(theirs.json.planned.km).not.toBe(mine.closed.km);
-    expect(theirs.json.completeness.missing).toContain("Preço do litro e consumo médio não cadastrados");
+    expect(theirs.json.completeness.missing).toContain("Nenhum Promotor ativo cadastrado");
     // região da outra Empresa pelo id dela, pedida por mim: 404
     expect((await summary({ regionId: "r-de-outra" })).status).toBe(404);
   });

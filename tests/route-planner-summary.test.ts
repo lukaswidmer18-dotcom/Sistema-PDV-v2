@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COMPLETENESS_WEIGHT_COORDINATES,
-  COMPLETENESS_WEIGHT_FUEL,
+  COMPLETENESS_WEIGHT_TRANSPORT,
   MAX_SUMMARY_DAYS,
   classCAboveFrequency,
   completeness,
@@ -100,41 +100,52 @@ describe("classCAboveFrequency", () => {
 });
 
 describe("completeness", () => {
-  it("pesos 70% coordenadas e 30% combustível", () => {
+  it("pesos 70% coordenadas e 30% transporte dos Promotores", () => {
     expect(COMPLETENESS_WEIGHT_COORDINATES).toBe(70);
-    expect(COMPLETENESS_WEIGHT_FUEL).toBe(30);
+    expect(COMPLETENESS_WEIGHT_TRANSPORT).toBe(30);
   });
-  it("0%: nenhum PDV com coordenada e sem combustível; diz o que falta", () => {
-    const result = completeness({ activePdvs: 10, pdvsWithCoordinates: 0, hasFuelSettings: false });
+  it("0%: nenhum PDV com coordenada e nenhum Promotor com transporte; diz o que falta", () => {
+    const result = completeness({ activePdvs: 10, pdvsWithCoordinates: 0, activePromoters: 4, promotersWithTransport: 0 });
     expect(result.percent).toBe(0);
     expect(result.label).toBe("Planejador de Rotas: 0%");
-    expect(result.missing).toEqual(["10 de 10 PDVs ativos sem coordenada", "Preço do litro e consumo médio não cadastrados"]);
+    expect(result.missing).toEqual(["10 de 10 PDVs ativos sem coordenada", "4 de 4 Promotores ativos sem transporte cadastrado"]);
   });
-  it("parcial: 4 de 10 PDVs com coordenada e sem combustível dá 28%", () => {
-    const result = completeness({ activePdvs: 10, pdvsWithCoordinates: 4, hasFuelSettings: false });
+  it("parcial: 4 de 10 PDVs com coordenada e nenhum transporte dá 28%", () => {
+    const result = completeness({ activePdvs: 10, pdvsWithCoordinates: 4, activePromoters: 4, promotersWithTransport: 0 });
     expect(result.percent).toBe(28);
     expect(result.coordinatesPercent).toBe(40);
   });
-  it("parcial: 4 de 10 com combustível cadastrado dá 58%", () => {
-    expect(completeness({ activePdvs: 10, pdvsWithCoordinates: 4, hasFuelSettings: true }).percent).toBe(58);
+  it("a parte do transporte é proporcional: metade dos Promotores cadastrados soma 15 pontos", () => {
+    expect(completeness({ activePdvs: 10, pdvsWithCoordinates: 4, activePromoters: 4, promotersWithTransport: 2 }).percent).toBe(43);
   });
-  it("100%: todos com coordenada e combustível cadastrado, nada falta", () => {
-    const result = completeness({ activePdvs: 10, pdvsWithCoordinates: 10, hasFuelSettings: true });
+  it("parcial: 4 de 10 com todos os Promotores cadastrados dá 58%", () => {
+    expect(completeness({ activePdvs: 10, pdvsWithCoordinates: 4, activePromoters: 4, promotersWithTransport: 4 }).percent).toBe(58);
+  });
+  it("100%: todos com coordenada e todos os Promotores com transporte, nada falta", () => {
+    const result = completeness({ activePdvs: 10, pdvsWithCoordinates: 10, activePromoters: 4, promotersWithTransport: 4 });
     expect(result.percent).toBe(100);
     expect(result.missing).toEqual([]);
   });
   it("sem PDV ativo, a parte das coordenadas é zero e o texto diz isso", () => {
-    const result = completeness({ activePdvs: 0, pdvsWithCoordinates: 0, hasFuelSettings: true });
+    const result = completeness({ activePdvs: 0, pdvsWithCoordinates: 0, activePromoters: 3, promotersWithTransport: 3 });
     expect(result.percent).toBe(30);
     expect(result.missing).toEqual(["Nenhum PDV ativo cadastrado"]);
   });
-  it("só combustível faltando", () => {
-    const result = completeness({ activePdvs: 5, pdvsWithCoordinates: 5, hasFuelSettings: false });
+  it("sem Promotor ativo, a parte do transporte é zero e o texto diz isso", () => {
+    const result = completeness({ activePdvs: 5, pdvsWithCoordinates: 5, activePromoters: 0, promotersWithTransport: 0 });
     expect(result.percent).toBe(70);
-    expect(result.missing).toEqual(["Preço do litro e consumo médio não cadastrados"]);
+    expect(result.missing).toEqual(["Nenhum Promotor ativo cadastrado"]);
+  });
+  it("só o transporte de alguns Promotores faltando", () => {
+    const result = completeness({ activePdvs: 5, pdvsWithCoordinates: 5, activePromoters: 3, promotersWithTransport: 1 });
+    expect(result.percent).toBe(80);
+    expect(result.missing).toEqual(["2 de 3 Promotores ativos sem transporte cadastrado"]);
+  });
+  it("cadastro a mais do que Promotores ativos não passa de 100% da parte do transporte", () => {
+    expect(completeness({ activePdvs: 5, pdvsWithCoordinates: 5, activePromoters: 2, promotersWithTransport: 9 }).percent).toBe(100);
   });
   it("o percentual é inteiro", () => {
-    expect(Number.isInteger(completeness({ activePdvs: 3, pdvsWithCoordinates: 1, hasFuelSettings: false }).percent)).toBe(true);
+    expect(Number.isInteger(completeness({ activePdvs: 3, pdvsWithCoordinates: 1, activePromoters: 3, promotersWithTransport: 1 }).percent)).toBe(true);
   });
 });
 

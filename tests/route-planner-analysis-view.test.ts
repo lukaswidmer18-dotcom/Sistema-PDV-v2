@@ -18,7 +18,9 @@ const base: RouteAnalysisResult = {
   reason: null,
   outOfWay: [],
   fuel: { millilitres: 1078, costCents: 667 },
-  fuelNotice: null,
+  fare: null,
+  costNotice: null,
+  transport: { mode: "carro", label: "Carro", basis: "promotor" },
 };
 const render = (analysis: RouteAnalysisResult) => renderToString(createElement(RouteAnalysisView, { analysis }));
 
@@ -54,11 +56,42 @@ describe("visão da análise de uma Rota", () => {
     expect(render({ ...base, revision: { number: 1, basis: "entregue" } })).toContain("Revisão 1 (entregue ao Promotor)");
     expect(render(base)).toContain("Calculado em");
   });
-  it("sem parâmetros, mostra o km e o aviso de combustível não calculado", () => {
-    const html = render({ ...base, fuel: null, fuelNotice: "combustível não calculado: cadastre preço e consumo" });
+  it("sem transporte cadastrado, mostra o km e o aviso, sem custo", () => {
+    const html = render({ ...base, fuel: null, transport: { mode: null, label: null, basis: null }, costNotice: "transporte do Promotor não cadastrado: custo não calculado. Cadastre o transporte dele ou o padrão da Empresa" });
     expect(html).toContain("12,4 km");
-    expect(html).toContain("combustível não calculado: cadastre preço e consumo");
+    expect(html).toContain("transporte do Promotor não cadastrado: custo não calculado");
     expect(html).not.toContain("R$ 6,67");
+    expect(html).not.toContain("Transporte:");
+  });
+  it("diz o transporte do Promotor e de onde vieram os valores do combustível", () => {
+    expect(render(base)).toContain("Transporte: Carro (valores do Promotor)");
+    expect(render({ ...base, transport: { mode: null, label: null, basis: "empresa" } })).toContain("Transporte: não cadastrado, usando o padrão da Empresa");
+  });
+  it("transporte público: mostra as passagens e o custo de passagem, sem litros, com 'estimativa' e o que fica de fora", () => {
+    const html = render({ ...base, fuel: null, fare: { fareCents: 550, legs: 2, costCents: 1100 }, transport: { mode: "transporte_publico", label: "Transporte público", basis: "promotor" } });
+    expect(html).toContain("Transporte: Transporte público (valores do Promotor)");
+    expect(html).toContain("Passagens");
+    expect(html).toContain("Custo de passagem");
+    expect(html).toContain("R$ 11,00");
+    expect(html).toMatch(/uma passagem por perna/i);
+    expect(html).toMatch(/ida de casa/i);
+    expect(html).not.toContain("Custo de combustível");
+    expect(html).not.toContain(" L<");
+  });
+  it("transporte público sem km calculável: mostra o motivo do km e ainda a passagem", () => {
+    const html = render({ ...base, totalKm: null, legs: [], fuel: null, partial: true, reason: "Nenhuma parada da Rota tem coordenada", missing: [{ pdvId: "p4", name: "Loja Sem Coordenada" }],
+      fare: { fareCents: 550, legs: 1, costCents: 550 }, transport: { mode: "transporte_publico", label: "Transporte público", basis: "promotor" } });
+    expect(html).toContain("Nenhuma parada da Rota tem coordenada");
+    expect(html).toContain("Custo de passagem");
+    expect(html).toContain("R$ 5,50");
+    expect(html).not.toContain("Distância");
+  });
+  it("a pé: mostra o km e o motivo de não ter custo", () => {
+    const html = render({ ...base, fuel: null, transport: { mode: "a_pe", label: "A pé", basis: "promotor" }, costNotice: "a pé: sem custo de deslocamento" });
+    expect(html).toContain("12,4 km");
+    expect(html).toContain("a pé: sem custo de deslocamento");
+    expect(html).not.toContain("Custo de combustível");
+    expect(html).not.toContain("Custo de passagem");
   });
   it("parcial: lista os PDVs sem coordenada e avisa que eles ficaram de fora", () => {
     const html = render({ ...base, partial: true, missing: [{ pdvId: "p4", name: "Loja Sem Coordenada" }] });
