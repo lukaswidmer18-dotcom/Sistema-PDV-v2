@@ -1,6 +1,6 @@
 # Especificação: Planejador de Rotas (agente de IA, primeira especialidade)
 
-Status: needs-review (aguarda aval do dono do produto antes de virar tickets)
+Status: ready-for-agent (avalizada pelo dono do produto em 23/12/2026: um consumo médio por Empresa; camada 1 liberada a todo Admin)
 
 Fontes de decisão: ticket 32 (agentes de IA especialistas por Empresa; decisões 1 a 14), ticket 13 (Classe, Frequência, Revisão da Rota), ticket 20 (relatórios; sem custo por Visita), ADR 0007 (localização prova a Visita e não controla jornada), ticket 19 (jurídico: dado fora do Brasil, aberto), ticket 31 (Central Master). Specs vizinhas: `rotas-nota-e-importacao` (Rota, Revisão, Repetição), `revisao-e-antifraude`.
 
@@ -46,7 +46,7 @@ A distância vem de uma interface própria, o **provedor de matriz**. O degrau z
 16. Como Admin, quero escrever regras da minha Empresa em texto livre ("Rota acima de 120 km por dia é alta"), que o agente guarda como contexto da Empresa, para ele falar a minha língua.
 17. Como Admin, quero que, quando o agente não souber, ele diga que não sabe e o que falta, em vez de chutar.
 18. Como Admin, quero marcar cada resposta como boa ou ruim, para a Empresa formar o próprio conjunto de testes.
-19. Como Master, quero ligar e desligar o Planejador por Empresa e ver o uso medido por Empresa, para vender e cobrar (ticket 31).
+19. Como Master, quero ligar e desligar a **conversa** do Planejador (camada 2) por Empresa e ver o uso medido por Empresa, para vender e cobrar (ticket 31). A análise por código (camada 1) fica liberada a todo Admin, sem chave.
 
 ### Isolamento e limites
 20. Como Admin de uma Empresa, quero que nada do que eu cadastro ou pergunto apareça para outra Empresa, nem como comparação anônima.
@@ -56,12 +56,12 @@ A distância vem de uma interface própria, o **provedor de matriz**. O degrau z
 ## Implementation Decisions
 
 ### Quem usa
-- Só o perfil `admin` (ticket 32, decisão 1). Supervisor, Diretoria, Promotor e `admin_terceiro` recebem recusa clara. O Master liga o agente por Empresa pela Central (ticket 31); sem a chave ligada, as rotas respondem como desligado. **Atenção, divergência com o código:** `company_switches` (migration 0039) tem `CHECK` fechado em três chaves (`location`, `third_party_map`, `journey_times`) e "sem linha = ligada". O agente é vendido, então precisa nascer **desligado** e exige uma chave nova; mudar o `CHECK` de uma tabela existente no SQLite pede recriar a tabela. Decidir na fatia 5 entre recriar `company_switches` ou criar tabela própria de agentes por Empresa (`company_agents`, `agent_key`, `enabled`, limite diário), que já serve ao Analista de dados e ao limite de uso. Se a camada 1 (fatias 1 a 4, sem modelo e sem custo de terceiro) também fica atrás da chave ou é liberada a todo Admin é decisão do dono do produto (ver Further Notes).
+- Só o perfil `admin` (ticket 32, decisão 1). Supervisor, Diretoria, Promotor e `admin_terceiro` recebem recusa clara. A **camada 1 (análise por código) é liberada a todo Admin**, sem chave do Master (decisão do dono do produto, 23/12/2026): não usa modelo nem terceiro e não tem custo por uso. O Master liga só a **camada 2 (conversa)** por Empresa pela Central (ticket 31); sem a chave, as rotas da conversa respondem como desligado. **Atenção, divergência com o código:** `company_switches` (migration 0039) tem `CHECK` fechado em três chaves (`location`, `third_party_map`, `journey_times`) e "sem linha = ligada". O agente é vendido, então a conversa precisa nascer **desligada** e exige uma chave nova; mudar o `CHECK` de uma tabela existente no SQLite pede recriar a tabela. Decidir na fatia 5 entre recriar `company_switches` ou criar tabela própria de agentes por Empresa (`company_agents`, `agent_key`, `enabled`, limite diário), que já serve ao Analista de dados e ao limite de uso.
 - Toda consulta filtra por `company_id` e usa o banco operacional da Empresa (`operationDatabase(c)`). Admin de outra Empresa recebe "não encontrado" para Rota e PDV que não são dele.
 
 ### Parâmetros de combustível
 - Tabela nova `route_cost_settings` no banco operacional, uma linha por Empresa: `company_id` (chave), `fuel_price_cents` (inteiro, centavos por litro, 1 a 5.000), `km_per_liter_tenths` (inteiro, décimos de km por litro, 10 a 400), `updated_by`, `updated_at`. Sem linha, combustível não é calculado.
-- **Premissa a confirmar:** um consumo médio só por Empresa (não por Promotor nem por veículo). O ticket 32 deixou a pergunta aberta e esta spec adota o mais simples; tabela por veículo fica para quando houver cadastro de veículo.
+- **Decidido (23/12/2026):** um consumo médio só por Empresa, não por Promotor nem por veículo. Tabela por veículo fica para quando houver cadastro de veículo.
 - `GET` e `PUT /api/route-planner/settings`, só Admin, com validação de faixa e trilha de quem e quando. Sem salário, sem hora: nenhum campo de pessoal.
 - Migration compatível com o código antigo (tabela nova, nada existente muda), rodando nos dois bancos, pelo padrão das migrations recentes (próximo número livre depois de `0052`).
 
@@ -146,4 +146,4 @@ Ordem: 1 libera 2; 2 libera 3 e 4; 5 pode começar depois da 3; 6 e 7 são indep
 - **Revisão da Rota:** a análise usa a Revisão vigente. Rota fechada e analisada depois usa a Revisão entregue ao Aparelho, a mesma da Cobertura, para o km bater com o que o Promotor viu.
 - **Rota de hoje em diante** entra no período como "planejada" e nunca no denominador de nada que seja Cobertura.
 - **Plano gratuito do Workers AI** é por conta, somando todas as Empresas (cerca de 100 perguntas por dia pela estimativa do ticket 32): serve a uma Empresa piloto. A segunda Empresa pede o Workers Paid.
-- **Pendências fora do código:** perguntar à HeiGIT sobre uso comercial do plano gratuito; parecer do ticket 19; confirmar com o dono do produto (1) o consumo médio único por Empresa e (2) se a análise por código (camada 1) é liberada a todo Admin ou só às Empresas com o agente ligado; esta spec assume a opção (2) na história 19 e a deixa aberta na fatia 1.
+- **Pendências fora do código:** perguntar à HeiGIT sobre uso comercial do plano gratuito; parecer do ticket 19. Decididos em 23/12/2026: um consumo médio por Empresa e a camada 1 liberada a todo Admin.
