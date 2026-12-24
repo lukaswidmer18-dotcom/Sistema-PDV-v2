@@ -29,6 +29,8 @@ Adicionar agentes de IA especialistas, um grupo por Empresa cadastrada, que o Ad
 
 11. **Personagens: nome simples por função, só os dois de partida** (23/12/2026). Os agentes se chamam **Planejador de Rotas** e **Analista de dados**, sem nome próprio nem gênero. Nenhum terceiro agente entra agora. O nome serve só para o Admin saber com quem fala; escopo, ferramentas e limites vêm do motor único (decisão 6). Trocar por personagem com nome próprio depois não mexe no motor. Tom: o Planejador é objetivo e marca "estimativa" quando o número não é exato; o Analista mostra de onde veio cada número e apresenta dados sem opinar sobre pessoas.
 
+12. **Dashboards: tela dentro do sistema, com botão "Baixar PDF"** (23/12/2026). O Analista de dados devolve uma especificação de gráfico e a interface desenha na tela (tokens `--pdv-*`). Um botão baixa a mesma tela em PDF para levar à reunião. PowerPoint fica fora desta fase. O PDF é gerado no aparelho do Admin, a partir da tela já carregada: não custa nada por Empresa (decisão 8) e não leva dado que o Admin não estivesse vendo. Como gerar (layout de impressão do navegador ou biblioteca que baixa o arquivo direto) fica para a especificação técnica; o repositório ainda não tem geração de PDF. A tela e o PDF mostram a fonte e a data de cada número (princípio de rastreabilidade).
+
 ## Princípios propostos (a confirmar)
 
 - **Lê e sugere; nunca age sozinho.** O Planejador cria rascunho de Rota e o Admin publica. Nenhum agente escreve no sistema sem o Admin.
@@ -86,7 +88,7 @@ Km estimado por Rota; km por Visita concluída; PDVs fora do caminho; PDV de Cla
 1. ~~Retorno do PDV~~ Respondida (decisão 9): Classe primeiro, planilha de venda depois. Falta definir o layout da planilha de venda (período, valor, chave do PDV) quando essa etapa começar.
 2. ~~Custo~~ Respondida (decisão 10): só distância e combustível, sem salário nem horas. Falta definir onde o Admin cadastra preço do litro e consumo médio, e se o consumo é um só por Empresa ou por Promotor/veículo.
 3. ~~Personagens de partida~~ Respondida (decisão 11): nome simples por função, só Planejador de Rotas e Analista de dados.
-4. **Dashboards para apresentação:** tela dentro do sistema ou arquivo para baixar (PDF ou PowerPoint)?
+4. ~~Dashboards para apresentação~~ Respondida (decisão 12): tela com botão "Baixar PDF"; PowerPoint fora.
 5. **Onde roda o modelo:** pela decisão 8, começa dentro da Cloudflare (Workers AI, sem fornecedor novo). Verificar: a franquia gratuita atual e se a qualidade do modelo disponível dá conta de perguntas sobre os dados em português. Modelo externo fica para a evolução, e depende do jurídico (ticket 19).
 6. **Preço e limite:** como o uso entra no plano de cada Empresa (franquia mensal de perguntas, por agente ou geral).
 7. **Provedor de matriz de distâncias:** aprovar a recomendação acima (OpenRouteService com cache no D1 e interface própria) e levar à HeiGIT a pergunta sobre uso comercial.
