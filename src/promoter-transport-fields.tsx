@@ -35,6 +35,7 @@ export function PromoterTransportFields({ draft, onChange, disabled, skipLabel =
       <small className="route-planner-help">O preço do litro varia por região: informe o da região do Promotor.</small>
     </> : null}
     {draft.mode === "a_pe" ? <small className="route-planner-help">Quem anda a pé fica sem custo de deslocamento: o Planejador mostra os km e não calcula valor.</small> : null}
+    {draft.mode === "nao_se_aplica" ? <small className="route-planner-help">Este Promotor fica sem custo de deslocamento, e o Planejador não usa o padrão da Empresa para ele. A escolha fica registrada, sem pendência.</small> : null}
     {draft.mode === "transporte_publico" ? <>
       <label>Passagem (R$)
         <input type="text" inputMode="decimal" value={draft.fare} disabled={disabled} placeholder="5,50" onChange={(event) => set({ fare: event.target.value })} />

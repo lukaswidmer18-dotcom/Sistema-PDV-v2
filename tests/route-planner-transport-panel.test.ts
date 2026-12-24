@@ -29,6 +29,14 @@ describe("campos de transporte do Promotor", () => {
     expect(html).not.toContain("Consumo");
     expect(html).not.toContain("Passagem (R$)");
   });
+  it("não se aplica não pede nada e explica que não entra em custo nem no padrão da Empresa", () => {
+    const html = fields({ ...emptyTransportDraft, mode: "nao_se_aplica" });
+    expect(html).toContain("Não se aplica");
+    expect(html).toMatch(/sem custo/i);
+    expect(html).toMatch(/padrão da Empresa/i);
+    expect(html).not.toContain("Consumo");
+    expect(html).not.toContain("Passagem (R$)");
+  });
   it("transporte público pede só o valor da passagem", () => {
     const html = fields({ ...emptyTransportDraft, mode: "transporte_publico", fare: "5,50" });
     expect(html).toContain("Passagem (R$)");

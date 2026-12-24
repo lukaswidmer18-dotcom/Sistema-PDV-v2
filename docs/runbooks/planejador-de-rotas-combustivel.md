@@ -63,19 +63,20 @@ Primeira fatia do Planejador de Rotas (ticket 32; spec `.scratch/agentes-planeja
 - Sem migration: a coluna `route_revisions.source` é texto livre.
 - Código: `src/route-planner-order.ts` (puro), `src/route-planner-order-view.tsx`, `src/route-planner-analysis-panel.tsx`. Testes: `tests/route-planner-order*.test.ts` e o caso do Planejador em `tests/route-repetition-api.test.ts`.
 
-## Transporte do Promotor (ficha 08)
+## Transporte do Promotor (fichas 08 e 09)
 
-Migration `0054_promoter_transport.sql`. Cada Promotor tem **um** meio de transporte, cadastrado pelo Admin:
+Migrations `0054_promoter_transport.sql` e `0055_promoter_transport_not_applicable.sql`. Cada Promotor tem **um** meio de transporte, cadastrado pelo Admin:
 
 | Meio | O que o Admin informa | Custo da Rota |
 |---|---|---|
 | `carro`, `moto` | combustível (gasolina, etanol, diesel), consumo (km por litro) e preço do litro da região dele | litros e valor, pelos números do Promotor |
 | `a_pe` | nada | **sem custo**: mostra o km e diz "a pé: sem custo de deslocamento" (nunca zero) |
 | `transporte_publico` | valor da passagem (R$ 0,01 a R$ 100,00) | **uma passagem por trecho** entre paradas consecutivas (3 PDVs são 2 passagens), com ou sem coordenada |
+| `nao_se_aplica` | nada | **sem custo**, sem usar o padrão da Empresa e sem contar como pendência; o km da Rota continua aparecendo |
 
 - **Onde o Admin cadastra:** na criação do Promotor (Cadastros > Usuários; os campos são opcionais e só aparecem para o Admin) ou depois em Indicadores > Planejador > **Transporte dos Promotores** (lista dos Promotores ativos, com Cadastrar e Editar). Se o transporte falhar ao salvar na criação, o usuário já existe e a tela diz onde completar.
-- **Promotor sem transporte** (todos os atuais, no começo): usa o padrão da Empresa (`route_cost_settings`), se houver, e a análise diz "não cadastrado, usando o padrão da Empresa". Sem padrão, mostra o km e "transporte do Promotor não cadastrado". Essa regra é uma **suposição da ficha 08** que o dono do produto ainda não confirmou.
-- **Resumo do período:** o combustível soma por grupo de (preço, consumo): quando todos usam o padrão, o resultado é o mesmo de antes. A passagem vem separada (`fare`: custo, pernas, Rotas). `withoutCost` e `costNotice` dizem quantos Promotores (não Rotas) ficaram sem custo, por falta de cadastro ou por andarem a pé. A resposta só traz totais: nenhum nome, id ou posição de Promotor (ADR 0007).
+- **Promotor sem transporte** (todos os atuais, no começo): usa o padrão da Empresa (`route_cost_settings`), se houver, e a análise diz "não cadastrado, usando o padrão da Empresa". Sem padrão, mostra o km e "transporte do Promotor não cadastrado". Regra confirmada pelo dono do produto em 24/12/2026. Para tirar um Promotor dessa reserva sem lhe dar custo, use "Não se aplica".
+- **Resumo do período:** o combustível soma por grupo de (preço, consumo): quando todos usam o padrão, o resultado é o mesmo de antes. A passagem vem separada (`fare`: custo, pernas, Rotas). `withoutCost` e `costNotice` dizem quantos Promotores (não Rotas) ficaram sem custo, por falta de cadastro, por andarem a pé ou por estarem como "não se aplica". A resposta só traz totais: nenhum nome, id ou posição de Promotor (ADR 0007).
 - **O que fica de fora:** a ida de casa ao primeiro PDV (não existe esse dado). Combustível e "a pé" dependem da distância: Rota sem km calculável (PDVs sem coordenada) fica sem custo. A passagem não depende de coordenada, então sai mesmo assim. A sugestão de ordem mais curta continua só em km: o número de pernas não muda, então a passagem também não.
 - **Quem pode:** só `admin`; Admin terceiro, Supervisor, Diretoria e o próprio Promotor recebem 403. Promotor de outra Empresa, Admin e id inexistente respondem o mesmo 404. Promotor desativado ainda pode ter o transporte ajustado.
 
@@ -85,5 +86,5 @@ Migration `0054_promoter_transport.sql`. Cada Promotor tem **um** meio de transp
 | `GET /api/route-planner/promoters/:id/transport` | `{ promoter, transport \| null, updatedAt, updatedBy }` |
 | `PUT /api/route-planner/promoters/:id/transport` | grava `{ mode, ... }`. Cada meio só aceita os campos dele: a pé com passagem, carro com passagem ou transporte público com combustível voltam 400 |
 
-- **Banco:** `promoter_transport(company_id, user_id, mode, fuel_type, km_per_liter_tenths, fuel_price_cents, fare_cents, updated_by, updated_at)`, chave `(company_id, user_id)`, `FOREIGN KEY (user_id, company_id)` para `users` `ON DELETE CASCADE` (excluir o Promotor leva o transporte junto) e um `CHECK` que amarra os campos ao meio. Tabela nova: o código antigo não a conhece, então a migration é compatível com o deploy automático. Roda nos dois bancos.
+- **Banco:** `promoter_transport(company_id, user_id, mode, fuel_type, km_per_liter_tenths, fuel_price_cents, fare_cents, updated_by, updated_at)`, chave `(company_id, user_id)`, `FOREIGN KEY (user_id, company_id)` para `users` `ON DELETE CASCADE` (excluir o Promotor leva o transporte junto) e um `CHECK` que amarra os campos ao meio. Tabela nova na `0054`. A `0055` recria a tabela para abrir o `CHECK` de `mode` (o SQLite não altera `CHECK`) e copia as linhas; o código antigo lê `nao_se_aplica` como "não cadastrado", então as duas são compatíveis com o deploy automático. Rodam nos dois bancos.
 - **Código:** `src/promoter-transport.ts` (tipos, validação, leitura e gravação), `src/route-planner-cost.ts` (custo por Rota e totais, puro), `src/route-planner-transport-routes.ts` (rotas), `src/promoter-transport-draft.ts` e `src/promoter-transport-fields.tsx` (formulário), `src/route-planner-transport-panel.tsx` (lista). Testes: `tests/promoter-transport*.test.ts`, `tests/route-planner-cost.test.ts`, `tests/route-planner-transport-*.test.ts` e os de análise e resumo.

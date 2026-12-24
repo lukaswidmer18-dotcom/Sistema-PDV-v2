@@ -45,6 +45,9 @@ describe("draftToBody", () => {
     const noPrice = draftToBody({ ...emptyTransportDraft, mode: "moto", consumption: "30", price: "0" });
     expect(noPrice.ok === false && noPrice.error).toMatch(/pre[çc]o do litro/i);
   });
+  it("não se aplica: só o modo, mesmo que sobre texto dos outros campos", () => {
+    expect(draftToBody({ ...emptyTransportDraft, mode: "nao_se_aplica", consumption: "11,5", price: "6,19", fare: "5" })).toEqual({ ok: true, body: { mode: "nao_se_aplica" } });
+  });
   it("a pé: só o modo, mesmo que sobre texto dos outros campos", () => {
     expect(draftToBody({ ...emptyTransportDraft, mode: "a_pe", consumption: "11,5", price: "6,19", fare: "5" })).toEqual({ ok: true, body: { mode: "a_pe" } });
   });
@@ -67,6 +70,9 @@ describe("draftFromTransport", () => {
   it("passagem volta em reais", () => {
     expect(draftFromTransport({ mode: "transporte_publico", fareCents: 550 })).toMatchObject({ mode: "transporte_publico", fare: "5,50" });
   });
+  it("não se aplica volta só com o modo", () => {
+    expect(draftFromTransport({ mode: "nao_se_aplica" })).toEqual({ ...emptyTransportDraft, mode: "nao_se_aplica" });
+  });
   it("a pé volta só com o modo", () => {
     expect(draftFromTransport({ mode: "a_pe" })).toEqual({ ...emptyTransportDraft, mode: "a_pe" });
   });
@@ -83,6 +89,7 @@ describe("describeTransport", () => {
   });
   it("a pé e transporte público", () => {
     expect(describeTransport({ mode: "a_pe" })).toBe("A pé, sem custo de deslocamento");
+    expect(describeTransport({ mode: "nao_se_aplica" })).toBe("Não se aplica, sem custo de deslocamento");
     expect(describeTransport({ mode: "transporte_publico", fareCents: 550 })).toBe("Transporte público, passagem de R$ 5,50");
   });
 });

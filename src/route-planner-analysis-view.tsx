@@ -42,6 +42,7 @@ function formatInstant(iso: string): string {
 
 function transportLine(transport: RouteAnalysisResult["transport"]): string | null {
   if (transport.basis === "empresa") return "Transporte: não cadastrado, usando o padrão da Empresa";
+  if (transport.mode === "nao_se_aplica") return "Transporte: não se aplica a este Promotor";
   return transport.label ? `Transporte: ${transport.label} (valores do Promotor)` : null;
 }
 

@@ -23,7 +23,7 @@ const withoutSymbol = (cents: number): string => formatFuelPrice(cents).replace(
 export function draftToBody(draft: TransportDraft): DraftResult {
   const { mode } = draft;
   if (mode === "") return { ok: true, body: null };
-  if (mode === "a_pe") return { ok: true, body: { mode } };
+  if (mode === "a_pe" || mode === "nao_se_aplica") return { ok: true, body: { mode } };
   if (mode === "transporte_publico") {
     const fareCents = parseFareText(draft.fare);
     if (fareCents === null) return { ok: false, error: "Informe o valor da passagem em reais, de R$ 0,01 a R$ 100,00 (exemplo: 5,50)." };
@@ -38,7 +38,7 @@ export function draftToBody(draft: TransportDraft): DraftResult {
 
 export function draftFromTransport(transport: PromoterTransport | null): TransportDraft {
   if (!transport) return emptyTransportDraft;
-  if (transport.mode === "a_pe") return { ...emptyTransportDraft, mode: "a_pe" };
+  if (transport.mode === "a_pe" || transport.mode === "nao_se_aplica") return { ...emptyTransportDraft, mode: transport.mode };
   if (transport.mode === "transporte_publico") return { ...emptyTransportDraft, mode: "transporte_publico", fare: withoutSymbol(transport.fareCents) };
   return {
     ...emptyTransportDraft, mode: transport.mode, fuelType: transport.fuelType,
@@ -49,7 +49,7 @@ export function draftFromTransport(transport: PromoterTransport | null): Transpo
 
 /** Uma linha para a lista: meio de transporte e o que ele custa por unidade (nunca o custo de uma Rota). */
 export function describeTransport(transport: PromoterTransport): string {
-  if (transport.mode === "a_pe") return `${transportLabel("a_pe")}, sem custo de deslocamento`;
+  if (transport.mode === "a_pe" || transport.mode === "nao_se_aplica") return `${transportLabel(transport.mode)}, sem custo de deslocamento`;
   if (transport.mode === "transporte_publico") return `${transportLabel(transport.mode)}, passagem de ${formatFuelPrice(transport.fareCents)}`;
   return `${transportLabel(transport.mode)}, ${transport.fuelType}, ${formatKmPerLiter(transport.kmPerLiterTenths)}, ${formatFuelPrice(transport.fuelPriceCents)} por litro`;
 }

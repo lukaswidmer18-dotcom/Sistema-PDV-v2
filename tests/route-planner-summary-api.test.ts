@@ -289,15 +289,26 @@ describe("transporte por Promotor", () => {
     expect(body.closed.km).toBe(km(closedTotal));
     expect(body.closed.fuel).toBeNull();
     expect(body.closed.fare).toBeNull();
-    expect(body.closed.withoutCost).toEqual({ onFoot: 1, notRegistered: 0 });
+    expect(body.closed.withoutCost).toEqual({ onFoot: 1, notRegistered: 0, notApplicable: 0 });
     expect(body.costNotice).toBe("1 Promotor anda a pé: sem custo de deslocamento");
+  });
+  it("não se aplica: mostra o km, não calcula custo nem usa o padrão da Empresa, e não é pendência", async () => {
+    db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',600,100,?)").run(admin.id);
+    saveTransport(ana, "nao_se_aplica");
+    const body = (await summary()).json;
+    expect(body.closed.km).toBe(km(closedTotal));
+    expect(body.closed.fuel).toBeNull();
+    expect(body.closed.fare).toBeNull();
+    expect(body.closed.withoutCost).toEqual({ onFoot: 0, notRegistered: 0, notApplicable: 1 });
+    expect(body.costNotice).toBe("1 Promotor com transporte não se aplica: sem custo de deslocamento");
+    expect(body.costNotice).not.toMatch(/cadastrado/);
   });
   it("mistura: conta quantos Promotores ficaram sem custo e por quê", async () => {
     addRoute("closedB", D3, ["q1", "q3"], bia);
     saveTransport(ana, "carro");
     saveTransport(bia, "a_pe");
     const body = (await summary()).json;
-    expect(body.closed.withoutCost).toEqual({ onFoot: 1, notRegistered: 0 });
+    expect(body.closed.withoutCost).toEqual({ onFoot: 1, notRegistered: 0, notApplicable: 0 });
     expect(body.closed.fuel).toEqual(fuelOf(closedTotal, 619, 115));
   });
   it("sem transporte, o Promotor usa o padrão da Empresa; os cadastrados usam o próprio", async () => {

@@ -54,6 +54,29 @@ describe("gravação", () => {
     expect((await save("p1", { mode: "a_pe" })).status).toBe(200);
     expect(stored()[0]).toMatchObject({ mode: "a_pe", fuel_type: null, km_per_liter_tenths: null, fuel_price_cents: null, fare_cents: null });
   });
+  it("não se aplica: só o modo; nenhum custo guardado, e volta na leitura", async () => {
+    expect((await save("p1", { mode: "nao_se_aplica" })).status).toBe(200);
+    expect(stored()[0]).toMatchObject({ mode: "nao_se_aplica", fuel_type: null, km_per_liter_tenths: null, fuel_price_cents: null, fare_cents: null, updated_by: "adm" });
+    expect((await read("p1")).json).toMatchObject({ transport: { mode: "nao_se_aplica" } });
+  });
+  it("não se aplica conta como cadastrado na lista e nos totais", async () => {
+    await save("p1", { mode: "nao_se_aplica" });
+    const body = (await list()).json;
+    expect(body.totals.registered).toBe(1);
+    expect(body.promoters.find((item: { id: string }) => item.id === "p1").transport).toEqual({ mode: "nao_se_aplica" });
+  });
+  it("não se aplica recusa campos de combustível e de passagem", async () => {
+    for (const extra of [{ fuelType: "gasolina" }, { kmPerLiterTenths: 115 }, { fuelPriceCents: 619 }, { fareCents: 550 }]) {
+      expect((await save("p1", { mode: "nao_se_aplica", ...extra })).status, JSON.stringify(extra)).toBe(400);
+    }
+    expect(stored()).toEqual([]);
+  });
+  it("trocar de carro para não se aplica apaga os valores de combustível", async () => {
+    await save("p1", CAR);
+    await save("p1", { mode: "nao_se_aplica" });
+    expect(stored()).toHaveLength(1);
+    expect(stored()[0]).toMatchObject({ mode: "nao_se_aplica", fuel_type: null, km_per_liter_tenths: null, fuel_price_cents: null });
+  });
   it("transporte público: guarda a passagem e nada de combustível", async () => {
     expect((await save("p1", BUS)).status).toBe(200);
     expect(stored()[0]).toMatchObject({ mode: "transporte_publico", fuel_type: null, km_per_liter_tenths: null, fuel_price_cents: null, fare_cents: 550 });
@@ -97,6 +120,8 @@ describe("gravação", () => {
     const insert = (mode: string, fuel: string | null, km: number | null, price: number | null, fare: number | null) =>
       h.company.sqlite.prepare("INSERT INTO promoter_transport(company_id,user_id,mode,fuel_type,km_per_liter_tenths,fuel_price_cents,fare_cents) VALUES ('c1','p1',?,?,?,?,?)").run(mode, fuel, km, price, fare);
     expect(() => insert("a_pe", null, null, null, 550)).toThrow();
+    expect(() => insert("nao_se_aplica", null, null, null, 550)).toThrow();
+    expect(() => insert("nao_se_aplica", "gasolina", null, null, null)).toThrow();
     expect(() => insert("carro", "gasolina", null, 619, null)).toThrow();
     expect(() => insert("transporte_publico", null, null, null, null)).toThrow();
     expect(() => insert("bicicleta", null, null, null, null)).toThrow();

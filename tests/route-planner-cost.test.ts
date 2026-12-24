@@ -35,6 +35,11 @@ describe("routeCost", () => {
     const cost = routeCost({ totalMeters: 12_000, stopCount: 4, transport: { mode: "a_pe" }, companyDefault: COMPANY });
     expect(cost).toEqual({ kind: "none", reason: "a_pe", notice: "a pé: sem custo de deslocamento" });
   });
+  it("não se aplica: sem custo e sem padrão da Empresa, com ou sem distância (nunca zero)", () => {
+    const expected = { kind: "none", reason: "nao_se_aplica", notice: "transporte não se aplica a este Promotor: sem custo de deslocamento" };
+    expect(routeCost({ totalMeters: 12_000, stopCount: 4, transport: { mode: "nao_se_aplica" }, companyDefault: COMPANY })).toEqual(expected);
+    expect(routeCost({ totalMeters: null, stopCount: 4, transport: { mode: "nao_se_aplica" }, companyDefault: COMPANY })).toEqual(expected);
+  });
   it("sem transporte cadastrado usa o padrão da Empresa, dizendo que é o padrão", () => {
     const cost = routeCost({ totalMeters: 20_000, stopCount: 3, transport: null, companyDefault: COMPANY });
     expect(cost).toMatchObject({ kind: "fuel", basis: "empresa", mode: null });
@@ -71,7 +76,7 @@ describe("totalCosts", () => {
   };
 
   it("sem Rota, nada a somar", () => {
-    expect(totalCosts([])).toEqual({ fuel: null, fare: null, withoutCost: { onFoot: 0, notRegistered: 0 } });
+    expect(totalCosts([])).toEqual({ fuel: null, fare: null, withoutCost: { onFoot: 0, notRegistered: 0, notApplicable: 0 } });
   });
   it("mesmos parâmetros: soma os metros e arredonda uma vez, como antes da ficha 08", () => {
     const routes = [fuelRoute("a", 10_333, null), fuelRoute("b", 20_777, null), fuelRoute("c", 3_001, null)];
@@ -93,13 +98,14 @@ describe("totalCosts", () => {
   it("conta Promotores (não Rotas) sem custo, por motivo", () => {
     const onFoot = (promoterId: string) => ({ promoterId, cost: routeCost({ totalMeters: 5_000, stopCount: 2, transport: { mode: "a_pe" }, companyDefault: null }) as RouteCost });
     const missing = (promoterId: string) => ({ promoterId, cost: routeCost({ totalMeters: 5_000, stopCount: 2, transport: null, companyDefault: null }) as RouteCost });
-    const total = totalCosts([onFoot("a"), onFoot("a"), onFoot("b"), missing("c"), missing("c")]);
-    expect(total.withoutCost).toEqual({ onFoot: 2, notRegistered: 1 });
+    const notApplicable = (promoterId: string) => ({ promoterId, cost: routeCost({ totalMeters: 5_000, stopCount: 2, transport: { mode: "nao_se_aplica" }, companyDefault: COMPANY }) as RouteCost });
+    const total = totalCosts([onFoot("a"), onFoot("a"), onFoot("b"), missing("c"), missing("c"), notApplicable("d"), notApplicable("d"), notApplicable("e")]);
+    expect(total.withoutCost).toEqual({ onFoot: 2, notRegistered: 1, notApplicable: 2 });
     expect(total.fuel).toBeNull();
     expect(total.fare).toBeNull();
   });
   it("Rota sem distância calculável (custo nulo) não entra em nenhuma conta", () => {
-    expect(totalCosts([{ promoterId: "a", cost: null }])).toEqual({ fuel: null, fare: null, withoutCost: { onFoot: 0, notRegistered: 0 } });
+    expect(totalCosts([{ promoterId: "a", cost: null }])).toEqual({ fuel: null, fare: null, withoutCost: { onFoot: 0, notRegistered: 0, notApplicable: 0 } });
   });
   it("não guarda nem devolve nada por Promotor: só totais (sem ranking, ADR 0007)", () => {
     const total = totalCosts([fuelRoute("a", 50_000, CAR), fuelRoute("b", 30_000, MOTO)]);
@@ -110,17 +116,23 @@ describe("totalCosts", () => {
 
 describe("withoutCostNotice", () => {
   it("sem Promotor sem custo, não há aviso", () => {
-    expect(withoutCostNotice({ onFoot: 0, notRegistered: 0 })).toBeNull();
+    expect(withoutCostNotice({ onFoot: 0, notRegistered: 0, notApplicable: 0 })).toBeNull();
   });
   it("diz quantos Promotores não têm transporte cadastrado, no singular e no plural", () => {
-    expect(withoutCostNotice({ onFoot: 0, notRegistered: 1 })).toBe("1 Promotor sem transporte cadastrado: custo não calculado");
-    expect(withoutCostNotice({ onFoot: 0, notRegistered: 3 })).toBe("3 Promotores sem transporte cadastrado: custo não calculado");
+    expect(withoutCostNotice({ onFoot: 0, notRegistered: 1, notApplicable: 0 })).toBe("1 Promotor sem transporte cadastrado: custo não calculado");
+    expect(withoutCostNotice({ onFoot: 0, notRegistered: 3, notApplicable: 0 })).toBe("3 Promotores sem transporte cadastrado: custo não calculado");
   });
   it("diz quantos andam a pé, no singular e no plural", () => {
-    expect(withoutCostNotice({ onFoot: 1, notRegistered: 0 })).toBe("1 Promotor anda a pé: sem custo de deslocamento");
-    expect(withoutCostNotice({ onFoot: 2, notRegistered: 0 })).toBe("2 Promotores andam a pé: sem custo de deslocamento");
+    expect(withoutCostNotice({ onFoot: 1, notRegistered: 0, notApplicable: 0 })).toBe("1 Promotor anda a pé: sem custo de deslocamento");
+    expect(withoutCostNotice({ onFoot: 2, notRegistered: 0, notApplicable: 0 })).toBe("2 Promotores andam a pé: sem custo de deslocamento");
   });
   it("junta os dois motivos, o cadastro faltando primeiro", () => {
-    expect(withoutCostNotice({ onFoot: 2, notRegistered: 1 })).toBe("1 Promotor sem transporte cadastrado: custo não calculado; 2 Promotores andam a pé: sem custo de deslocamento");
+    expect(withoutCostNotice({ onFoot: 2, notRegistered: 1, notApplicable: 0 })).toBe("1 Promotor sem transporte cadastrado: custo não calculado; 2 Promotores andam a pé: sem custo de deslocamento");
+  });
+  it("diz quantos têm transporte \"não se aplica\", sem tratar como pendência", () => {
+    expect(withoutCostNotice({ onFoot: 0, notRegistered: 0, notApplicable: 1 })).toBe("1 Promotor com transporte não se aplica: sem custo de deslocamento");
+    expect(withoutCostNotice({ onFoot: 0, notRegistered: 0, notApplicable: 3 })).toBe("3 Promotores com transporte não se aplica: sem custo de deslocamento");
+    expect(withoutCostNotice({ onFoot: 1, notRegistered: 1, notApplicable: 2 })).toBe(
+      "1 Promotor sem transporte cadastrado: custo não calculado; 1 Promotor anda a pé: sem custo de deslocamento; 2 Promotores com transporte não se aplica: sem custo de deslocamento");
   });
 });

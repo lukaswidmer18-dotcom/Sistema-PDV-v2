@@ -9,11 +9,11 @@ const base: RouteSummaryResult = {
   source: "estimativa",
   calculatedAt: "2026-12-23T20:14:48.000Z",
   closed: {
-    routes: 12, km: 340.5, fuel: { millilitres: 29609, costCents: 18327 }, fare: null, withoutCost: { onFoot: 0, notRegistered: 0 }, partial: false, missingStops: 0,
+    routes: 12, km: 340.5, fuel: { millilitres: 29609, costCents: 18327 }, fare: null, withoutCost: { onFoot: 0, notRegistered: 0, notApplicable: 0 }, partial: false, missingStops: 0,
     completedVisits: 80, kmPerCompletedVisit: 4.3,
     byClass: { A: { km: 40.2, completedVisits: 20 }, B: { km: 100, completedVisits: 25 }, C: { km: 200.3, completedVisits: 35 } },
   },
-  planned: { routes: 3, km: 51.2, fuel: { millilitres: 4452, costCents: 2756 }, fare: null, withoutCost: { onFoot: 0, notRegistered: 0 }, partial: false, missingStops: 0 },
+  planned: { routes: 3, km: 51.2, fuel: { millilitres: 4452, costCents: 2756 }, fare: null, withoutCost: { onFoot: 0, notRegistered: 0, notApplicable: 0 }, partial: false, missingStops: 0 },
   costNotice: null,
   classCAboveFrequency: {
     limitDays: 30, totalPdvs: 2, totalOccurrences: 3,
