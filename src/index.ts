@@ -44,6 +44,7 @@ import { createRouteBuilderPolicyRoutes } from "./route-builder-policy-routes";
 import { createRoutePlannerSettingsRoutes } from "./route-planner-settings-routes";
 import { createRoutePlannerRoutes } from "./route-planner-routes";
 import { createRoutePlannerTransportRoutes } from "./route-planner-transport-routes";
+import { createAgentRoutes } from "./agent-routes";
 import { isCompanySwitchOn } from "./company-switches";
 import { hideJourneyEventsInHistory, hideJourneyStartInLive } from "./gps-policy";
 import { createSecondFactorRoutes } from "./second-factor-routes";
@@ -2483,6 +2484,7 @@ app.route("/", createRouteBuilderPolicyRoutes<{ Bindings: Bindings; Variables: {
 app.route("/", createRoutePlannerSettingsRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
 app.route("/", createRoutePlannerRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
 app.route("/", createRoutePlannerTransportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
+app.route("/", createAgentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createRouteRevisionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRepetitionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createDayOffRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

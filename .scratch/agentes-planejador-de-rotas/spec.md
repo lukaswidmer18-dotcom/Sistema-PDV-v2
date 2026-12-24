@@ -132,7 +132,7 @@ Módulo novo `src/route-planner-routes.ts`, recebendo suas dependências por inj
 ### Aba Agentes (revisão de 24/12/2026)
 - Entrada própria no menu do Admin, **Agentes**. Mostra o catálogo: Planejador de Rotas (ativo quando a Empresa tem a conversa ligada) e, depois, o Analista de dados. Cada cartão tem o nome, o personagem, o que o agente sabe fazer e o estado (disponível, desligado pelo Master, limite do dia).
 - Escolher o agente abre a conversa: campo de texto, mensagens do Admin e do agente, indicador de "pensando", resposta com os números, a fonte e a data de cada um (história 15), e botões de nota boa ou ruim (história 18).
-- A aba Agentes e a conversa **ainda não têm ficha própria**: entram junto com a ficha 05, quando o dono do produto mandar começar.
+- Fichas: a conversa é a 05 e a aba é a 10, começadas em 24/12/2026 por ordem do dono do produto. Funcionam só na homologação até o parecer do ticket 19 (`docs/runbooks/agente-planejador.md`).
 - **Movimento (exceção à regra seca):** o dono do produto autorizou mais movimento nesta aba. O princípio "seco e tátil" do `design/DESIGN.md` continua no resto do sistema; na aba Agentes entram transição do catálogo para a conversa, entrada das mensagens, indicador de "pensando" e escrita da resposta. Os tempos e os tokens saem quando a aba for construída e são registrados no `DESIGN.md`. "Reduzir movimento" continua valendo e desliga tudo.
 
 ### Camada 2: conversa (detalhar quando as fatias 1 a 5 existirem)

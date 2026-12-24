@@ -109,6 +109,11 @@
   --pdv-motion-delay-loading: 150ms;
   --pdv-motion-stamp: calc(var(--pdv-motion-press) + var(--pdv-motion-settle));   /* carimbo: cai em 80 ms e volta em 120 ms */
   --pdv-motion-shake: 200ms;                                                      /* sacudida de campo com erro: 4 posições de 50 ms */
+  /* Só na aba Agentes (exceção de 24/12/2026): entrada com curva, escrita da resposta palavra a palavra e "pensando". */
+  --pdv-motion-agent-enter: 320ms;
+  --pdv-motion-agent-word: 18ms;
+  --pdv-motion-agent-think: 900ms;
+  --pdv-motion-agent-ease: cubic-bezier(.2,.8,.2,1);
 }
 
 /* Tema escuro: não é o claro invertido. Fundo Carbon, cartão um degrau acima.

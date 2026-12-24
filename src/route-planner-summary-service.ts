@@ -29,7 +29,7 @@ export class SummaryTooLargeError extends Error {
 }
 
 type StopRow = {
-  route_id: string; promoter_id: string; closed: number; pdv_id: string | null; name: string | null; pdv_class: string | null; latitude: number | null; longitude: number | null;
+  route_id: string; route_date: string; promoter_id: string; closed: number; pdv_id: string | null; name: string | null; pdv_class: string | null; latitude: number | null; longitude: number | null;
 };
 
 const oneDecimal = (meters: number) => Math.round(meters / 100) / 10;
@@ -43,32 +43,32 @@ async function loadRouteStops(db: D1Database, companyId: string, from: string, t
     filters.promoterId ? `AND r.promoter_id=${add(filters.promoterId)}` : "",
   ].join(" ");
   const rows = await db.prepare(`WITH base AS (
-      SELECT r.id AS route_id,r.promoter_id AS promoter_id,
+      SELECT r.id AS route_id,r.route_date AS route_date,r.promoter_id AS promoter_id,
         CASE WHEN cutoff.value IS NOT NULL AND r.route_date<cutoff.value THEN 1 ELSE 0 END AS closed,
         (SELECT x.id FROM route_revisions x WHERE x.route_id=r.id ORDER BY x.revision_number DESC LIMIT 1) AS latest_id
       FROM routes r JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
       LEFT JOIN json_each(?4) cutoff ON cutoff.key=u.region_id
       WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3 AND r.deleted_at IS NULL ${scope}
     ), chosen AS (
-      SELECT b.route_id,b.promoter_id,b.closed,
+      SELECT b.route_id,b.route_date,b.promoter_id,b.closed,
         CASE WHEN b.closed=1 THEN COALESCE((SELECT d.revision_id FROM route_revision_deliveries d JOIN route_revisions x ON x.id=d.revision_id
           WHERE d.route_id=b.route_id AND d.company_id=?1 ORDER BY x.revision_number DESC LIMIT 1),b.latest_id) ELSE b.latest_id END AS revision_id
       FROM base b WHERE b.latest_id IS NOT NULL AND (SELECT x.source FROM route_revisions x WHERE x.id=b.latest_id)<>'day_off'
     )
-    SELECT c.route_id,c.promoter_id,c.closed,p.id AS pdv_id,p.name,p.pdv_class,p.latitude,p.longitude
+    SELECT c.route_id,c.route_date,c.promoter_id,c.closed,p.id AS pdv_id,p.name,p.pdv_class,p.latitude,p.longitude
     FROM chosen c JOIN route_revisions rv ON rv.id=c.revision_id
     LEFT JOIN json_each(rv.stops_json) je LEFT JOIN pdvs p ON p.id=je.value AND p.company_id=?1
-    ORDER BY c.route_id,je.key LIMIT ${MAX_SUMMARY_ROWS + 1}`).bind(...params).all<StopRow>();
+    ORDER BY c.route_date,c.route_id,je.key LIMIT ${MAX_SUMMARY_ROWS + 1}`).bind(...params).all<StopRow>();
   if (rows.results.length > MAX_SUMMARY_ROWS) throw new SummaryTooLargeError();
   return rows.results;
 }
 
-type RouteGroup = { promoterId: string; closed: boolean; stops: AnalysisStop[]; classes: Map<string, PdvClass> };
+type RouteGroup = { routeDate: string; promoterId: string; closed: boolean; stops: AnalysisStop[]; classes: Map<string, PdvClass> };
 
 function groupRoutes(rows: readonly StopRow[]): RouteGroup[] {
   const groups = new Map<string, RouteGroup>();
   for (const row of rows) {
-    const group = groups.get(row.route_id) ?? { promoterId: row.promoter_id, closed: row.closed === 1, stops: [], classes: new Map<string, PdvClass>() };
+    const group = groups.get(row.route_id) ?? { routeDate: row.route_date, promoterId: row.promoter_id, closed: row.closed === 1, stops: [], classes: new Map<string, PdvClass>() };
     if (row.pdv_id) {
       group.stops.push({ pdvId: row.pdv_id, name: row.name ?? "PDV", latitude: row.latitude, longitude: row.longitude });
       group.classes.set(row.pdv_id, normalizePdvClass(row.pdv_class));
@@ -182,6 +182,32 @@ function formatByClass(byClass: ClassKm, bucket: Bucket) {
     const unknown = nothingMeasured || (value.meters === 0 && bucket.unmeasuredClasses.includes(pdvClass as PdvClass));
     return [pdvClass, { km: unknown ? null : oneDecimal(value.meters), completedVisits: value.completedVisits }];
   }));
+}
+
+/** Rotas de um Promotor no período, uma a uma e em ordem de data, com a mesma Revisão e o mesmo custo do resumo. */
+export async function loadPromoterRoutes(
+  db: D1Database, companyId: string, promoterId: string, period: { from: string; to: string }, provider: DistanceProvider, now: Date,
+) {
+  const regions = await db.prepare("SELECT id,time_zone FROM regions WHERE company_id=?1").bind(companyId).all<{ id: string; time_zone: string }>();
+  const cutoffs = JSON.stringify(routeDayCutoffs(regions.results, now));
+  const [{ settings }, transports, rows] = await Promise.all([
+    loadRouteCostSettings(db, companyId), loadTransportByPromoter(db, companyId),
+    loadRouteStops(db, companyId, period.from, period.to, cutoffs, { regionId: null, promoterId }),
+  ]);
+  return groupRoutes(rows).map((group) => {
+    const estimate = estimateRouteKm(group.stops, provider);
+    const cost = routeCost({ totalMeters: estimate.totalMeters, stopCount: group.stops.length, transport: transports.get(group.promoterId) ?? null, companyDefault: settings });
+    return {
+      routeDate: group.routeDate,
+      closed: group.closed,
+      stops: group.stops.length,
+      km: estimate.totalMeters === null ? null : oneDecimal(estimate.totalMeters),
+      missingStops: estimate.missing.length,
+      fuel: cost?.kind === "fuel" ? cost.fuel : null,
+      fare: cost?.kind === "fare" ? { legs: cost.legs, costCents: cost.costCents } : null,
+      costNotice: cost?.kind === "none" ? cost.notice : null,
+    };
+  });
 }
 
 export async function loadPlannerSummary(
