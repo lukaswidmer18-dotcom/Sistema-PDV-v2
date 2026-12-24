@@ -42,3 +42,14 @@ Primeira fatia do Planejador de Rotas (ticket 32; spec `.scratch/agentes-planeja
 - PDV sem coordenada não entra no cálculo. Se sobra menos de duas paradas com coordenada, a resposta vem sem número e com o motivo.
 - Código: `src/route-planner-routes.ts`, `src/route-planner-analysis-view.tsx`, `src/route-planner-analysis-panel.tsx`. Testes: `tests/route-planner-analysis*.test.ts`.
 
+## Resumo do período (ficha 03)
+
+`GET /api/route-planner/summary?from=&to=&regionId=&promoterId=`, só `admin`. Lê e nunca grava. Período de até 92 dias (datas reais, `aaaa-mm-dd`); fora disso, 400. Região ou Promotor de outra Empresa ou inexistente: 404.
+
+- `closed`: Rotas fechadas (mesma regra de fechamento da Cobertura): Rotas, km, combustível, Visitas completas, km por Visita completa e `byClass` (km do PDV de chegada e Visitas por Classe A, B e C).
+- `planned`: Rotas de hoje em diante, separadas. Nunca entram em Visita nem em Cobertura.
+- `classCAboveFrequency`: PDVs de Classe C com Visita completa antes do prazo da Frequência da Empresa (`frequency_settings`, padrão 30 dias).
+- `completeness`: 70% pela fração de PDVs ativos com coordenada e 30% pelos parâmetros de combustível, com a lista do que falta.
+- `returnBasis`: "Retorno pela Classe, sem venda no sistema". Nenhum cálculo de retorno financeiro.
+- Sem ranking de Promotores, hora, salário ou custo por Visita (ADR 0007). Acima de 50.000 linhas lidas, a API responde 422 pedindo período menor ou filtro.
+- Código: `src/route-planner-summary.ts`, `src/route-planner-summary-service.ts`, `src/route-planner-summary-view.tsx`, `src/route-planner-summary-panel.tsx`. Testes: `tests/route-planner-summary*.test.ts`.

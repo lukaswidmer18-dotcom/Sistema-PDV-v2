@@ -2,6 +2,7 @@
  * Análise de uma Rota pelo Planejador (ticket 32; spec agentes-planejador-de-rotas, ficha 02; src/route-planner-analysis.ts).
  *
  *  GET /route-planner/routes/:routeId/analysis   só o Admin: km perna a perna, combustível, paradas sem coordenada
+ *  GET /route-planner/summary?from=&to=&regionId=&promoterId=   só o Admin: resumo do período (ficha 03; src/route-planner-summary-service.ts)
  *
  * Só lê: nunca grava. A Empresa vem da sessão; Rota de outra Empresa, inexistente ou apagada responde o mesmo 404.
  * Revisão: Rota de dia fechado (no fuso da Região do Promotor) usa a última Revisão entregue ao Aparelho, a mesma da Cobertura;
@@ -13,6 +14,8 @@ import type { Context } from "hono";
 import { estimateRouteKm, fuelCost, StraightLineProvider, type AnalysisStop, type DistanceProvider } from "./route-planner-analysis";
 import { loadRouteCostSettings } from "./route-cost-settings";
 import { isRouteDayEditable } from "./route-revisions";
+import { validateSummaryPeriod } from "./route-planner-summary";
+import { loadPlannerSummary, SummaryTooLargeError, type SummaryFilters } from "./route-planner-summary-service";
 
 export type RoutePlannerEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type RoutePlannerActor = { id: string; company_id: string; role: string };
@@ -63,6 +66,27 @@ async function loadStops(db: D1Database, companyId: string, revisionId: string):
   return rows.results.map((row) => ({ pdvId: row.pdv_id, name: row.name, latitude: row.latitude, longitude: row.longitude }));
 }
 
+const MAX_ID_LENGTH = 80;
+
+/** Id de filtro opcional: ausente ou vazio vira null; texto longo demais é recusado. */
+function optionalId(value: string | undefined): string | null | "invalid" {
+  const text = value?.trim() ?? "";
+  if (text === "") return null;
+  return text.length > MAX_ID_LENGTH ? "invalid" : text;
+}
+
+async function filterExists(db: D1Database, companyId: string, filters: SummaryFilters): Promise<string | null> {
+  if (filters.regionId) {
+    const region = await db.prepare("SELECT 1 AS ok FROM regions WHERE id=?1 AND company_id=?2").bind(filters.regionId, companyId).first();
+    if (!region) return "Região não encontrada";
+  }
+  if (filters.promoterId) {
+    const promoter = await db.prepare("SELECT 1 AS ok FROM users WHERE id=?1 AND company_id=?2 AND role IN ('promotor','promotor_terceiro')").bind(filters.promoterId, companyId).first();
+    if (!promoter) return "Promotor não encontrado";
+  }
+  return null;
+}
+
 export function createRoutePlannerRoutes<E extends RoutePlannerEnv>(deps: RoutePlannerDeps<E>): Hono<E> {
   const routes = new Hono<E>();
   const provider = deps.distanceProvider ?? new StraightLineProvider();
@@ -99,6 +123,27 @@ export function createRoutePlannerRoutes<E extends RoutePlannerEnv>(deps: RouteP
       fuel,
       fuelNotice: estimate.totalMeters !== null && !settings ? FUEL_NOTICE : null,
     }, 200, PRIVATE_HEADERS);
+  });
+
+  routes.get("/route-planner/summary", async (c) => {
+    const actor = await deps.requireUser(c);
+    if (!actor) return c.json({ error: "Não autenticado" }, 401, PRIVATE_HEADERS);
+    if (actor.role !== "admin") return c.json({ error: "Somente o Admin usa o Planejador de Rotas" }, 403, PRIVATE_HEADERS);
+    const period = validateSummaryPeriod(c.req.query("from"), c.req.query("to"));
+    if (!period.ok) return c.json({ error: period.error }, 400, PRIVATE_HEADERS);
+    const regionId = optionalId(c.req.query("regionId"));
+    const promoterId = optionalId(c.req.query("promoterId"));
+    if (regionId === "invalid" || promoterId === "invalid") return c.json({ error: "Filtro inválido" }, 400, PRIVATE_HEADERS);
+    const filters: SummaryFilters = { regionId, promoterId };
+    const db = deps.operationDatabase(c);
+    const missing = await filterExists(db, actor.company_id, filters);
+    if (missing) return c.json({ error: missing }, 404, PRIVATE_HEADERS);
+    try {
+      return c.json(await loadPlannerSummary(db, actor.company_id, { from: period.from, to: period.to }, filters, provider, clock()), 200, PRIVATE_HEADERS);
+    } catch (error) {
+      if (error instanceof SummaryTooLargeError) return c.json({ error: error.message }, 422, PRIVATE_HEADERS);
+      throw error;
+    }
   });
 
   return routes;
