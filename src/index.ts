@@ -41,6 +41,7 @@ import { hasOpenLunch, isLunchEnabled, lunchOfJourney } from "./lunch";
 import { createCompanySwitchRoutes } from "./company-switch-routes";
 import { routeBuildRefusal } from "./route-builder-policy";
 import { createRouteBuilderPolicyRoutes } from "./route-builder-policy-routes";
+import { createRoutePlannerSettingsRoutes } from "./route-planner-settings-routes";
 import { isCompanySwitchOn } from "./company-switches";
 import { hideJourneyEventsInHistory, hideJourneyStartInLive } from "./gps-policy";
 import { createSecondFactorRoutes } from "./second-factor-routes";
@@ -2477,6 +2478,7 @@ app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: 
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRouteBuilderPolicyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
+app.route("/", createRoutePlannerSettingsRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
 app.route("/", createRouteRevisionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRepetitionRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createDayOffRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

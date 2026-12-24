@@ -40,6 +40,7 @@ export type Screen =
   | "Desempenho"
   | "Pesos da Nota"
   | "PDVs em atraso"
+  | "Planejador"
   | "Conteúdo"
   | "Degustação"
   | "Auditoria"
