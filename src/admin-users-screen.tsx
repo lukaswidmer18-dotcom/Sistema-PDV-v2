@@ -6,6 +6,8 @@ import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { Plus } from "lucide-react";
 import { ListPager, ListSearch } from "./list-pager";
 import { usePagedList } from "./use-paged-list";
+import { PromoterTransportFields } from "./promoter-transport-fields";
+import { draftToBody, emptyTransportDraft, type TransportDraft } from "./promoter-transport-draft";
 
 export function UsersScreen({ user }: { user: User }) {
   const { confirm, dialog } = useSystemConfirm();
@@ -26,6 +28,7 @@ export function UsersScreen({ user }: { user: User }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("promotor");
   const [regionId, setRegionId] = useState("");
+  const [transportDraft, setTransportDraft] = useState<TransportDraft>(emptyTransportDraft);
   const [credential, setCredential] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,12 +42,19 @@ export function UsersScreen({ user }: { user: User }) {
       .catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar as Regiões"));
   }, []);
   const needsRegion = role === "supervisor" || roleIsPromoter(role);
+  // O transporte do Promotor é do Planejador de Rotas e só o Admin o cadastra (ficha 08); é opcional.
+  const asksTransport = roleIsPromoter(role) && user.role === "admin";
   async function create(event: FormEvent) {
     event.preventDefault();
+    const transport = asksTransport ? draftToBody(transportDraft) : { ok: true as const, body: null };
+    if (!transport.ok) {
+      setError(transport.error);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      const data = await requestJson<{ temporaryPassword: string }>("/api/users", {
+      const data = await requestJson<{ temporaryPassword: string; user: { id: string } }>("/api/users", {
         method: "POST",
         body: JSON.stringify({ username: name, email, role, regionId: needsRegion ? regionId : undefined }),
       });
@@ -52,6 +62,14 @@ export function UsersScreen({ user }: { user: User }) {
       list.showMatching(name);
       setName("");
       setEmail("");
+      setTransportDraft(emptyTransportDraft);
+      if (transport.body) {
+        try {
+          await requestJson(`/api/route-planner/promoters/${encodeURIComponent(data.user.id)}/transport`, { method: "PUT", body: JSON.stringify(transport.body) });
+        } catch (e) {
+          setError(`Usuário criado, mas o transporte não foi salvo (${e instanceof Error ? e.message : "erro"}). Cadastre em Indicadores > Planejador > Transporte dos Promotores.`);
+        }
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro ao criar usuário");
     } finally {
@@ -154,6 +172,7 @@ export function UsersScreen({ user }: { user: User }) {
             </select>
           </label>
         ) : null}
+        {asksTransport ? <PromoterTransportFields draft={transportDraft} onChange={setTransportDraft} disabled={busy} /> : null}
         <button className="primary-button" disabled={busy || (needsRegion && !regionId)}>
           <Plus size={17} />
           Criar

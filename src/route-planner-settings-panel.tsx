@@ -12,7 +12,7 @@ function formatWhen(updatedAt: string): string {
   return Number.isNaN(date.getTime()) ? updatedAt : date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
-/** Preço do litro e consumo médio da Empresa (ticket 32, ficha 01). Só combustível: sem salário nem horas (ADR 0007). */
+/** Padrão da Empresa: preço do litro e consumo médio (ticket 32, ficha 01), usados só por Promotor sem transporte cadastrado (ficha 08). Só combustível: sem salário nem horas (ADR 0007). */
 export function RoutePlannerSettingsPanel({ record, saving, saved, error, onSave }: {
   record: RoutePlannerSettingsResponse;
   saving: boolean;
@@ -35,9 +35,9 @@ export function RoutePlannerSettingsPanel({ record, saving, saved, error, onSave
   }
 
   return <section className="route-planner-panel" aria-labelledby="route-planner-settings-title">
-    <div><p className="eyebrow">Configuração da Empresa</p><h2 id="route-planner-settings-title">Combustível das Rotas</h2></div>
-    <p className="route-planner-help">O Planejador de Rotas usa estes dois valores para estimar o gasto de combustível de cada Rota. Um consumo médio vale para toda a Empresa. Só combustível: o Planejador não usa salário nem horas do Promotor.</p>
-    {record.settings ? null : <p className="route-planner-notice" role="status">Sem estes valores o Planejador mostra os km e avisa: combustível não calculado, cadastre preço e consumo.</p>}
+    <div><p className="eyebrow">Configuração da Empresa</p><h2 id="route-planner-settings-title">Padrão da Empresa (combustível)</h2></div>
+    <p className="route-planner-help">Estes dois valores servem de reserva: o Planejador só os usa para o Promotor que ainda não tem transporte cadastrado. Quem tem transporte usa o consumo e o preço dele (veja Transporte dos Promotores). Só combustível: o Planejador não usa salário nem horas do Promotor.</p>
+    {record.settings ? null : <p className="route-planner-notice" role="status">Sem estes valores, o Promotor sem transporte cadastrado fica sem custo calculado: o Planejador mostra os km e avisa.</p>}
     <form className="route-planner-form" onSubmit={submit}>
       <label>Preço do litro (R$)
         <input type="text" inputMode="decimal" value={price} disabled={!record.canEdit || saving} placeholder="6,19" onChange={(event) => setPrice(event.target.value)} />

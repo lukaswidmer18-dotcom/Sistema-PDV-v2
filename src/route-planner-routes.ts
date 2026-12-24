@@ -1,7 +1,7 @@
 /**
  * Análise de uma Rota pelo Planejador (ticket 32; spec agentes-planejador-de-rotas, ficha 02; src/route-planner-analysis.ts).
  *
- *  GET /route-planner/routes/:routeId/analysis   só o Admin: km perna a perna, combustível, paradas sem coordenada
+ *  GET /route-planner/routes/:routeId/analysis   só o Admin: km perna a perna, custo pelo transporte do Promotor da Rota (ficha 08), paradas sem coordenada
  *  GET /route-planner/summary?from=&to=&regionId=&promoterId=   só o Admin: resumo do período (ficha 03; src/route-planner-summary-service.ts)
  *  POST /route-planner/routes/:routeId/suggest-order   só o Admin: ordem de paradas mais curta, só sugestão (ficha 04; src/route-planner-order.ts)
  *
@@ -12,9 +12,11 @@
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { estimateRouteKm, fuelCost, StraightLineProvider, type AnalysisStop, type DistanceProvider } from "./route-planner-analysis";
+import { estimateRouteKm, StraightLineProvider, type AnalysisStop, type DistanceProvider } from "./route-planner-analysis";
 import { outOfWayStops, shorterOrder } from "./route-planner-order";
 import { loadRouteCostSettings } from "./route-cost-settings";
+import { loadPromoterTransport, transportLabel } from "./promoter-transport";
+import { routeCost } from "./route-planner-cost";
 import { isRouteDayEditable } from "./route-revisions";
 import { validateSummaryPeriod } from "./route-planner-summary";
 import { loadPlannerSummary, SummaryTooLargeError, type SummaryFilters } from "./route-planner-summary-service";
@@ -31,7 +33,6 @@ export interface RoutePlannerDeps<E extends RoutePlannerEnv> {
 }
 
 const PRIVATE_HEADERS = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" } as const;
-const FUEL_NOTICE = "combustível não calculado: cadastre preço e consumo";
 
 type RouteRow = { id: string; route_date: string; promoter_id: string; promoter_name: string | null; time_zone: string | null };
 type RevisionRow = { id: string; revision_number: number };
@@ -114,8 +115,11 @@ export function createRoutePlannerRoutes<E extends RoutePlannerEnv>(deps: RouteP
 
     const stops = await loadStops(db, actor.company_id, chosen.revision.id);
     const estimate = estimateRouteKm(stops, provider);
-    const { settings } = await loadRouteCostSettings(db, actor.company_id);
-    const fuel = estimate.totalMeters !== null && settings ? fuelCost(estimate.totalMeters, settings) : null;
+    const [{ settings }, { transport }] = await Promise.all([
+      loadRouteCostSettings(db, actor.company_id), loadPromoterTransport(db, actor.company_id, route.promoter_id),
+    ]);
+    const cost = routeCost({ totalMeters: estimate.totalMeters, stopCount: stops.length, transport, companyDefault: settings });
+    const basis = cost?.kind === "fuel" ? cost.basis : transport ? "promotor" : null;
 
     return c.json({
       route: { id: route.id, routeDate: route.route_date, promoterId: route.promoter_id, promoterName: route.promoter_name },
@@ -132,8 +136,10 @@ export function createRoutePlannerRoutes<E extends RoutePlannerEnv>(deps: RouteP
       outOfWay: outOfWayStops(stops, provider).map((item) => ({
         pdvId: item.pdvId, name: item.name, detourKm: oneDecimal(item.detourMeters), shareOfRoute: Math.round(item.shareOfRoute * 100) / 100,
       })),
-      fuel,
-      fuelNotice: estimate.totalMeters !== null && !settings ? FUEL_NOTICE : null,
+      transport: { mode: transport?.mode ?? null, label: transport ? transportLabel(transport.mode) : null, basis },
+      fuel: cost?.kind === "fuel" ? cost.fuel : null,
+      fare: cost?.kind === "fare" ? { fareCents: cost.fareCents, legs: cost.legs, costCents: cost.costCents } : null,
+      costNotice: cost?.kind === "none" ? cost.notice : null,
     }, 200, PRIVATE_HEADERS);
   });
 

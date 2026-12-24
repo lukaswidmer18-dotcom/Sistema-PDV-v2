@@ -38,3 +38,6 @@
 .route-planner-saving { margin: 0; padding: 10px 14px; border-radius: var(--pdv-r-md); color: var(--pdv-primary-ink); background: var(--pdv-primary); font-size: .9rem; font-weight: 800; }
 .route-planner-order-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .route-planner-order-actions .route-planner-help { flex: 1 1 100%; }
+.route-planner-transport-edit td { padding: 12px 10px; background: var(--pdv-card); }
+.route-planner-transport-edit .route-planner-form { align-items: end; }
+.route-planner-class-table .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

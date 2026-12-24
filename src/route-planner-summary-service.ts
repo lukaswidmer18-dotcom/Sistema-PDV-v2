@@ -8,8 +8,10 @@
  */
 import { loadFrequencySettings } from "./frequency-service";
 import { loadRouteCostSettings, type RouteCostSettings } from "./route-cost-settings";
+import { loadTransportByPromoter, type PromoterTransport } from "./promoter-transport";
+import { routeCost, totalCosts, withoutCostNotice, type CostedRoute } from "./route-planner-cost";
 import { routeDayCutoffs } from "./performance-domain";
-import { estimateRouteKm, fuelCost, type AnalysisStop, type DistanceProvider } from "./route-planner-analysis";
+import { estimateRouteKm, type AnalysisStop, type DistanceProvider } from "./route-planner-analysis";
 import {
   classCAboveFrequency, completeness, kmByClass, kmPerCompletedVisit,
   type ClassKm, type ClassLeg, type CompletedVisit,
@@ -20,7 +22,6 @@ import { addDays, normalizePdvClass, type PdvClass } from "./visit-frequency";
 export const MAX_SUMMARY_ROWS = 50_000;
 const MAX_LISTED_PDVS = 50;
 export const RETURN_BASIS = "Retorno pela Classe, sem venda no sistema";
-const FUEL_NOTICE = "combustível não calculado: cadastre preço e consumo";
 
 export type SummaryFilters = { regionId: string | null; promoterId: string | null };
 export class SummaryTooLargeError extends Error {
@@ -28,7 +29,7 @@ export class SummaryTooLargeError extends Error {
 }
 
 type StopRow = {
-  route_id: string; closed: number; pdv_id: string | null; name: string | null; pdv_class: string | null; latitude: number | null; longitude: number | null;
+  route_id: string; promoter_id: string; closed: number; pdv_id: string | null; name: string | null; pdv_class: string | null; latitude: number | null; longitude: number | null;
 };
 
 const oneDecimal = (meters: number) => Math.round(meters / 100) / 10;
@@ -42,19 +43,19 @@ async function loadRouteStops(db: D1Database, companyId: string, from: string, t
     filters.promoterId ? `AND r.promoter_id=${add(filters.promoterId)}` : "",
   ].join(" ");
   const rows = await db.prepare(`WITH base AS (
-      SELECT r.id AS route_id,
+      SELECT r.id AS route_id,r.promoter_id AS promoter_id,
         CASE WHEN cutoff.value IS NOT NULL AND r.route_date<cutoff.value THEN 1 ELSE 0 END AS closed,
         (SELECT x.id FROM route_revisions x WHERE x.route_id=r.id ORDER BY x.revision_number DESC LIMIT 1) AS latest_id
       FROM routes r JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
       LEFT JOIN json_each(?4) cutoff ON cutoff.key=u.region_id
       WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3 AND r.deleted_at IS NULL ${scope}
     ), chosen AS (
-      SELECT b.route_id,b.closed,
+      SELECT b.route_id,b.promoter_id,b.closed,
         CASE WHEN b.closed=1 THEN COALESCE((SELECT d.revision_id FROM route_revision_deliveries d JOIN route_revisions x ON x.id=d.revision_id
           WHERE d.route_id=b.route_id AND d.company_id=?1 ORDER BY x.revision_number DESC LIMIT 1),b.latest_id) ELSE b.latest_id END AS revision_id
       FROM base b WHERE b.latest_id IS NOT NULL AND (SELECT x.source FROM route_revisions x WHERE x.id=b.latest_id)<>'day_off'
     )
-    SELECT c.route_id,c.closed,p.id AS pdv_id,p.name,p.pdv_class,p.latitude,p.longitude
+    SELECT c.route_id,c.promoter_id,c.closed,p.id AS pdv_id,p.name,p.pdv_class,p.latitude,p.longitude
     FROM chosen c JOIN route_revisions rv ON rv.id=c.revision_id
     LEFT JOIN json_each(rv.stops_json) je LEFT JOIN pdvs p ON p.id=je.value AND p.company_id=?1
     ORDER BY c.route_id,je.key LIMIT ${MAX_SUMMARY_ROWS + 1}`).bind(...params).all<StopRow>();
@@ -62,12 +63,12 @@ async function loadRouteStops(db: D1Database, companyId: string, from: string, t
   return rows.results;
 }
 
-type RouteGroup = { closed: boolean; stops: AnalysisStop[]; classes: Map<string, PdvClass> };
+type RouteGroup = { promoterId: string; closed: boolean; stops: AnalysisStop[]; classes: Map<string, PdvClass> };
 
 function groupRoutes(rows: readonly StopRow[]): RouteGroup[] {
   const groups = new Map<string, RouteGroup>();
   for (const row of rows) {
-    const group = groups.get(row.route_id) ?? { closed: row.closed === 1, stops: [], classes: new Map<string, PdvClass>() };
+    const group = groups.get(row.route_id) ?? { promoterId: row.promoter_id, closed: row.closed === 1, stops: [], classes: new Map<string, PdvClass>() };
     if (row.pdv_id) {
       group.stops.push({ pdvId: row.pdv_id, name: row.name ?? "PDV", latitude: row.latitude, longitude: row.longitude });
       group.classes.set(row.pdv_id, normalizePdvClass(row.pdv_class));
@@ -77,18 +78,26 @@ function groupRoutes(rows: readonly StopRow[]): RouteGroup[] {
   return [...groups.values()];
 }
 
-type Bucket = { routes: number; meters: number | null; partial: boolean; missingStops: number; legs: ClassLeg[] };
-const emptyBucket = (): Bucket => ({ routes: 0, meters: null, partial: false, missingStops: 0, legs: [] });
+type Bucket = { routes: number; meters: number | null; partial: boolean; missingStops: number; legs: ClassLeg[]; costed: CostedRoute[] };
+const emptyBucket = (): Bucket => ({ routes: 0, meters: null, partial: false, missingStops: 0, legs: [], costed: [] });
 
-function addRoute(bucket: Bucket, group: RouteGroup, provider: DistanceProvider): Bucket {
-  const estimate = estimateRouteKm(group.stops, provider);
+/** O que cada Rota precisa para ter custo: a distância, o transporte do Promotor dela e o padrão da Empresa (ficha 08). */
+type CostContext = { provider: DistanceProvider; transports: ReadonlyMap<string, PromoterTransport>; companyDefault: RouteCostSettings | null };
+
+function addRoute(bucket: Bucket, group: RouteGroup, context: CostContext): Bucket {
+  const estimate = estimateRouteKm(group.stops, context.provider);
   const legs = estimate.legs.map((leg): ClassLeg => ({ toPdvClass: group.classes.get(leg.toPdvId) ?? "C", meters: leg.meters }));
+  const cost = routeCost({
+    totalMeters: estimate.totalMeters, stopCount: group.stops.length,
+    transport: context.transports.get(group.promoterId) ?? null, companyDefault: context.companyDefault,
+  });
   return {
     routes: bucket.routes + 1,
     meters: estimate.totalMeters === null ? bucket.meters : (bucket.meters ?? 0) + estimate.totalMeters,
     partial: bucket.partial || estimate.partial,
     missingStops: bucket.missingStops + estimate.missing.length,
     legs: [...bucket.legs, ...legs],
+    costed: [...bucket.costed, { promoterId: group.promoterId, cost }],
   };
 }
 
@@ -129,17 +138,28 @@ async function loadClassCVisits(db: D1Database, companyId: string, from: string,
   return rows.results.map((row) => ({ pdvId: row.pdv_id, name: row.name, date: row.day, inScope: row.in_scope === 1 }));
 }
 
+async function loadPromoterTransportCounts(db: D1Database, companyId: string, regionId: string | null): Promise<{ active: number; registered: number }> {
+  const row = await db.prepare(`SELECT COUNT(*) AS active,COALESCE(SUM(CASE WHEN t.user_id IS NOT NULL THEN 1 ELSE 0 END),0) AS registered
+    FROM users u LEFT JOIN promoter_transport t ON t.user_id=u.id AND t.company_id=u.company_id
+    WHERE u.company_id=?1 AND u.active=1 AND u.role IN ('promotor','promotor_terceiro') AND (?2 IS NULL OR u.region_id=?2)`)
+    .bind(companyId, regionId).first<{ active: number; registered: number }>();
+  return { active: row?.active ?? 0, registered: row?.registered ?? 0 };
+}
+
 async function loadPdvCoordinateCounts(db: D1Database, companyId: string, regionId: string | null): Promise<{ active: number; located: number }> {
   const row = await db.prepare(`SELECT COUNT(*) AS active,COALESCE(SUM(CASE WHEN latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180 THEN 1 ELSE 0 END),0) AS located
     FROM pdvs WHERE company_id=?1 AND active=1 AND (?2 IS NULL OR region_id=?2)`).bind(companyId, regionId).first<{ active: number; located: number }>();
   return { active: row?.active ?? 0, located: row?.located ?? 0 };
 }
 
-function formatKmFuel(bucket: Bucket, settings: RouteCostSettings | null) {
+function formatCosts(bucket: Bucket) {
+  const costs = totalCosts(bucket.costed);
   return {
     routes: bucket.routes,
     km: bucket.meters === null ? null : oneDecimal(bucket.meters),
-    fuel: bucket.meters !== null && settings ? fuelCost(bucket.meters, settings) : null,
+    fuel: costs.fuel,
+    fare: costs.fare,
+    withoutCost: costs.withoutCost,
     partial: bucket.partial,
     missingStops: bucket.missingStops,
   };
@@ -154,18 +174,22 @@ export async function loadPlannerSummary(
 ) {
   const regions = await db.prepare("SELECT id,time_zone FROM regions WHERE company_id=?1").bind(companyId).all<{ id: string; time_zone: string }>();
   const cutoffs = JSON.stringify(routeDayCutoffs(regions.results, now));
-  const [{ settings }, frequency] = await Promise.all([loadRouteCostSettings(db, companyId), loadFrequencySettings(db, companyId)]);
+  const [{ settings }, frequency, transports] = await Promise.all([
+    loadRouteCostSettings(db, companyId), loadFrequencySettings(db, companyId), loadTransportByPromoter(db, companyId),
+  ]);
   const limitDays = frequency.settings.C;
-  const [stopRows, visitClasses, classCVisits, pdvCounts] = await Promise.all([
+  const [stopRows, visitClasses, classCVisits, pdvCounts, promoterCounts] = await Promise.all([
     loadRouteStops(db, companyId, period.from, period.to, cutoffs, filters),
     loadCompletedVisitClasses(db, companyId, period.from, period.to, cutoffs, filters),
     loadClassCVisits(db, companyId, period.from, period.to, limitDays, filters),
     loadPdvCoordinateCounts(db, companyId, filters.regionId),
+    loadPromoterTransportCounts(db, companyId, filters.regionId),
   ]);
 
   const groups = groupRoutes(stopRows);
-  const closed = groups.filter((group) => group.closed).reduce((bucket, group) => addRoute(bucket, group, provider), emptyBucket());
-  const planned = groups.filter((group) => !group.closed).reduce((bucket, group) => addRoute(bucket, group, provider), emptyBucket());
+  const context: CostContext = { provider, transports, companyDefault: settings };
+  const closed = groups.filter((group) => group.closed).reduce((bucket, group) => addRoute(bucket, group, context), emptyBucket());
+  const planned = groups.filter((group) => !group.closed).reduce((bucket, group) => addRoute(bucket, group, context), emptyBucket());
   const flagged = classCAboveFrequency(classCVisits, limitDays, period);
   const completedVisits = visitClasses.length;
 
@@ -175,20 +199,23 @@ export async function loadPlannerSummary(
     source: provider.source,
     calculatedAt: now.toISOString(),
     closed: {
-      ...formatKmFuel(closed, settings),
+      ...formatCosts(closed),
       completedVisits,
       kmPerCompletedVisit: kmPerCompletedVisit(closed.meters, completedVisits),
       byClass: formatByClass(kmByClass(closed.legs, visitClasses)),
     },
-    planned: formatKmFuel(planned, settings),
-    fuelNotice: settings ? null : FUEL_NOTICE,
+    planned: formatCosts(planned),
+    costNotice: withoutCostNotice(totalCosts([...closed.costed, ...planned.costed]).withoutCost),
     classCAboveFrequency: {
       limitDays,
       totalPdvs: flagged.length,
       totalOccurrences: flagged.reduce((sum, item) => sum + item.count, 0),
       items: flagged.slice(0, MAX_LISTED_PDVS),
     },
-    completeness: completeness({ activePdvs: pdvCounts.active, pdvsWithCoordinates: pdvCounts.located, hasFuelSettings: settings !== null }),
+    completeness: completeness({
+      activePdvs: pdvCounts.active, pdvsWithCoordinates: pdvCounts.located,
+      activePromoters: promoterCounts.active, promotersWithTransport: promoterCounts.registered,
+    }),
     returnBasis: RETURN_BASIS,
   };
 }

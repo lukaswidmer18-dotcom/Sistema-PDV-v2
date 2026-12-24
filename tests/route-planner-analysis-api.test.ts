@@ -72,22 +72,107 @@ describe("análise", () => {
     expect(body.reason).toBeNull();
   });
 
-  it("sem parâmetros da ficha 01: mostra o km e o aviso de combustível não calculado", async () => {
+  it("sem transporte do Promotor nem padrão da Empresa: mostra o km e avisa que o transporte não foi cadastrado", async () => {
     addRoute("rt1", future, ["p1", "p2"]);
     const body = (await analysis("rt1")).json;
     expect(body.fuel).toBeNull();
-    expect(body.fuelNotice).toBe("combustível não calculado: cadastre preço e consumo");
+    expect(body.fare).toBeNull();
+    expect(body.costNotice).toMatch(/^transporte do Promotor não cadastrado/);
+    expect(body.transport).toEqual({ mode: null, label: null, basis: null });
     expect(body.totalKm).toBeGreaterThan(0);
   });
 
-  it("com parâmetros: combustível em litros e centavos inteiros, arredondado uma vez", async () => {
+  it("com o padrão da Empresa (ficha 01) e Promotor sem transporte: combustível em litros e centavos inteiros, arredondado uma vez", async () => {
     addRoute("rt1", future, ["p1", "p2", "p3"]);
     db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',619,115,?)").run(admin.id);
     const total = straight(P1, P2) + straight(P2, P3);
     const body = (await analysis("rt1")).json;
-    expect(body.fuelNotice).toBeNull();
+    expect(body.costNotice).toBeNull();
+    expect(body.transport).toEqual({ mode: null, label: null, basis: "empresa" });
     expect(body.fuel).toEqual({ millilitres: Math.round((total * 10) / 115), costCents: Math.round((total * 619) / (100 * 115)) });
     expect(Number.isInteger(body.fuel.costCents)).toBe(true);
+  });
+
+  describe("transporte do Promotor (ficha 08)", () => {
+    const setTransport = (mode: string, extra: Record<string, unknown> = {}) => {
+      const row = { fuel_type: null, km_per_liter_tenths: null, fuel_price_cents: null, fare_cents: null, ...extra };
+      db().prepare(`INSERT INTO promoter_transport(company_id,user_id,mode,fuel_type,km_per_liter_tenths,fuel_price_cents,fare_cents,updated_by) VALUES ('c1',?,?,?,?,?,?,?)`)
+        .run(promoter.id, mode, row.fuel_type, row.km_per_liter_tenths, row.fuel_price_cents, row.fare_cents, admin.id);
+    };
+    const CAR = { fuel_type: "gasolina", km_per_liter_tenths: 115, fuel_price_cents: 619 };
+
+    it("carro: combustível pelo consumo e preço do Promotor, mesmo com padrão da Empresa diferente", async () => {
+      addRoute("rt1", future, ["p1", "p2", "p3"]);
+      db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',100,100,?)").run(admin.id);
+      setTransport("carro", CAR);
+      const total = straight(P1, P2) + straight(P2, P3);
+      const body = (await analysis("rt1")).json;
+      expect(body.transport).toEqual({ mode: "carro", label: "Carro", basis: "promotor" });
+      expect(body.fuel).toEqual({ millilitres: Math.round((total * 10) / 115), costCents: Math.round((total * 619) / (100 * 115)) });
+      expect(body.fare).toBeNull();
+      expect(body.costNotice).toBeNull();
+    });
+    it("moto também gasta combustível, com o consumo da moto", async () => {
+      addRoute("rt1", future, ["p1", "p2"]);
+      setTransport("moto", { ...CAR, km_per_liter_tenths: 300 });
+      const total = straight(P1, P2);
+      const body = (await analysis("rt1")).json;
+      expect(body.transport).toMatchObject({ mode: "moto", basis: "promotor" });
+      expect(body.fuel).toEqual({ millilitres: Math.round((total * 10) / 300), costCents: Math.round((total * 619) / (100 * 300)) });
+    });
+    it("transporte público: uma passagem por perna (3 PDVs, 2 passagens), sem combustível", async () => {
+      addRoute("rt1", future, ["p1", "p2", "p3"]);
+      setTransport("transporte_publico", { fare_cents: 550 });
+      const body = (await analysis("rt1")).json;
+      expect(body.transport).toEqual({ mode: "transporte_publico", label: "Transporte público", basis: "promotor" });
+      expect(body.fare).toEqual({ fareCents: 550, legs: 2, costCents: 1100 });
+      expect(body.fuel).toBeNull();
+      expect(body.costNotice).toBeNull();
+    });
+    it("a pé: mostra o km, não calcula custo e diz por quê", async () => {
+      addRoute("rt1", future, ["p1", "p2", "p3"]);
+      setTransport("a_pe");
+      const body = (await analysis("rt1")).json;
+      expect(body.totalKm).toBeGreaterThan(0);
+      expect(body.fuel).toBeNull();
+      expect(body.fare).toBeNull();
+      expect(body.transport).toEqual({ mode: "a_pe", label: "A pé", basis: "promotor" });
+      expect(body.costNotice).toBe("a pé: sem custo de deslocamento");
+    });
+    it("parada sem coordenada: a passagem conta todos os trechos entre as paradas, mesmo os de fora do km", async () => {
+      addRoute("rt1", future, ["p1", "p4", "p2", "p3"]);
+      setTransport("transporte_publico", { fare_cents: 550 });
+      const body = (await analysis("rt1")).json;
+      expect(body.partial).toBe(true);
+      expect(body.legs).toHaveLength(2);
+      expect(body.fare).toEqual({ fareCents: 550, legs: 3, costCents: 1650 });
+    });
+    it("sem distância calculável, o transporte público ainda tem passagem (ônibus não depende de coordenada)", async () => {
+      addRoute("rt1", future, ["p4", "p5"]);
+      setTransport("transporte_publico", { fare_cents: 550 });
+      const body = (await analysis("rt1")).json;
+      expect(body.totalKm).toBeNull();
+      expect(body.fare).toEqual({ fareCents: 550, legs: 1, costCents: 550 });
+      expect(body.fuel).toBeNull();
+      expect(body.costNotice).toBeNull();
+    });
+    it("sem distância calculável, quem usa combustível não tem custo nem aviso", async () => {
+      addRoute("rt1", future, ["p4", "p5"]);
+      setTransport("carro", CAR);
+      const body = (await analysis("rt1")).json;
+      expect(body.totalKm).toBeNull();
+      expect(body.fuel).toBeNull();
+      expect(body.fare).toBeNull();
+      expect(body.costNotice).toBeNull();
+    });
+    it("usa o transporte do Promotor da Rota, não o de outro Promotor", async () => {
+      const outro = h.addUser({ role: "promotor", regionId: "r1", username: "Outro Promotor" });
+      addRoute("rt1", future, ["p1", "p2"]);
+      db().prepare("INSERT INTO promoter_transport(company_id,user_id,mode,fare_cents,updated_by) VALUES ('c1',?,'transporte_publico',999,?)").run(outro.id, admin.id);
+      const body = (await analysis("rt1")).json;
+      expect(body.fare).toBeNull();
+      expect(body.transport.mode).toBeNull();
+    });
   });
 
   it("parada sem coordenada sai do cálculo, aparece na lista e o resultado é parcial", async () => {

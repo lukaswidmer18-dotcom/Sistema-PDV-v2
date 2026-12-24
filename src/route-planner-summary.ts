@@ -9,7 +9,7 @@ import { isRealCalendarDate } from "./visit-domain";
 
 /** Pesos do indicador de completude. Pontos de partida, não medição (spec, "Constantes"). */
 export const COMPLETENESS_WEIGHT_COORDINATES = 70;
-export const COMPLETENESS_WEIGHT_FUEL = 30;
+export const COMPLETENESS_WEIGHT_TRANSPORT = 30;
 /** Período máximo do resumo, em dias corridos, contando o primeiro e o último. */
 export const MAX_SUMMARY_DAYS = 92;
 
@@ -64,20 +64,23 @@ export function classCAboveFrequency(visits: readonly CompletedVisit[], limitDay
   return found.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "pt-BR"));
 }
 
-export type CompletenessInput = { activePdvs: number; pdvsWithCoordinates: number; hasFuelSettings: boolean };
+export type CompletenessInput = { activePdvs: number; pdvsWithCoordinates: number; activePromoters: number; promotersWithTransport: number };
 export type Completeness = { percent: number; label: string; coordinatesPercent: number; missing: string[] };
 
-/** Quanto confiar no Planejador: 70% pela fração de PDVs ativos com coordenada e 30% pelos parâmetros de combustível. */
+const clampedFraction = (part: number, whole: number): number => (whole > 0 ? Math.min(Math.max(part, 0), whole) / whole : 0);
+
+/** Quanto confiar no Planejador: 70% pela fração de PDVs ativos com coordenada e 30% pela fração de Promotores ativos com transporte cadastrado. */
 export function completeness(input: CompletenessInput): Completeness {
-  const { activePdvs, pdvsWithCoordinates, hasFuelSettings } = input;
-  const withCoordinates = Math.min(Math.max(pdvsWithCoordinates, 0), activePdvs);
-  const fraction = activePdvs > 0 ? withCoordinates / activePdvs : 0;
-  const percent = Math.round(COMPLETENESS_WEIGHT_COORDINATES * fraction + (hasFuelSettings ? COMPLETENESS_WEIGHT_FUEL : 0));
+  const { activePdvs, pdvsWithCoordinates, activePromoters, promotersWithTransport } = input;
+  const coordinates = clampedFraction(pdvsWithCoordinates, activePdvs);
+  const transport = clampedFraction(promotersWithTransport, activePromoters);
+  const percent = Math.round(COMPLETENESS_WEIGHT_COORDINATES * coordinates + COMPLETENESS_WEIGHT_TRANSPORT * transport);
   const missing: string[] = [];
   if (activePdvs === 0) missing.push("Nenhum PDV ativo cadastrado");
-  else if (withCoordinates < activePdvs) missing.push(`${activePdvs - withCoordinates} de ${activePdvs} PDVs ativos sem coordenada`);
-  if (!hasFuelSettings) missing.push("Preço do litro e consumo médio não cadastrados");
-  return { percent, label: `Planejador de Rotas: ${percent}%`, coordinatesPercent: Math.round(fraction * 100), missing };
+  else if (coordinates < 1) missing.push(`${activePdvs - Math.min(pdvsWithCoordinates, activePdvs)} de ${activePdvs} PDVs ativos sem coordenada`);
+  if (activePromoters === 0) missing.push("Nenhum Promotor ativo cadastrado");
+  else if (transport < 1) missing.push(`${activePromoters - Math.min(promotersWithTransport, activePromoters)} de ${activePromoters} Promotores ativos sem transporte cadastrado`);
+  return { percent, label: `Planejador de Rotas: ${percent}%`, coordinatesPercent: Math.round(coordinates * 100), missing };
 }
 
 export type PeriodCheck = { ok: true; from: string; to: string } | { ok: false; error: string };
