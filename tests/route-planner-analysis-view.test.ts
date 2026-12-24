@@ -93,6 +93,15 @@ describe("visão da análise de uma Rota", () => {
     expect(html).not.toContain("Custo de combustível");
     expect(html).not.toContain("Custo de passagem");
   });
+  it("não se aplica: mostra o km e o motivo, sem dizer que são valores do Promotor", () => {
+    const html = render({ ...base, fuel: null, transport: { mode: "nao_se_aplica", label: "Não se aplica", basis: "promotor" }, costNotice: "transporte não se aplica a este Promotor: sem custo de deslocamento" });
+    expect(html).toContain("12,4 km");
+    expect(html).toContain("transporte não se aplica a este Promotor: sem custo de deslocamento");
+    expect(html).toContain("Transporte: não se aplica a este Promotor");
+    expect(html).not.toContain("valores do Promotor");
+    expect(html).not.toContain("Custo de combustível");
+    expect(html).not.toContain("Custo de passagem");
+  });
   it("parcial: lista os PDVs sem coordenada e avisa que eles ficaram de fora", () => {
     const html = render({ ...base, partial: true, missing: [{ pdvId: "p4", name: "Loja Sem Coordenada" }] });
     expect(html).toContain("Loja Sem Coordenada");

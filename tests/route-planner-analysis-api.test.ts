@@ -139,6 +139,17 @@ describe("análise", () => {
       expect(body.transport).toEqual({ mode: "a_pe", label: "A pé", basis: "promotor" });
       expect(body.costNotice).toBe("a pé: sem custo de deslocamento");
     });
+    it("não se aplica: mostra o km, não calcula custo, não usa o padrão da Empresa e diz por quê", async () => {
+      addRoute("rt1", future, ["p1", "p2", "p3"]);
+      db().prepare("INSERT INTO route_cost_settings(company_id,fuel_price_cents,km_per_liter_tenths,updated_by) VALUES ('c1',600,100,?)").run(admin.id);
+      setTransport("nao_se_aplica");
+      const body = (await analysis("rt1")).json;
+      expect(body.totalKm).toBeGreaterThan(0);
+      expect(body.fuel).toBeNull();
+      expect(body.fare).toBeNull();
+      expect(body.transport).toEqual({ mode: "nao_se_aplica", label: "Não se aplica", basis: "promotor" });
+      expect(body.costNotice).toBe("transporte não se aplica a este Promotor: sem custo de deslocamento");
+    });
     it("parada sem coordenada: a passagem conta todos os trechos entre as paradas, mesmo os de fora do km", async () => {
       addRoute("rt1", future, ["p1", "p4", "p2", "p3"]);
       setTransport("transporte_publico", { fare_cents: 550 });

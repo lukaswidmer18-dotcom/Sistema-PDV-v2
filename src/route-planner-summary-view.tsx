@@ -5,7 +5,7 @@ type Fare = { costCents: number; legs: number; routes: number } | null;
 type Bucket = {
   routes: number; km: number | null; fuel: Fuel; fare: Fare; partial: boolean; missingStops: number;
   /** Promotores (não Rotas) sem custo, por motivo (ficha 08). */
-  withoutCost: { onFoot: number; notRegistered: number };
+  withoutCost: { onFoot: number; notRegistered: number; notApplicable: number };
 };
 type ClassFigure = { km: number; completedVisits: number };
 

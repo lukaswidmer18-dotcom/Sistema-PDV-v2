@@ -8,7 +8,7 @@ const CAR = { mode: "carro", fuelType: "gasolina", kmPerLiterTenths: 115, fuelPr
 
 describe("parsePromoterTransport", () => {
   it("conhece os quatro meios de transporte e os combustíveis da ficha", () => {
-    expect([...TRANSPORT_MODES]).toEqual(["carro", "moto", "a_pe", "transporte_publico"]);
+    expect([...TRANSPORT_MODES]).toEqual(["carro", "moto", "a_pe", "transporte_publico", "nao_se_aplica"]);
     expect([...FUEL_TYPES]).toEqual(["gasolina", "etanol", "diesel"]);
     expect([FARE_CENTS_MIN, FARE_CENTS_MAX]).toEqual([1, 10000]);
   });
@@ -45,6 +45,14 @@ describe("parsePromoterTransport", () => {
 
   it("a pé: só o modo, sem custo nenhum", () => {
     expect(parsePromoterTransport({ mode: "a_pe" })).toEqual({ ok: true, value: { mode: "a_pe" } });
+  });
+  it("não se aplica: só o modo, sem custo nenhum (ficha 09)", () => {
+    expect(parsePromoterTransport({ mode: "nao_se_aplica" })).toEqual({ ok: true, value: { mode: "nao_se_aplica" } });
+  });
+  it("não se aplica não aceita combustível, consumo, preço nem passagem", () => {
+    for (const extra of [{ fuelType: "gasolina" }, { kmPerLiterTenths: 115 }, { fuelPriceCents: 619 }, { fareCents: 550 }]) {
+      expect(parsePromoterTransport({ mode: "nao_se_aplica", ...extra }).ok, JSON.stringify(extra)).toBe(false);
+    }
   });
   it("a pé não aceita combustível, consumo, preço nem passagem", () => {
     for (const extra of [{ fuelType: "gasolina" }, { kmPerLiterTenths: 115 }, { fuelPriceCents: 619 }, { fareCents: 550 }]) {
@@ -90,5 +98,6 @@ describe("transportLabel", () => {
     expect(transportLabel("moto")).toBe("Moto");
     expect(transportLabel("a_pe")).toBe("A pé");
     expect(transportLabel("transporte_publico")).toBe("Transporte público");
+    expect(transportLabel("nao_se_aplica")).toBe("Não se aplica");
   });
 });

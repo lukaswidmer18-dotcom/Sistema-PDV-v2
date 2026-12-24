@@ -1,14 +1,15 @@
 /**
  * Transporte do Promotor para o Planejador de Rotas (ticket 32, decisão 15; spec agentes-planejador-de-rotas, ficha 08; migration 0054).
  * Cada Promotor tem um meio de transporte: carro e moto gastam combustível (tipo, consumo em décimos de km por litro e preço do litro
- * em centavos, que varia por região); a pé não tem custo; transporte público tem o valor da passagem em centavos.
+ * em centavos, que varia por região); a pé não tem custo; transporte público tem o valor da passagem em centavos; "não se aplica"
+ * (ficha 09, migration 0055) fica gravado sem custo e sem cair no padrão da Empresa.
  * Só despesa de deslocamento: nada de salário, hora ou custo de pessoal (ADR 0007). O dado é do Admin.
  */
 import {
   FUEL_PRICE_CENTS_MAX, FUEL_PRICE_CENTS_MIN, KM_PER_LITER_TENTHS_MAX, KM_PER_LITER_TENTHS_MIN, type RouteCostSettings,
 } from "./route-cost-settings";
 
-export const TRANSPORT_MODES = ["carro", "moto", "a_pe", "transporte_publico"] as const;
+export const TRANSPORT_MODES = ["carro", "moto", "a_pe", "transporte_publico", "nao_se_aplica"] as const;
 export type TransportMode = (typeof TRANSPORT_MODES)[number];
 export const FUEL_TYPES = ["gasolina", "etanol", "diesel"] as const;
 export type FuelType = (typeof FUEL_TYPES)[number];
@@ -19,11 +20,12 @@ export const FARE_CENTS_MAX = 10000;
 export type FuelTransport = { mode: "carro" | "moto"; fuelType: FuelType; kmPerLiterTenths: number; fuelPriceCents: number };
 export type OnFootTransport = { mode: "a_pe" };
 export type PublicTransport = { mode: "transporte_publico"; fareCents: number };
-export type PromoterTransport = FuelTransport | OnFootTransport | PublicTransport;
+export type NotApplicableTransport = { mode: "nao_se_aplica" };
+export type PromoterTransport = FuelTransport | OnFootTransport | PublicTransport | NotApplicableTransport;
 export type PromoterTransportParse = { ok: true; value: PromoterTransport } | { ok: false; error: string };
 export type PromoterTransportRecord = { transport: PromoterTransport | null; updatedAt: string | null; updatedBy: string | null };
 
-const LABELS: Record<TransportMode, string> = { carro: "Carro", moto: "Moto", a_pe: "A pé", transporte_publico: "Transporte público" };
+const LABELS: Record<TransportMode, string> = { carro: "Carro", moto: "Moto", a_pe: "A pé", transporte_publico: "Transporte público", nao_se_aplica: "Não se aplica" };
 export const FUEL_LABELS: Record<FuelType, string> = { gasolina: "Gasolina", etanol: "Etanol", diesel: "Diesel" };
 
 export const transportLabel = (mode: TransportMode): string => LABELS[mode];
@@ -51,12 +53,14 @@ function parseFuel(mode: "carro" | "moto", body: Record<string, unknown>): Promo
 /** Valida o corpo do PUT por meio de transporte. Só lê os campos conhecidos; o que não pertence ao meio escolhido é recusado. */
 export function parsePromoterTransport(input: unknown): PromoterTransportParse {
   const body = input !== null && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : null;
-  if (!body || !isMode(body.mode)) return fail("Informe como o Promotor se desloca: carro, moto, a pé ou transporte público");
+  if (!body || !isMode(body.mode)) return fail("Informe como o Promotor se desloca: carro, moto, a pé, transporte público ou não se aplica");
   const { mode } = body;
   if (mode === "carro" || mode === "moto") return parseFuel(mode, body);
-  if (mode === "a_pe") {
+  if (mode === "a_pe" || mode === "nao_se_aplica") {
     if (present(body.fuelType) || present(body.kmPerLiterTenths) || present(body.fuelPriceCents) || present(body.fareCents)) {
-      return fail("Quem anda a pé não tem combustível nem passagem: informe só o meio de transporte");
+      return fail(mode === "a_pe"
+        ? "Quem anda a pé não tem combustível nem passagem: informe só o meio de transporte"
+        : "Transporte que não se aplica não tem combustível nem passagem: informe só o meio de transporte");
     }
     return { ok: true, value: { mode } };
   }
