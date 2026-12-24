@@ -116,6 +116,8 @@ Registrada aqui só no que já está decidido:
 
 Ordem: 1 libera 2; 2 libera 3 e 4; 5 pode começar depois da 3; 6 e 7 são independentes.
 
+Tickets das fatias em `issues/` (`01` a `07`, mesma numeração).
+
 ## Testing Decisions
 
 - Teste só pelo comportamento visível (resposta da API, resultado da função pura), não pela estrutura interna. Cada fatia começa por teste vermelho.
