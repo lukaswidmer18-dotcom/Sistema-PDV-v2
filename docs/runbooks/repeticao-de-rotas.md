@@ -18,12 +18,12 @@ Código: `src/route-repetition-domain.ts` (ciclo, janela, validação), `src/rou
 
 ## Quem manda em cada Rota (exceção)
 
-Sem coluna nova: vale a **última revisão de intenção** da Rota (`repetition`, `created`, `manual_edit`, `import`, `backfill`).
+Sem coluna nova: vale a **última revisão de intenção** da Rota (`repetition`, `created`, `manual_edit`, `import`, `backfill`, `copy`, `planner`).
 
 | Última intenção | Situação | A Repetição |
 |---|---|---|
 | `repetition` | Da Repetição | refaz quando a grade ou o cadastro muda, com revisão nova |
-| `created`, `manual_edit`, `import`, `backfill` | Exceção | não toca |
+| `created`, `manual_edit`, `import`, `backfill`, `copy`, `planner` | Exceção | não toca |
 | Rota apagada (`deleted_at`) | Exceção | não recria |
 
 `region_transfer`, `pdv_deactivated`, `pdv_reactivated` e `route_deleted` não são intenção: retirada feita pelo sistema não transforma a Rota em exceção. **Voltar à repetição** (`POST /api/routes/:id/back-to-repetition`) refaz a Rota conforme a grade, com revisão `repetition`; se a Rota estava apagada, ela volta. Só de amanhã em diante; recusa dia sem PDV válido na grade (422) e Promotor sem Repetição (409).

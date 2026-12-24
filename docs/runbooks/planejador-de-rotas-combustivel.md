@@ -53,3 +53,12 @@ Primeira fatia do Planejador de Rotas (ticket 32; spec `.scratch/agentes-planeja
 - `returnBasis`: "Retorno pela Classe, sem venda no sistema". Nenhum cálculo de retorno financeiro.
 - Sem ranking de Promotores, hora, salário ou custo por Visita (ADR 0007). Acima de 50.000 linhas lidas, a API responde 422 pedindo período menor ou filtro.
 - Código: `src/route-planner-summary.ts`, `src/route-planner-summary-service.ts`, `src/route-planner-summary-view.tsx`, `src/route-planner-summary-panel.tsx`. Testes: `tests/route-planner-summary*.test.ts`.
+
+## Fora do caminho e ordem mais curta (ficha 04)
+
+- A análise de uma Rota agora traz `outOfWay`: paradas cujo desvio (`d(anterior, parada) + d(parada, próxima) − d(anterior, próxima)`; primeira e última medem pela perna única) é de pelo menos `OUT_OF_WAY_MIN_KM` (5 km) e `OUT_OF_WAY_SHARE` (30%) do km da Rota. Constantes a calibrar com Rota real (`src/route-planner-order.ts`). Marcar uma parada não diz que ela está errada: só que vale olhar a Região ou a ordem.
+- `POST /api/route-planner/routes/:routeId/suggest-order`, só `admin`. **Não grava nada.** Devolve `current` e `proposed` (ordem e km), `savedKm`, `suggested`, `reason`, `missing`, `canApply` e `applyBlockedReason`. Vizinho mais próximo a partir da primeira parada atual, melhorado por 2-opt; no máximo 40 paradas (acima, não sugere e diz o motivo). A sugestão nunca é pior que a atual: sem economia de pelo menos 0,1 km, devolve a ordem atual e diz que ela já é a mais curta que o Planejador achou. Parada sem coordenada fica fora da conta e mantém a posição.
+- **Aplicar na Rota** é a edição de Rota que já existe: `PUT /api/routes/:id/stops` com `origin: "planner"` (qualquer outro valor é 400). A Revisão nasce com o Admin como autor e a origem `planner` ("Planejador de Rotas" no histórico). Só de hoje em diante, no dia local da Região do Promotor; dia fechado responde 409 `route_day_closed`, e a tela nem mostra o botão (`canApply: false`).
+- **A origem `planner` é intenção do Admin**: a Rota vira exceção da Repetição e a geração não desfaz a ordem aplicada (`INTENT_SOURCES` em `src/route-repetition-generation.ts`). "Voltar à repetição" devolve a Rota à grade.
+- Sem migration: a coluna `route_revisions.source` é texto livre.
+- Código: `src/route-planner-order.ts` (puro), `src/route-planner-order-view.tsx`, `src/route-planner-analysis-panel.tsx`. Testes: `tests/route-planner-order*.test.ts` e o caso do Planejador em `tests/route-repetition-api.test.ts`.

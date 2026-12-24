@@ -26,3 +26,15 @@
 .route-planner-class-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .route-planner-class-table caption { padding-bottom: 6px; color: var(--pdv-ink-soft); font-size: .8rem; font-weight: 700; text-align: left; }
 .route-planner-class-table th, .route-planner-class-table td { padding: 8px 10px; border-bottom: 1px solid var(--pdv-line-soft); text-align: left; }
+.route-planner-out-of-way h3, .route-planner-order h3 { margin: 0 0 4px; }
+.route-planner-out-of-way ul { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.route-planner-out-of-way li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 14px; border: 1px solid var(--pdv-accent); border-radius: var(--pdv-r-md); background: var(--pdv-accent-soft); color: var(--pdv-accent-text); }
+.route-planner-order { display: grid; gap: 12px; padding-top: 6px; }
+.route-planner-order-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.route-planner-order-column { padding: 12px 16px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); background: var(--pdv-card); }
+.route-planner-order-column h4 { margin: 0 0 2px; }
+.route-planner-order-column ol { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 22px; }
+.route-planner-order-column li.is-moved { font-weight: 800; color: var(--pdv-accent-text); }
+.route-planner-saving { margin: 0; padding: 10px 14px; border-radius: var(--pdv-r-md); color: var(--pdv-primary-ink); background: var(--pdv-primary); font-size: .9rem; font-weight: 800; }
+.route-planner-order-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.route-planner-order-actions .route-planner-help { flex: 1 1 100%; }

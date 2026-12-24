@@ -151,6 +151,18 @@ describe("editar a Repetição", () => {
     }
   });
 
+  it("a ordem aplicada pelo Planejador (origem 'planner') é intenção do Admin: vira exceção e a Repetição não a desfaz", async () => {
+    await put(promoter.id, flat(1, ["p1", "p2", "p3"]));
+    const routeId = routeOn(promoter.id, localDay(3)).id as string;
+    const applied = await h.request(`/api/routes/${routeId}/stops`, { method: "PUT", token: admin.token, body: { pdvIds: ["p3", "p1", "p2"], origin: "planner" } });
+    expect(applied.status).toBe(200);
+
+    const edited = await put(promoter.id, flat(1, ["p2", "p1"]));
+    expect(edited.json.generation).toMatchObject({ exceptions: 1 });
+    expect(stopsOf(routeId)).toEqual(["p3", "p1", "p2"]);
+    expect(sources(routeId)).toEqual(["repetition", "planner"]);
+  });
+
   it("a Rota criada à mão antes da Repetição é exceção e não é tocada", async () => {
     const manual = await h.request("/api/routes", { method: "POST", token: admin.token, body: { promoterId: promoter.id, routeDate: localDay(2), pdvIds: ["p3"] } });
     const saved = await put(promoter.id, flat(1, ["p1"]));

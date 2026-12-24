@@ -16,6 +16,7 @@ const base: RouteAnalysisResult = {
   partial: false,
   missing: [],
   reason: null,
+  outOfWay: [],
   fuel: { millilitres: 1078, costCents: 667 },
   fuelNotice: null,
 };
@@ -70,6 +71,17 @@ describe("visão da análise de uma Rota", () => {
     expect(html).toContain("Nenhuma parada da Rota tem coordenada");
     expect(html).not.toMatch(/\d km/);
     expect(html).toContain("Loja Sem Coordenada");
+  });
+  it("lista as paradas fora do caminho, com o desvio, a fatia da Rota e 'estimativa'", () => {
+    const html = render({ ...base, outOfWay: [{ pdvId: "p3", name: "Loja Três", detourKm: 42.5, shareOfRoute: 0.32 }] });
+    expect(html).toContain("Fora do caminho");
+    expect(html).toContain("Loja Três");
+    expect(html).toContain("desvio de 42,5 km");
+    expect(html).toContain("32% da Rota");
+    expect(html).toContain("a partir de 5 km e 30% da Rota");
+  });
+  it("sem paradas fora do caminho, não mostra a seção", () => {
+    expect(render(base)).not.toContain("Fora do caminho");
   });
   it("sem ranking, hora ou salário (ADR 0007)", () => {
     const html = render(base).toLowerCase();

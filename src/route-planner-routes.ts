@@ -3,8 +3,9 @@
  *
  *  GET /route-planner/routes/:routeId/analysis   só o Admin: km perna a perna, combustível, paradas sem coordenada
  *  GET /route-planner/summary?from=&to=&regionId=&promoterId=   só o Admin: resumo do período (ficha 03; src/route-planner-summary-service.ts)
+ *  POST /route-planner/routes/:routeId/suggest-order   só o Admin: ordem de paradas mais curta, só sugestão (ficha 04; src/route-planner-order.ts)
  *
- * Só lê: nunca grava. A Empresa vem da sessão; Rota de outra Empresa, inexistente ou apagada responde o mesmo 404.
+ * Só lê: nunca grava. Aplicar a ordem sugerida é `PUT /routes/:id/stops` com `origin: "planner"` (src/route-revision-routes.ts). A Empresa vem da sessão; Rota de outra Empresa, inexistente ou apagada responde o mesmo 404.
  * Revisão: Rota de dia fechado (no fuso da Região do Promotor) usa a última Revisão entregue ao Aparelho, a mesma da Cobertura;
  * sem entrega, ou de dia aberto, usa a vigente (a última). Tudo vem rotulado com a origem da distância ("estimativa").
  * Sem horas, sem salário e sem custo por Visita (ADR 0007).
@@ -12,6 +13,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { estimateRouteKm, fuelCost, StraightLineProvider, type AnalysisStop, type DistanceProvider } from "./route-planner-analysis";
+import { outOfWayStops, shorterOrder } from "./route-planner-order";
 import { loadRouteCostSettings } from "./route-cost-settings";
 import { isRouteDayEditable } from "./route-revisions";
 import { validateSummaryPeriod } from "./route-planner-summary";
@@ -64,6 +66,13 @@ async function loadStops(db: D1Database, companyId: string, revisionId: string):
     FROM route_revisions rv JOIN json_each(rv.stops_json) je JOIN pdvs p ON p.id=je.value AND p.company_id=?2
     WHERE rv.id=?1 AND rv.company_id=?2 ORDER BY je.key`).bind(revisionId, companyId).all<StopRow>();
   return rows.results.map((row) => ({ pdvId: row.pdv_id, name: row.name, latitude: row.latitude, longitude: row.longitude }));
+}
+
+/** Aplicar usa a edição de Rota: só de hoje em diante, no dia local da Região do Promotor, e só com Região ativa. */
+function applyBlock(route: RouteRow, now: Date): string | null {
+  if (!route.time_zone) return "O Promotor da Rota não tem Região ativa";
+  if (!isRouteDayEditable(route.route_date, route.time_zone, now)) return "Dia fechado: só dá para aplicar a ordem em Rota de hoje em diante";
+  return null;
 }
 
 const MAX_ID_LENGTH = 80;
@@ -120,8 +129,45 @@ export function createRoutePlannerRoutes<E extends RoutePlannerEnv>(deps: RouteP
       partial: estimate.partial,
       missing: estimate.missing,
       reason: estimate.reason,
+      outOfWay: outOfWayStops(stops, provider).map((item) => ({
+        pdvId: item.pdvId, name: item.name, detourKm: oneDecimal(item.detourMeters), shareOfRoute: Math.round(item.shareOfRoute * 100) / 100,
+      })),
       fuel,
       fuelNotice: estimate.totalMeters !== null && !settings ? FUEL_NOTICE : null,
+    }, 200, PRIVATE_HEADERS);
+  });
+
+  routes.post("/route-planner/routes/:routeId/suggest-order", async (c) => {
+    const actor = await deps.requireUser(c);
+    if (!actor) return c.json({ error: "Não autenticado" }, 401, PRIVATE_HEADERS);
+    if (actor.role !== "admin") return c.json({ error: "Somente o Admin usa o Planejador de Rotas" }, 403, PRIVATE_HEADERS);
+    const db = deps.operationDatabase(c);
+    const now = clock();
+    const route = await loadRoute(db, actor.company_id, c.req.param("routeId"));
+    if (!route) return c.json({ error: "Rota não encontrada" }, 404, PRIVATE_HEADERS);
+    const chosen = await chooseRevision(db, actor.company_id, route, now);
+    if (!chosen) return c.json({ error: "Rota não encontrada" }, 404, PRIVATE_HEADERS);
+
+    const stops = await loadStops(db, actor.company_id, chosen.revision.id);
+    const names = new Map(stops.map((stop) => [stop.pdvId, stop.name]));
+    const named = (ids: readonly string[]) => ids.map((pdvId) => ({ pdvId, name: names.get(pdvId) ?? "" }));
+    const result = shorterOrder(stops, provider);
+    const blocked = applyBlock(route, now);
+
+    return c.json({
+      route: { id: route.id, routeDate: route.route_date, promoterId: route.promoter_id, promoterName: route.promoter_name },
+      revision: { number: chosen.revision.revision_number, basis: chosen.basis },
+      source: result.source,
+      calculatedAt: now.toISOString(),
+      suggested: result.suggested,
+      reason: result.reason,
+      current: { order: named(result.currentOrder), km: result.currentMeters === null ? null : oneDecimal(result.currentMeters) },
+      proposed: { order: named(result.suggestedOrder), km: result.suggestedMeters === null ? null : oneDecimal(result.suggestedMeters) },
+      savedKm: oneDecimal(result.savedMeters),
+      partial: result.partial,
+      missing: result.missing,
+      canApply: result.suggested && blocked === null,
+      applyBlockedReason: blocked,
     }, 200, PRIVATE_HEADERS);
   });
 

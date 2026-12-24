@@ -40,9 +40,9 @@ export type RouteKmEstimate = {
   source: string;
 };
 
-type LocatedStop = AnalysisStop & { latitude: number; longitude: number };
+export type LocatedStop = AnalysisStop & { latitude: number; longitude: number };
 
-function isLocated(stop: AnalysisStop): stop is LocatedStop {
+export function isLocated(stop: AnalysisStop): stop is LocatedStop {
   const { latitude, longitude } = stop;
   return typeof latitude === "number" && typeof longitude === "number" && validateCoordinates({ latitude, longitude }).length === 0;
 }

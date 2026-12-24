@@ -30,7 +30,7 @@ export type DayPlan = { date: string; state: DayState; routeId: string | null; d
 export type GenerationResult = { status: "done" | "no_repetition" | "promoter_unavailable"; created: number; updated: number; unchanged: number; exceptions: number; failed: number };
 
 /** Revisões que dizem o que o Admin (ou o sistema, pela Repetição) quis para a lista da Rota. As demais só ajustam a lista a mudanças de cadastro. */
-const INTENT_SOURCES = "'repetition','created','manual_edit','import','backfill','copy'";
+const INTENT_SOURCES = "'repetition','created','manual_edit','import','backfill','copy','planner'";
 
 export async function loadPromoter(db: D1Database, companyId: string, promoterId: string): Promise<PromoterInfo | null> {
   return db.prepare(`SELECT u.id,u.username,u.role,u.active,u.region_id,region.time_zone FROM users u

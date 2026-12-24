@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { requestJson } from "./api-client";
 import { RouteAnalysisView, type RouteAnalysisResult } from "./route-planner-analysis-view";
+import { OrderSuggestionView, applyRequestBody, type OrderApplyState, type OrderSuggestionResult } from "./route-planner-order-view";
 
 type PromoterOption = { id: string; username: string };
 type RouteRow = { id: string; promoter_id: string };
@@ -12,7 +13,7 @@ export function findRouteIdOf(rows: readonly RouteRow[], promoterId: string): st
 
 const todayLocal = () => new Date().toLocaleDateString("sv-SE");
 
-/** Visão "Rota" do Planejador (ticket 32, ficha 02): o Admin escolhe Promotor e data e vê km e combustível estimados. */
+/** Visão "Rota" do Planejador (ticket 32, fichas 02 e 04): o Admin escolhe Promotor e data, vê km e combustível estimados e pode pedir uma ordem mais curta. */
 export function RoutePlannerAnalysisPanel() {
   const [promoters, setPromoters] = useState<PromoterOption[]>([]);
   const [promoterId, setPromoterId] = useState("");
@@ -20,6 +21,9 @@ export function RoutePlannerAnalysisPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [analysis, setAnalysis] = useState<RouteAnalysisResult | null>(null);
+  const [suggestion, setSuggestion] = useState<OrderSuggestionResult | null>(null);
+  const [applyState, setApplyState] = useState<OrderApplyState>("idle");
+  const [suggesting, setSuggesting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -33,15 +37,41 @@ export function RoutePlannerAnalysisPanel() {
     event.preventDefault();
     if (!promoterId) { setError("Escolha o Promotor."); return; }
     if (!date) { setError("Escolha a data."); return; }
-    setLoading(true); setError(""); setAnalysis(null);
+    setLoading(true); setError(""); setAnalysis(null); setSuggestion(null); setApplyState("idle");
     try {
       const { routes } = await requestJson<{ routes: RouteRow[] }>(`/api/routes?date=${encodeURIComponent(date)}`);
       const routeId = findRouteIdOf(routes, promoterId);
       if (!routeId) { setError("Este Promotor não tem Rota nesta data."); return; }
-      setAnalysis(await requestJson<RouteAnalysisResult>(`/api/route-planner/routes/${encodeURIComponent(routeId)}/analysis`));
+      setAnalysis(await requestJson<RouteAnalysisResult>(analysisUrl(routeId)));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível analisar a Rota");
     } finally { setLoading(false); }
+  }
+
+  const analysisUrl = (routeId: string) => `/api/route-planner/routes/${encodeURIComponent(routeId)}/analysis`;
+
+  async function requestSuggestion() {
+    if (!analysis) return;
+    setSuggesting(true); setError(""); setSuggestion(null); setApplyState("idle");
+    try {
+      setSuggestion(await requestJson<OrderSuggestionResult>(`/api/route-planner/routes/${encodeURIComponent(analysis.route.id)}/suggest-order`, { method: "POST" }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível sugerir uma ordem");
+    } finally { setSuggesting(false); }
+  }
+
+  /** Usa a edição de Rota que já existe: ela valida o dia, a Região e os PDVs, e grava a Revisão com o Admin como autor. */
+  async function applySuggestion() {
+    if (!suggestion || !analysis) return;
+    setApplyState("applying"); setError("");
+    try {
+      await requestJson<{ ok: boolean; changed: boolean }>(`/api/routes/${encodeURIComponent(suggestion.route.id)}/stops`, { method: "PUT", body: JSON.stringify(applyRequestBody(suggestion)) });
+      setApplyState("applied");
+      setAnalysis(await requestJson<RouteAnalysisResult>(analysisUrl(analysis.route.id)));
+    } catch (cause) {
+      setApplyState("confirming");
+      setError(cause instanceof Error ? cause.message : "Não foi possível aplicar a ordem");
+    }
   }
 
   return <section className="route-planner-panel" aria-labelledby="route-planner-analysis-title">
@@ -61,5 +91,11 @@ export function RoutePlannerAnalysisPanel() {
     </form>
     {error ? <p className="form-error" role="alert">{error}</p> : null}
     {analysis ? <RouteAnalysisView analysis={analysis} /> : null}
+    {analysis && analysis.totalKm !== null
+      ? <button className="ghost-button" type="button" disabled={suggesting || applyState === "applying"} onClick={() => { void requestSuggestion(); }}>{suggesting ? "Calculando..." : "Ver ordem mais curta"}</button>
+      : null}
+    {suggestion
+      ? <OrderSuggestionView suggestion={suggestion} state={applyState} onAsk={() => setApplyState("confirming")} onConfirm={() => { void applySuggestion(); }} onCancel={() => setApplyState("idle")} />
+      : null}
   </section>;
 }
