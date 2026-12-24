@@ -41,6 +41,8 @@ Adicionar agentes de IA especialistas, um grupo por Empresa cadastrada, que o Ad
     - **Dado do Admin passa pelo Workers AI:** o ticket 19 continua valendo, mesmo sendo Cloudflare.
     - **Evolução:** ao entrar a segunda Empresa, ir para o Workers Paid; outras fontes de IA (inclusive externas, com o jurídico) entram na avaliação quando o piloto der números de uso reais. Cada pergunta registra Empresa, agente, modelo e Neurons gastos, para o preço sair do uso medido.
 
+14. **Provedor de rotas: recomendação aprovada** (23/12/2026). Ordem de entrega: (0) estimativa própria (linha reta vezes fator de circuidade, sempre rotulada "estimativa"); (1) OpenRouteService hospedado atrás de interface própria "provedor de matriz", com cache por par de PDVs no D1 (guardando a versão da coordenada de cada PDV) e linha reta como plano de reserva, só depois de a HeiGIT confirmar o uso comercial e com limite de uso por Empresa; (2) servidor próprio ou provedor pago quando o volume pedir, sem mexer no Planejador. **Pendente fora do código:** a pergunta sobre uso comercial do plano gratuito precisa ser feita à HeiGIT por uma pessoa; sem a resposta, o degrau 1 não entra. Conferir preços nas páginas oficiais antes de vender.
+
 ## Princípios propostos (a confirmar)
 
 - **Lê e sugere; nunca age sozinho.** O Planejador cria rascunho de Rota e o Admin publica. Nenhum agente escreve no sistema sem o Admin.
@@ -81,7 +83,7 @@ O Planejador não precisa de um provedor de rotas completo: precisa de uma **mat
 - **Estimativa própria:** distância em linha reta entre os PDVs, multiplicada por um fator de circuidade (urbano costuma ficar em torno de 1,3; a calibrar com o dado real), mostrada como "estimativa" e nunca como km exato. Sem custo, sem fornecedor, sem dado fora do sistema.
 - **Refino opcional:** OpenRouteService para a matriz real, só depois de a HeiGIT confirmar o uso comercial, com cache por par e limite de uso por Empresa para ninguém esgotar a cota das outras.
 
-**Recomendação (a confirmar):**
+**Recomendação (aprovada em 23/12/2026, decisão 14):**
 0. Entregar primeiro a estimativa própria (acima), que já responde "a Rota faz sentido?" com ordem de grandeza.
 1. Começar com o OpenRouteService hospedado atrás de uma interface própria ("provedor de matriz"), com cache por par de PDVs no D1 (guardando a versão da coordenada de cada PDV, para refazer o par quando o PDV mudar de lugar) e distância em linha reta como plano de reserva.
 2. Migrar para servidor próprio ou provedor pago quando o volume por Empresa pedir. A interface própria evita mexer no Planejador.
@@ -101,7 +103,7 @@ Km estimado por Rota; km por Visita concluída; PDVs fora do caminho; PDV de Cla
 4. ~~Dashboards para apresentação~~ Respondida (decisão 12): tela com botão "Baixar PDF"; PowerPoint fora.
 5. ~~Onde roda o modelo~~ Respondida (decisão 13): Workers AI no piloto; outras fontes e preço por uso depois.
 6. **Preço e limite:** como o uso entra no plano de cada Empresa (franquia mensal de perguntas, por agente ou geral). Decisão 13: o preço será calculado em cima do uso medido do piloto; por ora não há preço nem limite fechado.
-7. **Provedor de matriz de distâncias:** aprovar a recomendação acima (OpenRouteService com cache no D1 e interface própria) e levar à HeiGIT a pergunta sobre uso comercial.
+7. ~~Provedor de matriz de distâncias~~ Respondida (decisão 14): recomendação aprovada. Resta a pergunta de uso comercial à HeiGIT, a fazer por uma pessoa.
 
 ## Fora do escopo desta fase
 
