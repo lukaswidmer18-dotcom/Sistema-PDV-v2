@@ -63,6 +63,11 @@ Primeira fatia do Planejador de Rotas (ticket 32; spec `.scratch/agentes-planeja
 - Sem migration: a coluna `route_revisions.source` é texto livre.
 - Código: `src/route-planner-order.ts` (puro), `src/route-planner-order-view.tsx`, `src/route-planner-analysis-panel.tsx`. Testes: `tests/route-planner-order*.test.ts` e o caso do Planejador em `tests/route-repetition-api.test.ts`.
 
+## Telas do Planejador: atualização e km desconhecido
+
+- Salvar o transporte de um Promotor ou o padrão da Empresa refaz o resumo do período (com o último filtro enviado) e a análise que estiver aberta.
+- Na tabela por Classe, km desconhecido (`byClass.*.km: null`, falta coordenada) aparece como "sem coordenada", nunca como 0,0 km.
+
 ## Transporte do Promotor (fichas 08 e 09)
 
 Migrations `0054_promoter_transport.sql` e `0055_promoter_transport_not_applicable.sql`. Cada Promotor tem **um** meio de transporte, cadastrado pelo Admin:

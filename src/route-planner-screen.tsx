@@ -18,6 +18,8 @@ export function RoutePlannerScreen() {
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  /** Sobe a cada cadastro salvo nesta tela: o resumo e a análise usam esses valores e precisam ser refeitos. */
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const load = useCallback(async () => {
     try { setRecord(await requestJson<RoutePlannerSettingsResponse>(SETTINGS_URL)); setLoadError(""); }
@@ -40,6 +42,7 @@ export function RoutePlannerScreen() {
     setSavingTransportId(promoterId); setTransportError("");
     try {
       await requestJson(`${TRANSPORT_URL}/${encodeURIComponent(promoterId)}/transport`, { method: "PUT", body: JSON.stringify(body) });
+      setRefreshKey((key) => key + 1);
       await loadTransport();
       setSavedTransport(`${promoterId}#${Date.now()}`);
     } catch (cause) { setTransportError(cause instanceof Error ? cause.message : "Não foi possível salvar o transporte do Promotor"); }
@@ -48,7 +51,7 @@ export function RoutePlannerScreen() {
 
   async function save(settings: RouteCostSettings) {
     setSaving(true); setSaveError(""); setSaved(false);
-    try { await requestJson(SETTINGS_URL, { method: "PUT", body: JSON.stringify(settings) }); setSaved(true); await load(); }
+    try { await requestJson(SETTINGS_URL, { method: "PUT", body: JSON.stringify(settings) }); setSaved(true); setRefreshKey((key) => key + 1); await load(); }
     catch (cause) { setSaveError(cause instanceof Error ? cause.message : "Não foi possível salvar os parâmetros"); }
     finally { setSaving(false); }
   }
@@ -56,8 +59,8 @@ export function RoutePlannerScreen() {
   return <section className="route-planner-page">
     <header className="route-planner-header"><span className="route-planner-icon"><Compass size={24} aria-hidden="true" /></span><div><p className="eyebrow">Indicadores</p><h1>Planejador de Rotas</h1>
       <p>Ajuda o Admin a ver se as Rotas fazem sentido: distância e custo de deslocamento estimados. Só estimativa, não muda Rota nem bloqueia nada; o Promotor não vê esta tela.</p></div></header>
-    <RoutePlannerSummaryPanel />
-    <RoutePlannerAnalysisPanel />
+    <RoutePlannerSummaryPanel refreshKey={refreshKey} />
+    <RoutePlannerAnalysisPanel refreshKey={refreshKey} />
     {transport ? <RoutePlannerTransportPanel data={transport} error={transportError} savingId={savingTransportId} savedId={savedTransport} onSave={(promoterId, body) => { void saveTransport(promoterId, body); }} /> : transportError ? <p className="form-error" role="alert">{transportError} <button type="button" className="ghost-button compact-button" onClick={() => { void loadTransport(); }}>Tentar de novo</button></p> : null}
     {loadError ? <p className="form-error" role="alert">{loadError} <button type="button" className="ghost-button compact-button" onClick={() => { void load(); }}>Tentar de novo</button></p> : null}
     {record ? <RoutePlannerSettingsPanel key={record.updatedAt ?? "novo"} record={record} saving={saving} saved={saved} error={saveError} onSave={(settings) => { void save(settings); }} /> : loadError ? null : <p className="route-planner-help" role="status">Carregando...</p>}

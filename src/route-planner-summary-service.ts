@@ -78,11 +78,17 @@ function groupRoutes(rows: readonly StopRow[]): RouteGroup[] {
   return [...groups.values()];
 }
 
-type Bucket = { routes: number; meters: number | null; partial: boolean; missingStops: number; legs: ClassLeg[]; costed: CostedRoute[] };
-const emptyBucket = (): Bucket => ({ routes: 0, meters: null, partial: false, missingStops: 0, legs: [], costed: [] });
+type Bucket = { routes: number; meters: number | null; partial: boolean; missingStops: number; unmeasuredClasses: PdvClass[]; legs: ClassLeg[]; costed: CostedRoute[] };
+const emptyBucket = (): Bucket => ({ routes: 0, meters: null, partial: false, missingStops: 0, unmeasuredClasses: [], legs: [], costed: [] });
 
 /** O que cada Rota precisa para ter custo: a distância, o transporte do Promotor dela e o padrão da Empresa (ficha 08). */
 type CostContext = { provider: DistanceProvider; transports: ReadonlyMap<string, PromoterTransport>; companyDefault: RouteCostSettings | null };
+
+/** Classes das paradas às quais se andou (todas menos a primeira) sem que o trecho até elas pudesse ser medido. */
+function unmeasuredDestinations(group: RouteGroup, legs: ReadonlyArray<{ toPdvId: string }>): PdvClass[] {
+  const measured = new Set(legs.map((leg) => leg.toPdvId));
+  return group.stops.slice(1).filter((stop) => !measured.has(stop.pdvId)).map((stop) => group.classes.get(stop.pdvId) ?? "C");
+}
 
 function addRoute(bucket: Bucket, group: RouteGroup, context: CostContext): Bucket {
   const estimate = estimateRouteKm(group.stops, context.provider);
@@ -96,6 +102,7 @@ function addRoute(bucket: Bucket, group: RouteGroup, context: CostContext): Buck
     meters: estimate.totalMeters === null ? bucket.meters : (bucket.meters ?? 0) + estimate.totalMeters,
     partial: bucket.partial || estimate.partial,
     missingStops: bucket.missingStops + estimate.missing.length,
+    unmeasuredClasses: [...bucket.unmeasuredClasses, ...unmeasuredDestinations(group, estimate.legs)],
     legs: [...bucket.legs, ...legs],
     costed: [...bucket.costed, { promoterId: group.promoterId, cost }],
   };
@@ -165,8 +172,16 @@ function formatCosts(bucket: Bucket) {
   };
 }
 
-function formatByClass(byClass: ClassKm) {
-  return Object.fromEntries(Object.entries(byClass).map(([pdvClass, value]) => [pdvClass, { km: oneDecimal(value.meters), completedVisits: value.completedVisits }]));
+/**
+ * Km por Classe. Desconhecido é nulo, nunca zero: quando nenhuma Rota teve km calculável, ou quando a Classe não somou nada e algum
+ * trecho até ela ficou sem medir. Zero só quando de fato não se andou até a Classe.
+ */
+function formatByClass(byClass: ClassKm, bucket: Bucket) {
+  const nothingMeasured = bucket.routes > 0 && bucket.meters === null;
+  return Object.fromEntries(Object.entries(byClass).map(([pdvClass, value]) => {
+    const unknown = nothingMeasured || (value.meters === 0 && bucket.unmeasuredClasses.includes(pdvClass as PdvClass));
+    return [pdvClass, { km: unknown ? null : oneDecimal(value.meters), completedVisits: value.completedVisits }];
+  }));
 }
 
 export async function loadPlannerSummary(
@@ -202,7 +217,7 @@ export async function loadPlannerSummary(
       ...formatCosts(closed),
       completedVisits,
       kmPerCompletedVisit: kmPerCompletedVisit(closed.meters, completedVisits),
-      byClass: formatByClass(kmByClass(closed.legs, visitClasses)),
+      byClass: formatByClass(kmByClass(closed.legs, visitClasses), closed),
     },
     planned: formatCosts(planned),
     costNotice: withoutCostNotice(totalCosts([...closed.costed, ...planned.costed]).withoutCost),

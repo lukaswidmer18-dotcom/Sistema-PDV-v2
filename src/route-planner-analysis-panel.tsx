@@ -14,7 +14,7 @@ export function findRouteIdOf(rows: readonly RouteRow[], promoterId: string): st
 const todayLocal = () => new Date().toLocaleDateString("sv-SE");
 
 /** Visão "Rota" do Planejador (ticket 32, fichas 02 e 04): o Admin escolhe Promotor e data, vê km e combustível estimados e pode pedir uma ordem mais curta. */
-export function RoutePlannerAnalysisPanel() {
+export function RoutePlannerAnalysisPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   const [promoters, setPromoters] = useState<PromoterOption[]>([]);
   const [promoterId, setPromoterId] = useState("");
   const [date, setDate] = useState(todayLocal);
@@ -24,6 +24,9 @@ export function RoutePlannerAnalysisPanel() {
   const [suggestion, setSuggestion] = useState<OrderSuggestionResult | null>(null);
   const [applyState, setApplyState] = useState<OrderApplyState>("idle");
   const [suggesting, setSuggesting] = useState(false);
+  /** Rota pedida e contador de releitura: a análise é sempre lida pelo efeito abaixo, que cancela a leitura anterior. */
+  const [routeId, setRouteId] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -37,18 +40,34 @@ export function RoutePlannerAnalysisPanel() {
     event.preventDefault();
     if (!promoterId) { setError("Escolha o Promotor."); return; }
     if (!date) { setError("Escolha a data."); return; }
-    setLoading(true); setError(""); setAnalysis(null); setSuggestion(null); setApplyState("idle");
+    setLoading(true); setError(""); setAnalysis(null); setSuggestion(null); setApplyState("idle"); setRouteId(null);
     try {
       const { routes } = await requestJson<{ routes: RouteRow[] }>(`/api/routes?date=${encodeURIComponent(date)}`);
-      const routeId = findRouteIdOf(routes, promoterId);
-      if (!routeId) { setError("Este Promotor não tem Rota nesta data."); return; }
-      setAnalysis(await requestJson<RouteAnalysisResult>(analysisUrl(routeId)));
+      const found = findRouteIdOf(routes, promoterId);
+      if (!found) { setError("Este Promotor não tem Rota nesta data."); setLoading(false); return; }
+      setRouteId(found);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível analisar a Rota");
-    } finally { setLoading(false); }
+      setLoading(false);
+    }
   }
 
-  const analysisUrl = (routeId: string) => `/api/route-planner/routes/${encodeURIComponent(routeId)}/analysis`;
+  // Lê a análise ao pedir uma Rota, depois de aplicar uma ordem e quando um transporte ou o padrão da Empresa muda na tela.
+  useEffect(() => {
+    if (!routeId) return;
+    const controller = new AbortController();
+    setLoading(true);
+    requestJson<RouteAnalysisResult>(`/api/route-planner/routes/${encodeURIComponent(routeId)}/analysis`, { signal: controller.signal })
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setAnalysis(next); setError(""); setLoading(false);
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(cause instanceof Error ? cause.message : "Não foi possível analisar a Rota"); setLoading(false);
+      });
+    return () => controller.abort();
+  }, [routeId, refreshKey, reload]);
 
   async function requestSuggestion() {
     if (!analysis) return;
@@ -67,7 +86,7 @@ export function RoutePlannerAnalysisPanel() {
     try {
       await requestJson<{ ok: boolean; changed: boolean }>(`/api/routes/${encodeURIComponent(suggestion.route.id)}/stops`, { method: "PUT", body: JSON.stringify(applyRequestBody(suggestion)) });
       setApplyState("applied");
-      setAnalysis(await requestJson<RouteAnalysisResult>(analysisUrl(analysis.route.id)));
+      setReload((count) => count + 1);
     } catch (cause) {
       setApplyState("confirming");
       setError(cause instanceof Error ? cause.message : "Não foi possível aplicar a ordem");
