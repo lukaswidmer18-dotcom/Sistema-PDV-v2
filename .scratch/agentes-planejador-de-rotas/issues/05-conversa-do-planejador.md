@@ -2,7 +2,7 @@
 
 **What to build:** O Admin pergunta em linguagem natural ("quais Rotas do João estão mais longas esta semana?") e recebe resposta com os números das fatias 02 a 04, a fonte e a data de cada um. O modelo só escolhe e chama as funções como ferramentas e redige o texto: não recebe SQL, não calcula e não escreve no sistema. O Master liga a conversa por Empresa, e ela nasce desligada. Spec: `agentes-planejador-de-rotas`, seção "Camada 2"; ticket 32, decisões 5, 8 e 13 e princípios de auditoria e LGPD.
 
-**Blocked by:** 03; 09 (aba Agentes e tela de conversa, que esta ficha liga ao modelo); e o conjunto de avaliação em português (primeiro critério abaixo).
+**Blocked by:** 03; e o conjunto de avaliação em português (primeiro critério abaixo).
 
 **Status:** ready-for-agent
 
@@ -16,6 +16,6 @@
 - [ ] Chave por Empresa, desligada por padrão, ligada pelo Master na Central (ticket 31): decidir entre recriar `company_switches` (o `CHECK` fechado em três chaves exige recriar a tabela) e tabela própria `company_agents` (`agent_key`, `enabled`, limite diário), e registrar a decisão.
 - [ ] Registro de uso por Empresa: pergunta, ferramentas chamadas, resposta, modelo, Neurons gastos, hora e nota boa ou ruim do Admin; teto diário por Empresa que corta com aviso claro quando acabar.
 - [ ] Rotas só para `admin`, só da própria Empresa; Master vê o uso medido por Empresa.
-- [ ] Revisão de 24/12/2026: as ferramentas leem o transporte, o consumo e o preço do litro **de cada Promotor** (ficha 08), e o agente nunca ordena nem compara Promotores por km ou custo (ADR 0007). A tela de conversa é a da ficha 09; esta ficha só troca o "agente ainda não está ligado" pela resposta do modelo.
+- [ ] Revisão de 24/12/2026: as ferramentas leem o transporte, o consumo e o preço do litro **de cada Promotor** (ficha 08), e o agente nunca ordena nem compara Promotores por km ou custo (ADR 0007). A aba Agentes e a tela de conversa (ticket 32, decisões 16 e 17) ainda não têm ficha própria: entram aqui quando o dono do produto mandar começar.
 - [ ] Testes: só chama ferramenta declarada; texto malicioso não amplia ferramenta; nome e coordenada não vão na entrada do modelo quando não precisam; limite diário corta; registro grava Empresa, modelo e Neurons; Empresa A nunca recebe dado da B; conversa desligada responde como desligada.
 - [ ] Não liga em produção antes do parecer do ticket 19 (dado fora do Brasil).
