@@ -32,3 +32,13 @@ Primeira fatia do Planejador de Rotas (ticket 32; spec `.scratch/agentes-planeja
 ## Código
 
 `src/route-cost-settings.ts` (validação, conversão de texto, leitura e gravação), `src/route-planner-settings-routes.ts` (rotas), `src/route-planner-settings-panel.tsx` e `src/route-planner-screen.tsx` (tela). Testes: `tests/route-cost-settings.test.ts`, `tests/route-planner-settings-api.test.ts`, `tests/route-planner-settings-panel.test.ts`, `tests/admin-nav.test.ts`.
+
+## Análise de uma Rota (ficha 02)
+
+`GET /api/route-planner/routes/:routeId/analysis`, só `admin`. Lê e nunca grava. Devolve `totalKm`, `legs` (perna a perna na ordem da Revisão), `fuel` (`millilitres` e `costCents`, inteiros) ou `fuelNotice` quando a Empresa ainda não cadastrou preço e consumo, `missing` (PDVs sem coordenada, fora do cálculo), `partial`, `reason`, `source` (`estimativa`), `calculatedAt` e `revision` (`number`, `basis`: `entregue` ou `vigente`).
+
+- A distância é linha reta vezes `ROUTE_CIRCUITY_FACTOR` (1,3), por trás da interface `DistanceProvider` (`src/route-planner-analysis.ts`). Todo km e custo aparece com a palavra "estimativa".
+- Rota de outra Empresa, inexistente ou apagada responde o mesmo 404. Perfis que não são `admin` recebem 403.
+- PDV sem coordenada não entra no cálculo. Se sobra menos de duas paradas com coordenada, a resposta vem sem número e com o motivo.
+- Código: `src/route-planner-routes.ts`, `src/route-planner-analysis-view.tsx`, `src/route-planner-analysis-panel.tsx`. Testes: `tests/route-planner-analysis*.test.ts`.
+
