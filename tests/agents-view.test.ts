@@ -49,6 +49,11 @@ describe("catálogo", () => {
     expect(plain(html)).toContain("Agente desligado para a sua Empresa.");
     expect(html).toContain("disabled");
   });
+
+  it("o personagem só se mexe no agente que dá para usar", () => {
+    expect(catalog(planner)).toContain("agent-character is-idle");
+    expect(catalog({ ...planner, status: "off", reason: "Agente desligado." })).toContain("agent-character is-still");
+  });
 });
 
 describe("conversa", () => {
@@ -85,6 +90,18 @@ describe("conversa", () => {
     expect(text).toContain("O agente não conseguiu responder agora.");
   });
 
+  it("o personagem acompanha a conversa: parado, pensando e respondendo", () => {
+    const faces = (html: string) => [...html.matchAll(/agent-character is-(\w+)/g)].map((match) => match[1]);
+    const arrived = messages.map((message) => ({ ...message, fresh: true }));
+    expect(faces(chat({ messages: [] }))).toEqual(["idle"]);
+    expect(faces(chat({ messages: messages.slice(0, 1), pending: true }))).toEqual(["thinking", "thinking"]);
+    // O topo e a resposta recém-chegada falam: em conversa longa o topo sai da tela.
+    expect(faces(chat({ messages: arrived }))).toEqual(["talking", "talking"]);
+    // Resposta que já falou não repete, com ou sem erro na tela.
+    expect(faces(chat())).toEqual(["idle", "idle"]);
+    expect(faces(chat({ error: "Não foi possível guardar a nota" }))).toEqual(["idle", "idle"]);
+  });
+
   it("monta o histórico com as últimas seis falas", () => {
     const many: ChatMessage[] = Array.from({ length: 9 }, (_, index) => ({ key: String(index), role: index % 2 ? "assistant" : "user", text: `fala ${index}` }));
     const history = historyOf(many);
@@ -94,16 +111,16 @@ describe("conversa", () => {
 });
 
 describe("movimento da aba Agentes", () => {
-  const css = readFileSync(new URL("../src/agents-screen.css", import.meta.url), "utf8");
+  const sheets = ["agents-screen.css", "agent-character.css"].map((name) => [name, readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8")] as const);
 
-  it("só anima para quem não pediu para reduzir movimento", () => {
+  it.each(sheets)("%s só anima para quem não pediu para reduzir movimento", (_name, css) => {
     const header = "@media (prefers-reduced-motion: no-preference)";
     const before = css.slice(0, css.indexOf(header));
     expect(css.indexOf(header)).toBeGreaterThan(0);
     expect(before).not.toMatch(/\banimation\s*:|\btransition\s*:/);
   });
 
-  it("usa só tokens de cor", () => {
+  it.each(sheets)("%s usa só tokens de cor", (_name, css) => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 });

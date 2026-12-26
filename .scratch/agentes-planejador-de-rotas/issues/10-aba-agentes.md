@@ -12,6 +12,6 @@
 - [x] Central Master: ligar, desligar, limite diário e uso medido por Empresa.
 - [x] Movimento só nesta aba, registrado no `design/DESIGN.md`; "reduzir movimento" desliga tudo.
 - [ ] Ver o app de verdade em navegador, com o movimento. Conferido só o desenho parado (claro, escuro e celular) por captura de tela.
-- [ ] Personagem do agente (ticket 32, decisão sobre personagens por função): hoje é um ícone. Falta a direção visual.
+- [x] Personagem do agente (ticket 32, decisão sobre personagens por função): a tecla do Primor com rosto, escolhida pelo dono do produto entre três opções em 25/12/2026. O desenho do Analista de dados entra junto com o agente.
 - [ ] Destino da tela **Planejador** do menu Indicadores (ficar como detalhe ou sair): decidir depois de usar a conversa.
 - [ ] A conversa não é guardada na tela: sair da aba começa outra. O registro de uso fica no banco.

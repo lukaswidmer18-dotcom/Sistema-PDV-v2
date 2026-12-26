@@ -4,6 +4,7 @@ import { requestJson } from "./api-client";
 import { AgentCatalogView, type CatalogAgent } from "./agent-catalog-view";
 import { AgentChat } from "./agent-chat";
 import "./agents-screen.css";
+import "./agent-character.css";
 
 export function AgentsScreen() {
   const [agents, setAgents] = useState<CatalogAgent[] | null>(null);

@@ -2,10 +2,11 @@
 import type { CSSProperties, FormEvent, KeyboardEvent } from "react";
 import { ArrowLeft, Send, ThumbsDown, ThumbsUp } from "lucide-react";
 import type { CatalogAgent } from "./agent-catalog-view";
+import { AgentCharacter, type AgentMood } from "./agent-character";
 
 export type ChatSource = { tool: string; label: string; source: string; calculatedAt: string };
 export type Rating = "bom" | "ruim";
-export type ChatMessage = { key: string; role: "user" | "assistant"; text: string; id?: string; sources?: ChatSource[]; rating?: Rating | null };
+export type ChatMessage = { key: string; role: "user" | "assistant"; text: string; id?: string; sources?: ChatSource[]; rating?: Rating | null; fresh?: boolean };
 
 const HISTORY_TURNS = 6;
 /** Atraso máximo da "escrita": resposta longa não pode demorar a aparecer. */
@@ -26,9 +27,10 @@ function WrittenText({ text }: { text: string }) {
     : <span key={index} className="agent-word" style={{ "--agent-word": Math.min(index / 2, MAX_WRITE_DELAY_STEPS) } as CSSProperties}>{bold ? <strong>{word}</strong> : word}</span>))}</>;
 }
 
-function Answer({ message, onRate }: { message: ChatMessage; onRate: (message: ChatMessage, rating: Rating) => void }) {
+function Answer({ agent, message, latest, onRate }: { agent: CatalogAgent; message: ChatMessage; latest: boolean; onRate: (message: ChatMessage, rating: Rating) => void }) {
   return (
     <>
+      {latest ? <span className="agent-thinking-face"><AgentCharacter agent={agent.key} mood={message.fresh ? "talking" : "idle"} /></span> : null}
       <p className="agent-text"><WrittenText text={message.text} /></p>
       {message.sources?.length ? (
         <ul className="agent-sources" aria-label="De onde vieram os números">
@@ -68,12 +70,21 @@ export function AgentChatView({ agent, messages, draft, pending, error, onDraft,
     if (canSend) onSend(draft);
   };
 
+  const last = messages.at(-1);
+  const mood: AgentMood = pending ? "thinking" : last?.fresh ? "talking" : "idle";
+
   return (
     <section className="agent-chat">
       <header className="agent-chat-header">
         <button type="button" className="agent-back" onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Agentes</button>
-        <h2>{agent.name}</h2>
-        <p>Agente de IA: pode errar. Confira os números na fonte de cada resposta.</p>
+        <div className="agent-chat-title">
+          {/* A chave recomeça o movimento a cada resposta nova. */}
+          <span className="agent-avatar"><AgentCharacter key={last?.key} agent={agent.key} mood={mood} /></span>
+          <div>
+            <h2>{agent.name}</h2>
+            <p>Agente de IA: pode errar. Confira os números na fonte de cada resposta.</p>
+          </div>
+        </div>
       </header>
       <ol className="agent-messages" aria-live="polite">
         {messages.length === 0 ? (
@@ -84,11 +95,12 @@ export function AgentChatView({ agent, messages, draft, pending, error, onDraft,
         ) : null}
         {messages.map((message) => (
           <li key={message.key} className={`agent-message is-${message.role}`}>
-            {message.role === "assistant" ? <Answer message={message} onRate={onRate} /> : <p className="agent-text">{message.text}</p>}
+            {message.role === "assistant" ? <Answer agent={agent} message={message} latest={message === last} onRate={onRate} /> : <p className="agent-text">{message.text}</p>}
           </li>
         ))}
         {pending ? (
           <li className="agent-message is-assistant agent-thinking">
+            <span className="agent-thinking-face"><AgentCharacter agent={agent.key} mood="thinking" /></span>
             <span className="agent-dots" aria-hidden="true"><i /><i /><i /></span> Pensando
           </li>
         ) : null}

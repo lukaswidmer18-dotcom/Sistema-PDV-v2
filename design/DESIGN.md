@@ -60,6 +60,8 @@ A peça é rígida e tem sombra dura: ela só se desloca no eixo da sombra (baix
 > **Exceção autorizada em 24/12/2026: a aba Agentes.** O dono do produto liberou mais movimento só nessa aba (transição do catálogo para a conversa, entrada das mensagens, "pensando" e escrita da resposta). O resto do sistema continua seco e tátil, e "Reduzir movimento" desliga tudo, inclusive na aba Agentes.
 >
 > Na aba (`src/agents-screen.css`): cartão e cabeçalho sobem com fade e o cartão disponível levanta ao passar o mouse; mensagem do Admin entra pela direita e a do agente pela esquerda (320 ms, `--pdv-motion-agent-enter`, curva `--pdv-motion-agent-ease`); a resposta aparece palavra a palavra (18 ms cada, `--pdv-motion-agent-word`, no máximo cerca de 1 s); "pensando" são três bolinhas que pulam em ciclo de 900 ms (`--pdv-motion-agent-think`).
+>
+> **Personagem do agente (25/12/2026, escolha "Teclas"):** a tecla do Primor com rosto e, na cabeça, o que o agente faz (o Planejador de Rotas leva um pino de mapa). Cores fixas como as do símbolo. Parado respira e pisca; pensando olha de um lado para o outro, a tecla bate na sombra e o pino pula; respondendo mexe a boca e volta ao sorriso. Aparece no cartão, no topo da conversa, no "pensando" e ao lado da última resposta. Agente que não dá para usar fica cinza e parado. Desenho em `src/agent-character.tsx`, movimento em `src/agent-character.css`.
 
 | Situação | Movimento | Tempo |
 |---|---|---|

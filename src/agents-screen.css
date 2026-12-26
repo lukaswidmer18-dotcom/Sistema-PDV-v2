@@ -6,7 +6,8 @@
 .agents-catalog { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--pdv-s5); }
 .agent-card { display: grid; justify-items: start; gap: var(--pdv-s3); padding: var(--pdv-s6); border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 6px 6px 0 var(--pdv-shadow); }
 .agent-card h2, .agent-card p { margin: 0; line-height: 1.5; }
-.agent-avatar { display: grid; width: 56px; height: 56px; place-items: center; border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-primary-ink); background: var(--pdv-primary); }
+.agent-avatar { display: block; flex: none; width: 112px; height: 112px; }
+.agent-card:not(.is-available) .agent-avatar { filter: grayscale(1); }
 .agent-state { display: inline-flex; align-items: center; gap: var(--pdv-s2); font-size: .8rem; font-weight: 800; }
 .agent-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pdv-dot-neutral); }
 .agent-card.is-available .agent-dot { background: var(--pdv-dot-success); }
@@ -14,7 +15,10 @@
 .agent-reason { color: var(--pdv-ink-soft); font-size: .84rem; }
 
 .agent-chat { display: grid; gap: var(--pdv-s4); max-width: 820px; width: 100%; margin: 0 auto; }
-.agent-chat-header h2 { margin: var(--pdv-s3) 0 var(--pdv-s1); }
+.agent-chat-title { display: flex; align-items: center; gap: var(--pdv-s4); margin-top: var(--pdv-s4); }
+.agent-chat-title .agent-avatar { width: 88px; height: 88px; }
+.agent-thinking-face { display: block; width: 48px; height: 48px; }
+.agent-chat-header h2 { margin: 0 0 var(--pdv-s1); }
 .agent-chat-header p { margin: 0; color: var(--pdv-ink-soft); font-size: .84rem; }
 .agent-back, .agent-examples button, .agent-rating button { display: inline-flex; min-height: var(--pdv-touch-min); align-items: center; gap: var(--pdv-s2); padding: 0 var(--pdv-s3); border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-card); font: inherit; font-weight: 700; cursor: pointer; }
 .agent-rating button[aria-pressed="true"] { color: var(--pdv-primary-ink); background: var(--pdv-primary); }
@@ -37,7 +41,7 @@
 @media (max-width: 560px) { .agent-compose { grid-template-columns: 1fr; } .agent-message { max-width: 100%; } }
 
 @media (prefers-reduced-motion: no-preference) {
-  .agents-header, .agent-card, .agent-chat-header, .agent-compose { animation: agent-rise var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease) both; }
+  .agents-header, .agent-card, .agent-chat-header, .agent-compose { animation: agent-rise var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease) backwards; }
   .agent-card:nth-child(2) { animation-delay: var(--pdv-motion-press); }
   .agent-card { transition: transform var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease), box-shadow var(--pdv-motion-agent-enter) var(--pdv-motion-agent-ease); }
   .agent-card.is-available:hover { transform: translate(-3px, -3px); box-shadow: 9px 9px 0 var(--pdv-shadow); }
