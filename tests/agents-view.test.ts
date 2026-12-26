@@ -63,6 +63,15 @@ describe("conversa", () => {
     expect(text).toContain("Resposta ruim");
   });
 
+  it("mostra o negrito da resposta sem os sinais de marcação", () => {
+    const html = chat({ messages: [{ key: "1", role: "assistant", text: "Km total: **21,2 km** com `carro`." }] });
+    expect(html).toContain("<strong>21,2</strong>");
+    expect(html).toContain("<strong>km</strong>");
+    expect(html).not.toContain("**");
+    expect(html).not.toContain("`");
+    expect(plain(html)).toContain("carro");
+  });
+
   it("sem mensagens sugere perguntas; pensando desliga o envio", () => {
     expect(plain(chat({ messages: [] }))).toContain("Analisa a rota de amanhã do João");
     const html = chat({ pending: true, draft: "e amanhã?" });

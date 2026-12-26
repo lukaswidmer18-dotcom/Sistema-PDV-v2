@@ -17,7 +17,7 @@ npm exec cf -- deploy --mode staging
 
 Serve para ver a conversa funcionando sem publicar nada. **Só com dado fictício:** a pergunta e os números saem do Brasil para a Groq (ticket 19). Não copie dado de Empresa para o banco local.
 
-1. `node scripts/seed-agente-local.mjs`. Cria no banco **local** uma Empresa fictícia (um Admin, dois Promotores, seis PDVs e Rotas de poucos dias), já com o agente ligado, e gera `USER_MFA_ENCRYPTION_KEY` no `.dev.vars` se faltar. Mostra a senha do Admin.
+1. `node scripts/seed-agente-local.mjs`. Cria no banco **local** uma Empresa fictícia (um Admin, as Regiões Campinas e Sorocaba, cinco Promotores, quinze PDVs, um mês de Rotas com Visitas feitas e cadastro incompleto de propósito), já com o agente ligado, e gera `USER_MFA_ENCRYPTION_KEY` no `.dev.vars` se faltar. Mostra a senha do Admin. Para só completar os dados sem trocar senha nem autenticador, use `--manter-acesso`.
 2. Crie uma chave em https://console.groq.com/keys e acrescente ao `.dev.vars` a linha `GROQ_API_KEY=a-sua-chave`. O arquivo está no `.gitignore`; a chave não vai em chat, commit nem print.
 3. `npm run dev` e entre como `Teste Admin`. No primeiro acesso o app pede um autenticador. Depois: menu **Agentes**.
 
