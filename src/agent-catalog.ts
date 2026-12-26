@@ -14,9 +14,9 @@ export const AGENTS: Readonly<Record<AgentKey, AgentInfo>> = {
     name: "Planejador de Rotas",
     summary: "Responde sobre as Rotas de Visita: distância, custo de deslocamento, ordem das paradas e resumo do período. Só lê; não altera nada.",
     examples: [
-      "Analisa a rota de amanhã do João",
-      "Qual o resumo deste mês na Região Campinas?",
-      "Dá para encurtar a rota de hoje da Maria?",
+      "Qual o resumo deste mês?",
+      "Tem PDV de Classe C sendo visitado demais?",
+      "O que falta para os números ficarem completos?",
     ],
   },
 };

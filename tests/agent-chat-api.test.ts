@@ -76,6 +76,12 @@ describe("chave por Empresa e ambiente", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("as perguntas de exemplo não citam pessoa nem Região, que podem não existir na Empresa", async () => {
+    const [agent] = (await agents()).json.agents;
+    expect(agent.examples).toHaveLength(3);
+    for (const example of agent.examples) expect(example).not.toMatch(/João|Maria|Campinas/);
+  });
+
   it("sem binding de IA a conversa fica indisponível mesmo ligada", async () => {
     delete h.env.AI;
     await enable();
@@ -228,6 +234,7 @@ describe("conversa com ferramentas", () => {
     expect(system.content).toContain("DD/MM/AAAA");
     expect(system.content).toContain("nada foi aplicado");
     expect(system.content).toContain("nunca monte uma ordem");
+    expect(system.content).toContain("não está no cadastro");
   });
 
   it("leva o histórico da conversa com os nomes trocados", async () => {
