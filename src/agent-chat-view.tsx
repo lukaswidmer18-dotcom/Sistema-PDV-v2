@@ -15,11 +15,15 @@ export const historyOf = (messages: readonly ChatMessage[]) => messages.slice(-H
 
 const calculated = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
 
+/** O modelo marca negrito com ** e nome com crase: o negrito vira negrito e os sinais não aparecem. */
+const wordsOfAnswer = (text: string) => text.replaceAll("`", "").split(/\*\*(.+?)\*\*/)
+  .flatMap((segment, part) => segment.split(/(\s+)/).map((word) => ({ word, bold: part % 2 === 1 })));
+
 /** Cada palavra entra um instante depois da outra; sem animação (reduzir movimento), o texto já está inteiro. */
 function WrittenText({ text }: { text: string }) {
-  return <>{text.split(/(\s+)/).map((part, index) => (/^\s*$/.test(part)
-    ? part
-    : <span key={index} className="agent-word" style={{ "--agent-word": Math.min(index / 2, MAX_WRITE_DELAY_STEPS) } as CSSProperties}>{part}</span>))}</>;
+  return <>{wordsOfAnswer(text).map(({ word, bold }, index) => (/^\s*$/.test(word)
+    ? word
+    : <span key={index} className="agent-word" style={{ "--agent-word": Math.min(index / 2, MAX_WRITE_DELAY_STEPS) } as CSSProperties}>{bold ? <strong>{word}</strong> : word}</span>))}</>;
 }
 
 function Answer({ message, onRate }: { message: ChatMessage; onRate: (message: ChatMessage, rating: Rating) => void }) {

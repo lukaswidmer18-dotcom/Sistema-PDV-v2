@@ -75,6 +75,7 @@ function systemPrompt(now: Date): string {
     "Todo número vem das ferramentas. Não calcule, não some, não estime e não invente: cite o que a ferramenta devolveu e diga que km e custo são estimativas.",
     "Pessoas e lojas aparecem como PROMOTOR_n e PDV_n. Escreva os códigos exatamente assim.",
     "Um código com AMBIGUO é um nome que serve a mais de um: peça o nome completo.",
+    "Nome de pessoa que aparece sem código não está no cadastro: diga que não encontrou esse Promotor e peça o nome como está no cadastro. Não peça código.",
     "Não compare nem ordene Promotores por km ou custo.",
     "Retorno de PDV só existe pela Classe: não calcule venda nem retorno financeiro.",
     "Você só lê. Para mudar uma Rota, o Admin usa a tela do Planejador.",
