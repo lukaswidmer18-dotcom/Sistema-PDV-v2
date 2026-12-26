@@ -1,9 +1,11 @@
-.route-group-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); background: var(--pdv-card); }
-.route-group-bar > span:first-child { display: grid; gap: 1px; min-width: 0; font-size: .8rem; }
+.route-group-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); background: var(--pdv-card); }
+.route-group-bar > span:first-child { display: grid; flex: 1 1 40px; gap: 1px; min-width: 0; font-size: .8rem; }
 .route-group-bar small { color: var(--pdv-ink-soft); font-size: .72rem; }
 .route-group-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .icon-text-button { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 9px; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-card); font-size: .72rem; font-weight: 700; cursor: pointer; }
 .icon-text-button:hover { background: var(--pdv-bg); }
+.route-delete-button { display: grid; flex: none; place-items: center; width: var(--pdv-touch-min); height: var(--pdv-touch-min); padding: 0; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-danger-text); background: var(--pdv-card); cursor: pointer; }
+.route-delete-button:hover { background: var(--pdv-danger-bg); }
 
 .route-edit-card { width: min(100%, 620px); max-height: 90vh; overflow: auto; }
 .route-edit-card h2 { margin: 2px 0 8px; font-size: 1.2rem; }

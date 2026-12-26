@@ -10,7 +10,7 @@ import type { StorageLike } from "./promoter-drafts";
 export const FILTER_TTL_MS = 12 * 60 * 60 * 1000;
 
 /** Toda tela que persiste filtro entra aqui: o logout apaga cada uma. */
-export const FILTER_SCOPES = ["visitas-admin"] as const;
+export const FILTER_SCOPES = ["visitas-admin", "rotas-admin"] as const;
 export type FilterScope = (typeof FILTER_SCOPES)[number];
 
 export const filterKey = (userId: string, scope: FilterScope): string => `primor:filters:v1:${userId}:${scope}`;

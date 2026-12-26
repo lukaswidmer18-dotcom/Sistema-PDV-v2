@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { ArrowDown, ArrowUp, History, Pencil, RotateCcw, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, History, Pencil, RotateCcw, X } from "lucide-react";
 import { requestJson } from "./api-client";
 import "./route-revision-panel.css";
 
@@ -48,10 +48,10 @@ export function RouteGroupActions({ route, canEdit, onEdit, onHistory, onDelete,
   return <div className="route-group-bar">
     <span><strong>{route.promoterName}</strong><small>{route.pdvIds.length} PDV{route.pdvIds.length === 1 ? "" : "s"}</small>
       {canEdit && route.repetition ? <small className={route.repetition === "exception" ? "route-repetition-badge is-exception" : "route-repetition-badge"}>{route.repetition === "exception" ? "Exceção da Repetição" : "Da Repetição"}</small> : null}</span>
+    {canEdit ? <button className="route-delete-button" type="button" aria-label={`Apagar a Rota de ${route.promoterName}`} title="Apagar a Rota" onClick={onDelete}><X size={18} /></button> : null}
     <span className="route-group-buttons">
       {canEdit && route.repetition === "exception" && onBackToRepetition ? <button className="icon-text-button" type="button" onClick={onBackToRepetition} aria-label={`Voltar a Rota de ${route.promoterName} à Repetição`}><RotateCcw size={13} />Voltar à repetição</button> : null}
       {canEdit ? <button className="icon-text-button" type="button" onClick={onEdit} aria-label={`Editar a Rota de ${route.promoterName}`}><Pencil size={13} />Editar</button> : null}
-      {canEdit ? <button className="icon-text-button" type="button" onClick={onDelete} aria-label={`Apagar a Rota de ${route.promoterName}`}><Trash2 size={13} />Apagar</button> : null}
       <button className="icon-text-button" type="button" onClick={onHistory} aria-label={`Ver histórico da Rota de ${route.promoterName}`}><History size={13} />Histórico</button>
     </span>
   </div>;
