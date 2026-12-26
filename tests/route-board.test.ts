@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RouteKanban } from "../src/route-board";
-import { buildBoard, moveStop, parseStoredRouteFilters, routeStopOrder, type BoardRow } from "../src/route-board-model";
+import { AddStopForm } from "../src/route-add-stop";
+import { buildBoard, moveStop, parseStoredRouteFilters, pdvsToAdd, planStopAddition, routeStopOrder, type BoardRow } from "../src/route-board-model";
 import { FILTER_SCOPES } from "../src/persisted-filters";
 import { RouteGroupActions, type RouteSummary } from "../src/route-revision-panel";
 
@@ -164,5 +165,55 @@ describe("filtros lembrados das Rotas", () => {
     expect(parseStoredRouteFilters({ ...stored, promoterId: 7 })).toBeNull();
     expect(parseStoredRouteFilters({ ...stored, activeDays: { 0: true } })).toBeNull();
     expect(parseStoredRouteFilters(null)).toBeNull();
+  });
+});
+
+const pdv = (id: string, name: string, extra: Partial<{ active: number; region_id: string }> = {}) => ({ id, name, clifor: `C-${id}`, active: 1, region_id: "sul", ...extra });
+const catalog = [pdv("Alfa", "Mercado Alfa"), pdv("Delta", "Açougue São João"), pdv("Eco", "Mercado Eco"), pdv("Fim", "Mercado Fechado", { active: 0 }), pdv("Norte", "Mercado do Norte", { region_id: "norte" })];
+const ana = { id: "ana", username: "Ana", region_id: "sul" };
+
+describe("adicionar PDV direto na coluna", () => {
+  const target = { promoterId: "ana", regionId: "sul", date: "2026-12-23" };
+  const names = (query: string) => pdvsToAdd(catalog, rows, target, query).map((item) => item.id);
+
+  it("oferece só PDV ativo, da Região do Promotor e que ainda não está no dia dele", () => {
+    expect(names("")).toEqual(["Delta", "Eco"]);
+    expect(pdvsToAdd(catalog, rows, { ...target, date: "2026-12-24" }, "").map((item) => item.id)).toEqual(["Delta", "Eco"]);
+    expect(pdvsToAdd(catalog, rows, { ...target, regionId: null }, "")).toEqual([]);
+  });
+
+  it("procura por nome, sem ligar para acento e maiúscula, ou por Clifor", () => {
+    expect(names("acougue sao")).toEqual(["Delta"]);
+    expect(names("c-eco")).toEqual(["Eco"]);
+    expect(names("nada")).toEqual([]);
+  });
+
+  it("põe o PDV no fim da Rota que já existe, mandando todas as paradas", () => {
+    expect(planStopAddition(rows, { promoterId: "ana", date: "2026-12-23", pdvId: "Eco" }))
+      .toEqual({ method: "PUT", url: "/api/routes/rota-ana-2026-12-23/stops", body: { pdvIds: ["Alfa", "Beta", "Eco"] } });
+  });
+
+  it("cria a Rota quando o Promotor não tem nenhuma no dia, e não repete PDV", () => {
+    expect(planStopAddition(rows, { promoterId: "caio", date: "2026-12-23", pdvId: "Eco" }))
+      .toEqual({ method: "POST", url: "/api/routes", body: { promoterId: "caio", routeDate: "2026-12-23", pdvIds: ["Eco"] } });
+    expect(planStopAddition(rows, { promoterId: "ana", date: "2026-12-23", pdvId: "Alfa" })).toBeNull();
+  });
+
+  const form = (promoters: typeof ana[]) => renderToString(createElement(AddStopForm, { date: "2026-12-23", promoters, pdvs: catalog, rows, disabled: false, onAdd: noop, onClose: noop }));
+
+  it("com um Promotor só já lista os PDVs; com vários pede o Promotor primeiro", () => {
+    expect(plain(form([ana]))).toContain("Açougue São João");
+    expect(form([ana])).not.toContain("<select");
+    const many = form([ana, { id: "caio", username: "Caio", region_id: "sul" }]);
+    expect(many).toContain("<select");
+    expect(plain(many)).not.toContain("Açougue São João");
+  });
+
+  it("o kanban põe o pé em cada coluna que receber um", () => {
+    const html = renderToString(createElement(RouteKanban, {
+      days, lines: [], today: "2026-12-24", renderActions, dayOffsOn: () => [],
+      renderFooter: (day: { key: string }) => (day.key === "2026-12-24" ? createElement("button", null, "Adicionar PDV") : null),
+    }));
+    expect(html.match(/class="route-day-footer"/g)).toHaveLength(1);
   });
 });
