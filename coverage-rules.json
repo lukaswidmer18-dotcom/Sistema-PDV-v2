@@ -18,6 +18,7 @@
 
     { "file": "src/visit-domain.ts", "area": "Visita e validadores" },
     { "file": "src/route-stop-status.ts", "area": "Visita e validadores" },
+    { "file": "src/route-board-model.ts", "area": "Frequência, Rota e Revisão" },
     { "file": "src/route-order.ts", "area": "Frequência, Rota e Revisão" },
     { "file": "src/route-revisions.ts", "area": "Frequência, Rota e Revisão" },
     { "file": "src/route-revision-routes.ts", "area": "Frequência, Rota e Revisão" },

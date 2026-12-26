@@ -84,7 +84,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
           <ProductAssignments refreshKey={productsVersion} />
         </>
       );
-    if (screen === "Rotas") return <RoutesScreenDetailed />;
+    if (screen === "Rotas") return <RoutesScreenDetailed userId={user.id} />;
     if (screen === "Importar planilhas" && roleIsAdmin(user.role)) return <ImportScreen />;
     if (screen === "Checklist") return <ChecklistScreen />;
     if (screen === "Campos dos Formulários") return <FormFieldsScreen />;
