@@ -21,10 +21,10 @@ export function AgentChat({ agent, onBack }: { agent: CatalogAgent; onBack: () =
     const text = question.trim();
     const history = historyOf(messages);
     const asked: ChatMessage = { key: crypto.randomUUID(), role: "user", text };
-    setMessages((current) => [...current, asked]); setDraft(""); setError(""); setPending(true);
+    setMessages((current) => [...current.map((message) => ({ ...message, fresh: false })), asked]); setDraft(""); setError(""); setPending(true);
     try {
       const reply = await requestJson<ChatResponse>("/api/agents/route-planner/chat", { method: "POST", body: JSON.stringify({ question: text, history }) });
-      setMessages((current) => [...current, { key: reply.id, role: "assistant", text: reply.answer, id: reply.id, sources: reply.sources, rating: null }]);
+      setMessages((current) => [...current, { key: reply.id, role: "assistant", text: reply.answer, id: reply.id, sources: reply.sources, rating: null, fresh: true }]);
     } catch (cause) {
       // Sem resposta, a pergunta volta para o campo para a pessoa tentar de novo.
       setMessages((current) => current.filter((message) => message.key !== asked.key));

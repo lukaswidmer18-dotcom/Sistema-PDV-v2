@@ -1,0 +1,35 @@
+/* Personagem dos agentes (aba Agentes). Como no símbolo do Primor, as cores da tecla não mudam com o tema; só o contorno acompanha. */
+.agent-character { display: block; width: 100%; height: 100%; overflow: visible; }
+.agent-key-shadow { fill: var(--pdv-side-bg); }
+.agent-key { fill: var(--pdv-primary); stroke: var(--pdv-line); stroke-width: 5; }
+.agent-key-bevel { fill: none; stroke: var(--pdv-primary-hover); stroke-width: 5; }
+.agent-eye { fill: var(--pdv-primary-ink); stroke: var(--pdv-side-bg); stroke-width: 3; }
+.agent-pupil { fill: var(--pdv-side-bg); }
+.agent-smile { fill: none; stroke: var(--pdv-primary-ink); stroke-width: 6; stroke-linecap: round; }
+.agent-mouth { fill: var(--pdv-side-bg); stroke: var(--pdv-primary-ink); stroke-width: 4; opacity: 0; }
+.agent-pin { fill: var(--pdv-primary-ink); stroke: var(--pdv-side-bg); stroke-width: 5; }
+.agent-pin-dot { fill: var(--pdv-primary); }
+.agent-breathe, .agent-press, .agent-blink, .agent-look, .agent-mouth, .agent-hat { transform-box: fill-box; transform-origin: center; }
+
+/* Parado: respira e pisca. Pensando: olha de um lado para o outro, a tecla bate na sombra e o pino pula.
+   Respondendo: a boca mexe por cinco ciclos, o tempo de a resposta ser escrita, e volta ao sorriso. */
+@media (prefers-reduced-motion: no-preference) {
+  .agent-character:not(.is-still) .agent-breathe { animation: agent-breathe calc(var(--pdv-motion-agent-think) * 3) ease-in-out infinite; }
+  .agent-character:not(.is-still) .agent-blink { animation: agent-blink calc(var(--pdv-motion-agent-think) * 5) infinite; }
+  .agent-character:is(.is-idle, .is-talking) .agent-hat { animation: agent-breathe calc(var(--pdv-motion-agent-think) * 2) ease-in-out infinite; }
+  .agent-character.is-thinking .agent-look { animation: agent-look calc(var(--pdv-motion-agent-think) * 1.5) ease-in-out infinite; }
+  .agent-character.is-thinking .agent-press { animation: agent-press var(--pdv-motion-agent-think) var(--pdv-motion-agent-ease) infinite; }
+  .agent-character.is-thinking .agent-hat { animation: agent-jump var(--pdv-motion-agent-think) var(--pdv-motion-agent-ease) infinite; }
+  .agent-character.is-talking .agent-press { animation: agent-hop var(--pdv-motion-agent-think) var(--pdv-motion-agent-ease) 2; }
+  .agent-character.is-talking .agent-mouth { animation: agent-talk calc(var(--pdv-motion-agent-think) * .4) ease-in-out 5; }
+  .agent-character.is-talking .agent-smile { animation: agent-hush calc(var(--pdv-motion-agent-think) * 2) step-end; }
+}
+
+@keyframes agent-breathe { 50% { transform: translateY(-5px); } }
+@keyframes agent-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.08); } }
+@keyframes agent-look { 0%, 100% { transform: translateX(-6px); } 50% { transform: translateX(6px); } }
+@keyframes agent-press { 50% { transform: translate(8px, 8px); } }
+@keyframes agent-jump { 40% { transform: translateY(-14px) rotate(-12deg); } 70% { transform: rotate(9deg); } }
+@keyframes agent-hop { 40% { transform: translateY(-12px); } }
+@keyframes agent-talk { 0%, 100% { opacity: 1; transform: scaleY(.3); } 50% { opacity: 1; transform: scaleY(1); } }
+@keyframes agent-hush { from { opacity: 0; } to { opacity: 1; } }
