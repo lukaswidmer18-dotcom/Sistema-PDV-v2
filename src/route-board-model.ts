@@ -66,6 +66,31 @@ export function moveStop(pdvIds: readonly string[], draggedId: string, targetId:
   return [...rest.slice(0, to), draggedId, ...rest.slice(to)];
 }
 
+export type AddablePdv = BoardPdv & { name: string; clifor: string; active: number; region_id: string | null };
+
+/** Busca sem ligar para acento nem maiúscula. */
+const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR");
+
+/** PDVs que o Promotor pode receber no dia: ativos, da Região dele e ainda fora da Rota; a busca vale para nome ou Clifor. */
+export function pdvsToAdd<T extends AddablePdv>(pdvs: readonly T[], rows: readonly BoardRow[], target: { promoterId: string; regionId: string | null; date: string }, query: string): T[] {
+  if (!target.regionId) return [];
+  const taken = new Set(rows.filter((row) => row.promoter_id === target.promoterId && row.route_date === target.date).map((row) => row.pdv_id));
+  const wanted = fold(query.trim());
+  return pdvs.filter((pdv) => pdv.active && pdv.region_id === target.regionId && !taken.has(pdv.id) && fold(`${pdv.name} ${pdv.clifor}`).includes(wanted));
+}
+
+export type StopAddition =
+  | { method: "PUT"; url: string; body: { pdvIds: string[] } }
+  | { method: "POST"; url: string; body: { promoterId: string; routeDate: string; pdvIds: string[] } };
+
+/** O PDV entra no fim da Rota do Promotor no dia, ou cria a Rota. Devolve null quando ele já está lá. */
+export function planStopAddition(rows: readonly BoardRow[], { promoterId, date, pdvId }: { promoterId: string; date: string; pdvId: string }): StopAddition | null {
+  const route = rows.find((row) => row.promoter_id === promoterId && row.route_date === date);
+  if (!route) return { method: "POST", url: "/api/routes", body: { promoterId, routeDate: date, pdvIds: [pdvId] } };
+  const current = routeStopOrder(rows, route.id);
+  return current.includes(pdvId) ? null : { method: "PUT", url: `/api/routes/${route.id}/stops`, body: { pdvIds: [...current, pdvId] } };
+}
+
 /** O que a tela de Rotas lembra entre um F5 e outro (src/persisted-filters.ts). */
 export type RouteFilters = { promoterId: string; activeDays: Record<string, boolean> };
 

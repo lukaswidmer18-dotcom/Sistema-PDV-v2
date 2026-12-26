@@ -51,8 +51,12 @@ function useStopDrag({ canReorder, onReorder }: Reorder): (stop: BoardStop) => S
   };
 }
 
-function KanbanColumn({ day, lines, index, today, labels, renderActions, dragFor }: { day: BoardDay; lines: BoardLine[]; index: number; today: string; labels: string[]; renderActions: RenderActions; dragFor: (stop: BoardStop) => StopDrag }) {
+/** O pé da coluna fica fora da rolagem; dia sem nada a oferecer (`null`) fica sem pé. */
+type RenderFooter = (day: BoardDay) => ReactNode;
+
+function KanbanColumn({ day, lines, index, today, labels, renderActions, renderFooter, dragFor }: { day: BoardDay; lines: BoardLine[]; index: number; today: string; labels: string[]; renderActions: RenderActions; renderFooter?: RenderFooter; dragFor: (stop: BoardStop) => StopDrag }) {
   const busy = lines.filter((line) => line.cells[index].stops.length);
+  const footer = renderFooter?.(day);
   return <article className={day.key === today ? "route-day-column is-today" : "route-day-column"}>
     <header className="route-day-header"><div><strong>{day.short}</strong><span>{day.date}</span><small>{day.name}</small></div>{day.key === today ? <span className="today-badge">Hoje</span> : null}</header>
     <div className="route-stop-list" tabIndex={0} role="group" aria-label={`Rotas de ${day.name}, ${day.date}`}>
@@ -63,13 +67,14 @@ function KanbanColumn({ day, lines, index, today, labels, renderActions, dragFor
       </Fragment>))}
       {busy.length ? null : <div className="route-empty"><Circle size={14} /><span>{labels.length ? "Dia sem Rota" : "Sem PDV nesse dia"}</span></div>}
     </div>
+    {footer ? <div className="route-day-footer">{footer}</div> : null}
   </article>;
 }
 
 /** Semana em colunas, uma por dia, cada uma com rolagem própria; as paradas ficam juntas por Rota. */
-export function RouteKanban({ days, lines, today, dayOffsOn, renderActions, canReorder, onReorder }: { days: BoardDay[]; lines: BoardLine[]; today: string; dayOffsOn: (date: string) => string[]; renderActions: RenderActions } & Reorder) {
+export function RouteKanban({ days, lines, today, dayOffsOn, renderActions, renderFooter, canReorder, onReorder }: { days: BoardDay[]; lines: BoardLine[]; today: string; dayOffsOn: (date: string) => string[]; renderActions: RenderActions; renderFooter?: RenderFooter } & Reorder) {
   const dragFor = useStopDrag({ canReorder, onReorder });
   return <section className="routes-grid" aria-label="Grade semanal">
-    {days.map((day, index) => <KanbanColumn key={day.key} day={day} lines={lines} index={index} today={today} labels={dayOffsOn(day.key)} renderActions={renderActions} dragFor={dragFor} />)}
+    {days.map((day, index) => <KanbanColumn key={day.key} day={day} lines={lines} index={index} today={today} labels={dayOffsOn(day.key)} renderActions={renderActions} renderFooter={renderFooter} dragFor={dragFor} />)}
   </section>;
 }
