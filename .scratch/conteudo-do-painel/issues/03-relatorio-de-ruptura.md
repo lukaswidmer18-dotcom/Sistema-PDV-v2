@@ -4,7 +4,14 @@
 
 **Blocked by:** conteudo-do-painel/01 (estrutura comum, filtros, paginação e escopo).
 
-**Status:** ready-for-agent
+**Status:** implementado em 26/12/2026; falta o aceite do dono do produto e a conferência da tela no navegador (visões, proporção, clique nas linhas, troca de aba).
+
+**Como ficou:**
+
+- A lista de registros tem uma linha por Visita, com os Produtos juntos. Cada texto de observação aparece uma vez; quando não vale para todos os Produtos da Visita, diz a quais pertence.
+- O filtro de Produto não muda a proporção, para os três grupos somarem 100%.
+- Campos extras de Ruptura configurados pela Empresa não saem no relatório.
+- A linha "Sem Região" da visão por Região não abre a lista: não há filtro "sem Região".
 
 - [ ] A aba Ruptura aparece na área Conteúdo para Admin e Supervisor, e não para Diretoria nem Promotor.
 - [ ] Visão por Produto: número de Visitas e de PDVs em que o Produto foi listado em ruptura, ordenável.

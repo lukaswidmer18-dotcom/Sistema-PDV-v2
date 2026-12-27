@@ -155,6 +155,8 @@
     { "file": "src/content-report-domain.ts", "area": "Conteúdo do painel" },
     { "file": "src/content-report-service.ts", "area": "Conteúdo do painel" },
     { "file": "src/content-routes.ts", "area": "Conteúdo do painel" },
+    { "file": "src/content-stockout-domain.ts", "area": "Conteúdo do painel" },
+    { "file": "src/content-stockout-service.ts", "area": "Conteúdo do painel" },
     { "file": "src/content-validity-domain.ts", "area": "Conteúdo do painel" },
     { "file": "src/content-validity-service.ts", "area": "Conteúdo do painel" },
     { "file": "src/admin-nav.ts", "area": "Conteúdo do painel" },

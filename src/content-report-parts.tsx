@@ -26,6 +26,8 @@ type FilterFormProps<F extends ContentFilters<string>> = {
 /** Filtros comuns da área Conteúdo: período, Região, Promotor, PDV e situação da Visita. */
 export function ContentFilterForm<F extends ContentFilters<string>>({ filters, draft, onDraft, options, today, onChange, onShortcut, onSubmit, children }: FilterFormProps<F>) {
   const activeShortcut = shortcutOfPeriod(filters.from, filters.to, today);
+  // Região desativada escolhida por uma linha do relatório não vem na lista; sem a opção própria, a caixa mostraria "Todas".
+  const unlistedRegion = filters.regionId && !options.regions.some((region) => region.id === filters.regionId) ? filters.regionId : null;
   return (
     <form className="content-filters" onSubmit={onSubmit} aria-label="Filtros do relatório">
       <div className="content-shortcuts" role="group" aria-label="Atalhos de período">
@@ -37,7 +39,8 @@ export function ContentFilterForm<F extends ContentFilters<string>>({ filters, d
       <label>Até<input type="date" value={draft.to} onChange={(event) => onDraft({ ...draft, to: event.target.value })} required /></label>
       <label>Região
         <select value={filters.regionId ?? ""} onChange={(event) => onChange({ regionId: event.target.value || null } as Partial<F>)}>
-          {options.regions.length !== 1 ? <option value="">Todas</option> : null}
+          {options.regions.length !== 1 || unlistedRegion ? <option value="">Todas</option> : null}
+          {unlistedRegion ? <option value={unlistedRegion}>Região escolhida</option> : null}
           {options.regions.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
         </select>
       </label>
