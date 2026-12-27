@@ -3,14 +3,15 @@ import { FileText } from "lucide-react";
 import { requestJson } from "./app-helpers";
 import { ErrorNotice, PanelHeading } from "./app-shared";
 import { ContentBoxesTab } from "./content-boxes-tab";
+import { ContentPhotoTab } from "./content-photo-tab";
 import { ContentPriceTab } from "./content-price-tab";
 import { EMPTY_OPTIONS, type ContentOptions } from "./content-report-parts";
 import { ContentStockoutTab } from "./content-stockout-tab";
 import { ContentValidityTab } from "./content-validity-tab";
 import "./content-screen.css";
 
-type TabKey = "caixas" | "validade" | "ruptura" | "preco";
-const TABS: ReadonlyArray<{ key: TabKey; label: string }> = [{ key: "caixas", label: "Caixas abertas" }, { key: "validade", label: "Validade" }, { key: "ruptura", label: "Ruptura" }, { key: "preco", label: "Preço" }];
+type TabKey = "caixas" | "validade" | "ruptura" | "preco" | "fotos";
+const TABS: ReadonlyArray<{ key: TabKey; label: string }> = [{ key: "caixas", label: "Caixas abertas" }, { key: "validade", label: "Validade" }, { key: "ruptura", label: "Ruptura" }, { key: "preco", label: "Preço" }, { key: "fotos", label: "Fotos" }];
 /** Filtros que valem para qualquer aba e por isso seguem junto quando a pessoa troca de aba. */
 const SHARED_PARAMS = ["from", "to", "regionId", "promoterId", "pdvId", "productId", "q", "situation"];
 
@@ -24,7 +25,7 @@ function addressForTab(tab: TabKey): string {
   const current = new URLSearchParams(window.location.search);
   const next = new URLSearchParams({ tela: "conteudo" });
   if (tab !== "caixas") next.set("aba", tab);
-  for (const key of SHARED_PARAMS) { const value = current.get(key); if (value && (key !== "productId" || tab !== "caixas")) next.set(key, value); }
+  for (const key of SHARED_PARAMS) { const value = current.get(key); if (value && (key !== "productId" || (tab !== "caixas" && tab !== "fotos"))) next.set(key, value); }
   return `${window.location.pathname}?${next}`;
 }
 
@@ -57,6 +58,7 @@ export function ContentScreen() {
       {tab === "validade" ? <ContentValidityTab key="validade" options={options} /> : null}
       {tab === "ruptura" ? <ContentStockoutTab key="ruptura" options={options} /> : null}
       {tab === "preco" ? <ContentPriceTab key="preco" options={options} /> : null}
+      {tab === "fotos" ? <ContentPhotoTab key="fotos" options={options} /> : null}
     </section>
   );
 }
