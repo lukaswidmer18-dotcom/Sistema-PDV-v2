@@ -69,7 +69,7 @@ import { generateForPromoter, promotersWithPdv } from "./route-repetition-genera
 import { deliveryStatement, loadDeliveredStops } from "./route-revision-delivery";
 import { dayOffDatesFor } from "./route-day-off";
 import { latestDeliveredRoutes, loadFieldPackage, loadPackageStops, recordFieldPackage } from "./field-package-record";
-import { editStatements, futureRouteIdsOfPdv, revisionStatement, revisionStatements, type EditableStop } from "./route-revisions";
+import { editStatements, futureRouteIdsOfPdv, isRouteDayEditable, revisionStatement, revisionStatements, type EditableStop } from "./route-revisions";
 import { undeleteStatement } from "./route-deletion";
 import { createMonthRoutes } from "./month-routes";
 import { createImportRoutes } from "./import-routes";
@@ -1641,16 +1641,19 @@ app.post("/routes", async (c) => {
     return bad(c, "Promotor, data e pelo menos um PDV são obrigatórios");
   }
   if (new Set(pdvIds).size !== pdvIds.length) return bad(c, "A Rota não pode repetir PDVs");
-  const promoter = await operationDatabase(c).prepare(`SELECT u.id,u.region_id FROM users u
+  const promoter = await operationDatabase(c).prepare(`SELECT u.id,u.region_id,r.time_zone FROM users u
     JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id AND r.active=1
     WHERE u.id=?1 AND u.company_id=?2 AND u.active=1 AND u.role IN ('promotor','promotor_terceiro')`)
-    .bind(promoterId, actor.company_id).first<{ id: string; region_id: string | null }>();
+    .bind(promoterId, actor.company_id).first<{ id: string; region_id: string | null; time_zone: string }>();
   const pdvs = await operationDatabase(c).prepare(`SELECT id,region_id FROM pdvs
     WHERE company_id=?1 AND active=1 AND id IN (${pdvIds.map(() => "?").join(",")})`)
     .bind(actor.company_id, ...pdvIds).all<{ id: string; region_id: string | null }>();
   if (!promoter || !promoter.region_id || pdvs.results.length !== new Set(pdvIds).size || pdvs.results.some((pdv) => !pdv.region_id)) return bad(c, "Promotor ou PDV inválido");
   if (pdvs.results.some((pdv) => pdv.region_id !== promoter.region_id)) {
     return bad(c, "Todos os PDVs da Rota devem pertencer à Região do Promotor");
+  }
+  if (!isRouteDayEditable(routeDate, promoter.time_zone, new Date())) {
+    return c.json({ error: "Dia fechado: a Rota só pode ser criada de hoje em diante, no dia local da Região do Promotor", code: "route_day_closed" }, 409);
   }
 
   const existingRoute = await operationDatabase(c).prepare("SELECT id,deleted_at FROM routes WHERE company_id=?1 AND promoter_id=?2 AND route_date=?3")

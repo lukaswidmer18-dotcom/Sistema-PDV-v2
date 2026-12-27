@@ -3,7 +3,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RouteKanban } from "../src/route-board";
 import { AddStopForm } from "../src/route-add-stop";
-import { buildBoard, moveStop, parseStoredRouteFilters, pdvsToAdd, planStopAddition, routeStopOrder, type BoardRow } from "../src/route-board-model";
+import { buildBoard, moveStop, parseStoredRouteFilters, pdvsToAdd, planStopAddition, routeStopOrder, type BoardRow, openDays } from "../src/route-board-model";
 import { FILTER_SCOPES } from "../src/persisted-filters";
 import { RouteGroupActions, type RouteSummary } from "../src/route-revision-panel";
 
@@ -215,5 +215,17 @@ describe("adicionar PDV direto na coluna", () => {
       renderFooter: (day: { key: string }) => (day.key === "2026-12-24" ? createElement("button", null, "Adicionar PDV") : null),
     }));
     expect(html.match(/class="route-day-footer"/g)).toHaveLength(1);
+  });
+});
+
+describe("dias em que dá para criar Rota", () => {
+  const week = [{ key: "2026-12-21" }, { key: "2026-12-22" }, { key: "2026-12-23" }];
+
+  it("oferece só de hoje em diante", () => {
+    expect(openDays(week, "2026-12-22")).toEqual([{ key: "2026-12-22" }, { key: "2026-12-23" }]);
+  });
+
+  it("semana passada não oferece dia nenhum", () => {
+    expect(openDays(week, "2026-12-24")).toEqual([]);
   });
 });

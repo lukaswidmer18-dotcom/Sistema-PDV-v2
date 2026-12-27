@@ -47,6 +47,13 @@ describe("criar a Rota", () => {
     expect(created.status).toBe(201);
     expect(revisions(created.json.id)).toEqual([{ n: 1, source: "created", stops: ["p2", "p1"] }]);
   });
+
+  it("dia fechado não ganha Rota: recusa com route_day_closed e não grava nada", async () => {
+    const response = await create(yesterday, ["p1"]);
+    expect(response.status).toBe(409);
+    expect(response.json).toMatchObject({ code: "route_day_closed" });
+    expect(rows("SELECT id FROM routes")).toEqual([]);
+  });
 });
 
 describe("editar a Rota", () => {
