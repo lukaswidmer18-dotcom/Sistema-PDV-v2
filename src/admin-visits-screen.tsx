@@ -4,6 +4,7 @@ import { formatDate, requestJson, sequenceMarkLabel, visitStatusLabel } from "./
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { AdminLunchPanel } from "./admin-lunch-panel";
 import { VisitDetailPanel } from "./visit-detail-panel";
+import { isMissedStop, missedStopReason, routeDayLabel, type MissedStopRow } from "./missed-stops-model";
 import { VisitFilterBar, type PromoterOption } from "./visit-filter-bar";
 import { EMPTY_VISIT_FILTERS, changeVisitFilters, hasActiveVisitFilters, parseStoredVisitFilters, visitFiltersProblem, visitsQuery, type VisitFilterState } from "./visit-filters-model";
 import { usePersistedState } from "./use-persisted-state";
@@ -12,11 +13,13 @@ import { usePersistedState } from "./use-persisted-state";
 export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canPickPromoter: boolean }) {
   const [filters, setFilters] = usePersistedState<VisitFilterState>(userId, "visitas-admin", EMPTY_VISIT_FILTERS, parseStoredVisitFilters);
   const [promoters, setPromoters] = useState<PromoterOption[]>([]);
-  const [rows, setRows] = useState<Visit[]>([]);
+  const [rows, setRows] = useState<Array<Visit | MissedStopRow>>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Visit | null>(null);
+  // Sobe quando o detalhe muda uma Visita (encerrar), para a lista buscar de novo.
+  const [revision, setRevision] = useState(0);
   const page = filters.page;
   const change = useCallback((next: Partial<VisitFilterState>) => setFilters((current) => changeVisitFilters(current, next)), [setFilters]);
   const clear = useCallback(() => setFilters(EMPTY_VISIT_FILTERS), [setFilters]);
@@ -45,7 +48,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
     }
     let current = true;
     setLoading(true);
-    requestJson<{ visits: Visit[]; hasMore: boolean }>(query)
+    requestJson<{ visits: Array<Visit | MissedStopRow>; hasMore: boolean }>(query)
       .then((data) => {
         if (current) {
           if (data.visits.length === 0 && page > 1) {
@@ -71,7 +74,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
     return () => {
       current = false;
     };
-  }, [query, problem, page, setFilters]);
+  }, [query, problem, page, setFilters, revision]);
   return (
     <section className="panel data-panel">
       <PanelHeading eyebrow="Operação de campo" title="Visitas" />
@@ -100,7 +103,21 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {rows.map((row) => isMissedStop(row) ? (
+                <tr key={row.id}>
+                  <td>{row.promoter_name}</td>
+                  <td>
+                    {row.pdv_name}
+                    <small>{row.clifor}</small>
+                  </td>
+                  <td>{routeDayLabel(row.local_date)}</td>
+                  <td>—</td>
+                  <td><span className="status-chip status-not_attended">{visitStatusLabel(row.status)}</span></td>
+                  <td>—</td>
+                  <td>{missedStopReason(row)}</td>
+                  <td>—</td>
+                </tr>
+              ) : (
                 <tr key={row.id}>
                   <td>{row.promoter_name}</td>
                   <td>
@@ -112,9 +129,10 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
                   <td>{formatDate(row.completed_at)}</td>
                   <td>
                     <span className={`status-chip status-${row.status.toLowerCase()}`}>{visitStatusLabel(row.status)}</span>
+                    {row.annulled_at ? <span className="status-chip visit-sequence-chip">Anulada</span> : null}
                   </td>
                   <td>{row.boxes_generated ?? "—"}</td>
-                  <td>{row.incomplete_reason || "—"}</td>
+                  <td>{row.annulment_reason || row.incomplete_reason || "—"}</td>
                   <td>
                     <button className="ghost-button" type="button" onClick={() => setSelected({ ...row })}>
                       Detalhes
@@ -148,7 +166,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
         </button>
       </nav>
       <AdminLunchPanel />
-      {selected ? <VisitDetailPanel visit={selected} onClose={() => setSelected(null)} /> : null}
+      {selected ? <VisitDetailPanel visit={selected} onClose={() => setSelected(null)} onChanged={() => setRevision((current) => current + 1)} /> : null}
     </section>
   );
 }

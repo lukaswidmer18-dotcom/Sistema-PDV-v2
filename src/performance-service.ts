@@ -10,7 +10,7 @@ import { routeDayParams, summarizeAggregatePerformance, summarizePerformance, ty
  */
 export type PerformanceScope = { companyId: string; from: string; to: string } & ({ kind: "company" | "aggregate" } | { kind: "region"; regionId: string });
 
-async function routeDayCutoffsFor(db: D1Database, companyId: string, now: Date, regionId?: string) {
+export async function routeDayCutoffsFor(db: D1Database, companyId: string, now: Date, regionId?: string) {
   const regions = await db.prepare("SELECT id,time_zone FROM regions WHERE company_id=?1").bind(companyId).all<{ id: string; time_zone: string }>();
   const wanted = regionId ? regions.results.filter((region) => region.id === regionId) : regions.results;
   return JSON.stringify(routeDayParams(wanted, now));

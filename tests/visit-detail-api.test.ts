@@ -57,6 +57,10 @@ describe("GET /api/visits/:id", () => {
         start: { latitude: -22.9, longitude: -47.06, accuracy: 12 },
         end: { latitude: -22.91, longitude: -47.07, accuracy: 20 },
       },
+      can_force_close: false,
+      can_annul: true,
+      annulment_reason: null,
+      annulled_by_name: null,
     });
   });
 

@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { formatDate, requestJson, visitStatusLabel } from "./app-helpers";
 import type { VisitDetail, VisitPosition } from "./visit-detail-routes";
+import { VisitReasonButton } from "./visit-reason-button";
 
 const positionText = (position: VisitPosition | null): string =>
   position
@@ -20,9 +21,10 @@ function Entry({ term, value }: { term: string; value: string }) {
   );
 }
 
-export function VisitInfo({ visitId }: { visitId: string }) {
+export function VisitInfo({ visitId, onChanged }: { visitId: string; onChanged?: () => void }) {
   const [visit, setVisit] = useState<VisitDetail | null>(null);
   const [error, setError] = useState("");
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     let current = true;
     setVisit(null);
@@ -37,7 +39,13 @@ export function VisitInfo({ visitId }: { visitId: string }) {
     return () => {
       current = false;
     };
-  }, [visitId]);
+  }, [visitId, version]);
+
+  // Depois de uma ação do Admin, o detalhe e a lista atrás dele buscam de novo.
+  const changed = () => {
+    setVersion((current) => current + 1);
+    onChanged?.();
+  };
 
   if (error) {
     return (
@@ -69,9 +77,28 @@ export function VisitInfo({ visitId }: { visitId: string }) {
         <Entry term="Fim" value={formatDate(visit.completed_at)} />
         <Entry term="Caixas abertas" value={visit.boxes_generated === null ? "—" : String(visit.boxes_generated)} />
         {visit.incomplete_reason ? <Entry term="Motivo da Visita incompleta" value={visit.incomplete_reason} /> : null}
+        {visit.annulled_at ? <Entry term="Anulada em" value={formatDate(visit.annulled_at)} /> : null}
+        {visit.annulled_at ? <Entry term="Anulada por" value={visit.annulled_by_name ?? "—"} /> : null}
+        {visit.annulled_at ? <Entry term="Motivo da anulação" value={visit.annulment_reason ?? "—"} /> : null}
         {visit.location ? <Entry term="Posição no início" value={positionText(visit.location.start)} /> : null}
         {visit.location ? <Entry term="Posição no fim" value={positionText(visit.location.end)} /> : null}
       </dl>
+      {visit.can_force_close ? (
+        <VisitReasonButton
+          label="Encerrar Visita"
+          warning="A Visita fica incompleta e o Promotor vê o motivo. O que ele registrou antes deste momento continua valendo. Não dá para desfazer."
+          url={`/api/visits/${visit.id}/force-close`}
+          onDone={changed}
+        />
+      ) : null}
+      {visit.can_annul ? (
+        <VisitReasonButton
+          label="Anular Visita"
+          warning="A Visita sai das notas, da Cobertura e dos relatórios. O Promotor vê que foi anulada e lê o motivo. Não dá para desfazer."
+          url={`/api/visits/${visit.id}/annul`}
+          onDone={changed}
+        />
+      ) : null}
     </>
   );
 }

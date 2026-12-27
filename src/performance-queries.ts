@@ -13,7 +13,7 @@
  * A Região da parada é a Região da Jornada daquele dia e, sem Jornada, a Região atual do Promotor: nunca a do PDV,
  * para mover um PDV de Região não reescrever o passado.
  */
-const STOPS=`WITH day_routes AS (
+const stopsCte=(excusedFilter:string)=>`WITH day_routes AS (
   SELECT r.id AS route_id,r.company_id,r.promoter_id,r.route_date,
     COALESCE((SELECT dj.region_id FROM journeys dj WHERE dj.company_id=r.company_id AND dj.promoter_id=r.promoter_id AND dj.local_date=r.route_date ORDER BY dj.started_at LIMIT 1),u.region_id) AS region_id
   FROM routes r JOIN users u ON u.id=r.promoter_id AND u.company_id=r.company_id
@@ -39,8 +39,11 @@ const STOPS=`WITH day_routes AS (
     JOIN route_stops rs ON rs.route_id=c.route_id AND rs.pdv_id=je.value
     JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=c.company_id
   ) base LEFT JOIN json_each(?4) cutoff ON cutoff.key=base.region_id
-  WHERE NOT (base.excused=1 AND base.covered=0)
+  ${excusedFilter}
 )`;
+const STOPS=stopsCte("WHERE NOT (base.excused=1 AND base.covered=0)");
+/** Todas as paradas, também a de Justificativa aprovada sem Visita: para listar (tela Visitas), não para contar Cobertura. */
+export const ALL_STOPS=stopsCte("");
 
 /**
  * Paradas encerradas do Promotor sem Visita completa (as que contam como não visitadas na Cobertura).
@@ -71,7 +74,7 @@ export function performanceQueries(regionScoped:boolean){
       SUM(CASE WHEN ${COMPLETED} THEN COALESCE(v.boxes_generated,0) ELSE 0 END) AS boxes
       FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
       LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
-      WHERE v.company_id=?1 AND ${VISIT_DAY} BETWEEN ?2 AND ?3
+      WHERE v.company_id=?1 AND v.annulled_at IS NULL AND ${VISIT_DAY} BETWEEN ?2 AND ?3
       ${regionScoped?`AND ${VISIT_REGION}=?4`:""}
       GROUP BY v.promoter_id,u.username`,
     daily:`SELECT ${VISIT_DAY} AS day,
@@ -105,7 +108,7 @@ export function aggregatePerformanceQueries(){
       FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
       LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
       JOIN regions g ON g.id=${VISIT_REGION} AND g.company_id=v.company_id
-      WHERE v.company_id=?1 AND ${VISIT_DAY} BETWEEN ?2 AND ?3
+      WHERE v.company_id=?1 AND v.annulled_at IS NULL AND ${VISIT_DAY} BETWEEN ?2 AND ?3
       GROUP BY g.id,g.name`,
     daily:`SELECT ${VISIT_DAY} AS day,
       SUM(CASE WHEN ${COMPLETED} THEN 1 ELSE 0 END) AS completed,
@@ -117,6 +120,6 @@ export function aggregatePerformanceQueries(){
       SELECT r.promoter_id AS id FROM routes r JOIN route_stops rs ON rs.route_id=r.id AND rs.removed_at IS NULL
         WHERE r.company_id=?1 AND r.route_date BETWEEN ?2 AND ?3
       UNION
-      SELECT v.promoter_id FROM visits v WHERE v.company_id=?1 AND ${VISIT_DAY} BETWEEN ?2 AND ?3)`,
+      SELECT v.promoter_id FROM visits v WHERE v.company_id=?1 AND v.annulled_at IS NULL AND ${VISIT_DAY} BETWEEN ?2 AND ?3)`,
   };
 }

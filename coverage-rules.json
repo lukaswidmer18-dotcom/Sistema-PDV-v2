@@ -64,6 +64,10 @@
     { "file": "src/visit-list-filters.ts", "area": "Visita e validadores" },
     { "file": "src/visit-filters-model.ts", "area": "Visita e validadores" },
     { "file": "src/visit-detail-routes.ts", "area": "Visita e validadores" },
+    { "file": "src/visit-force-close.ts", "area": "Visita e validadores" },
+    { "file": "src/visit-annul.ts", "area": "Visita e validadores" },
+    { "file": "src/missed-stops.ts", "area": "Visita e validadores" },
+    { "file": "src/missed-stops-model.ts", "area": "Visita e validadores" },
     { "file": "src/persisted-filters.ts", "area": "Rotas de sessão, cadastros e Master" },
 
     { "file": "src/device-binding.ts", "area": "Liberação do Aparelho" },

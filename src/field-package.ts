@@ -27,8 +27,9 @@ export type FieldVisit = {
   incomplete_reason?: string | null;
   /** Dia da Visita no fuso da Região, gravado pelo servidor; pode faltar em Visitas antigas. */
   local_date?: string | null;
-  /** Hoje o pacote não envia este campo; se vier preenchido, a Visita anulada não conta como concluída. */
+  /** Visita anulada pelo Admin: não conta como concluída, e o Promotor lê o motivo (ticket 14). */
   annulled_at?: string | null;
+  annulment_reason?: string | null;
   start_latitude?: number | null;
   start_longitude?: number | null;
   start_accuracy?: number | null;

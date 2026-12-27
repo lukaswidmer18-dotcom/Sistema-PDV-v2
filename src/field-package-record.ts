@@ -96,7 +96,7 @@ export async function loadPackageStops(db: D1Database, companyId: string, pack: 
   const route = pack.routes.find((entry) => entry.routeDate === routeDate);
   if (!route) return { routeId: null, revisionId: null, stops: [] };
   const rows = await db.prepare(`SELECT rs.id AS route_stop_id,rs.pdv_id,p.name AS pdv_name,
-      EXISTS (SELECT 1 FROM visits v WHERE v.route_stop_id=rs.id AND v.status='COMPLETED') AS completed
+      EXISTS (SELECT 1 FROM visits v WHERE v.route_stop_id=rs.id AND v.status='COMPLETED' AND v.annulled_at IS NULL) AS completed
     FROM route_revisions rv JOIN json_each(rv.stops_json) je
     JOIN route_stops rs ON rs.route_id=rv.route_id AND rs.pdv_id=je.value
     JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=?1

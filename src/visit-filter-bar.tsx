@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { visitStatusLabel } from "./app-helpers";
 import { hasActiveVisitFilters, visitFiltersProblem, type VisitFilterState } from "./visit-filters-model";
-import { VISIT_STATUSES } from "./visit-list-filters";
+import { VISIT_FILTER_STATUSES } from "./visit-list-filters";
 import "./visit-filter-bar.css";
 
 export type PromoterOption = { id: string; name: string };
@@ -56,7 +56,7 @@ export function VisitFilterBar({ filters, promoters, onChange, onClear }: VisitF
         Situação
         <select value={filters.status} onChange={(event) => onChange({ status: event.target.value as VisitFilterState["status"] })}>
           <option value="">Todas</option>
-          {VISIT_STATUSES.map((status) => (
+          {VISIT_FILTER_STATUSES.map((status) => (
             <option key={status} value={status}>
               {visitStatusLabel(status)}
             </option>

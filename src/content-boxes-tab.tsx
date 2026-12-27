@@ -66,7 +66,7 @@ export function ContentBoxesTab({ options }: { options: ContentOptions }) {
         ) : null}
       </div>
       {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
-      {opened ? <VisitDetailPanel visit={opened} onClose={() => setOpened(null)} /> : null}
+      {opened ? <VisitDetailPanel visit={opened} onClose={() => setOpened(null)} onChanged={state.reload} /> : null}
     </>
   );
 }

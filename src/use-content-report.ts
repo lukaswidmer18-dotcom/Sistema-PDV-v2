@@ -39,6 +39,7 @@ export function useContentReport<F extends ContentFilters<string>, R>(config: Co
   const [error, setError] = useState(initial.error);
   const [report, setReport] = useState<R | null>(null);
   const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
   const { tab, endpoint, spec, toParams } = config;
 
   // O recorte vive no endereço: copiar o link e abrir de novo reabre a tela com os mesmos filtros.
@@ -58,7 +59,12 @@ export function useContentReport<F extends ContentFilters<string>, R>(config: Co
       .catch((cause) => { if (current) { setReport(null); setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório"); } })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [endpoint, filters, search]);
+  }, [endpoint, filters, search, revision]);
+
+  /** Refaz a consulta com os mesmos filtros: uma Visita mudou pelo detalhe aberto. */
+  function reload() {
+    setRevision((previous) => previous + 1);
+  }
 
   function change(patch: Partial<F>) {
     setFilters((previous) => ({ ...previous, page: 1, ...patch }));
@@ -91,5 +97,5 @@ export function useContentReport<F extends ContentFilters<string>, R>(config: Co
     setFilters((previous) => ({ ...previous, page }));
   }
 
-  return { today, filters, draft, setDraft, error, setError, report, loading, change, applyShortcut, submit, sortBy, switchView, goToPage };
+  return { today, filters, draft, setDraft, error, setError, report, loading, reload, change, applyShortcut, submit, sortBy, switchView, goToPage };
 }

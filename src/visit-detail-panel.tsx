@@ -11,10 +11,11 @@ const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module)
 export type VisitDetailTarget = { id: string; pdv_name: string; promoter_name: string; started_at: string | null };
 
 /** Detalhe de uma Visita para Admin e Supervisor: registros dos formulários, Nota e fotos. Usado pela tela Visitas e pelos relatórios de Conteúdo. */
-export function VisitDetailPanel({ visit, onClose }: { visit: VisitDetailTarget; onClose: () => void }) {
+export function VisitDetailPanel({ visit, onClose, onChanged }: { visit: VisitDetailTarget; onClose: () => void; onChanged?: () => void }) {
   const [records, setRecords] = useState<FieldPackage["formRecords"]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
   const panel = useRef<HTMLElement>(null);
   // O detalhe abre abaixo de listas compridas: sem rolar até ele, o clique parece não fazer nada.
   useEffect(() => {
@@ -52,7 +53,7 @@ export function VisitDetailPanel({ visit, onClose }: { visit: VisitDetailTarget;
           Fechar
         </button>
       </div>
-      <VisitInfo visitId={visit.id} />
+      <VisitInfo visitId={visit.id} onChanged={() => { setRevision((previous) => previous + 1); onChanged?.(); }} />
       {loading ? (
         <div className="visits-table-skeleton" aria-label="Carregando registros">
           <span className="skeleton-line" />
@@ -105,7 +106,7 @@ export function VisitDetailPanel({ visit, onClose }: { visit: VisitDetailTarget;
           </div>
         }
       >
-        <VisitScorePanel visitId={visit.id} />
+        <VisitScorePanel key={revision} visitId={visit.id} />
       </Suspense>
       <Suspense
         fallback={

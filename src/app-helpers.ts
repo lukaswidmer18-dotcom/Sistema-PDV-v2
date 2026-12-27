@@ -43,6 +43,8 @@ export function visitStatusLabel(status: string) {
         ? "Incompleta"
         : status === "NOT_ATTENDED"
           ? "Não visitada"
+          : status === "ANNULLED"
+            ? "Anulada"
           : status;
 }
 

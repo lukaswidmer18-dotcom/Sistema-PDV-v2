@@ -1,4 +1,4 @@
-import { VISIT_STATUSES, type VisitStatus } from "./visit-list-filters";
+import { VISIT_FILTER_STATUSES, type VisitFilterStatus } from "./visit-list-filters";
 
 /** Filtros e página da tela Visitas do painel (o que se guarda entre aberturas e o que vira consulta em `GET /api/visits`). */
 
@@ -8,7 +8,7 @@ export interface VisitFilterState {
   readonly from: string;
   readonly to: string;
   readonly promoterId: string;
-  readonly status: VisitStatus | "";
+  readonly status: VisitFilterStatus | "";
   readonly q: string;
   readonly page: number;
 }
@@ -27,7 +27,8 @@ export function visitFiltersProblem(state: VisitFilterState): string {
 }
 
 export function visitsQuery(state: VisitFilterState): string {
-  const params = new URLSearchParams({ page: String(state.page), pageSize: String(VISITS_PAGE_SIZE) });
+  // `missedStops`: a tela também lista a parada de Rota encerrada sem Visita, como "Não visitada".
+  const params = new URLSearchParams({ page: String(state.page), pageSize: String(VISITS_PAGE_SIZE), missedStops: "1" });
   const optional: Array<[string, string]> = [["from", state.from], ["to", state.to], ["promoterId", state.promoterId], ["status", state.status], ["q", state.q.trim()]];
   for (const [name, value] of optional) if (value) params.set(name, value);
   return `/api/visits?${params.toString()}`;
@@ -42,7 +43,7 @@ export function parseStoredVisitFilters(raw: unknown): VisitFilterState | null {
   const { from, to, promoterId, status, q, page } = raw as Record<string, unknown>;
   if (!isText(from) || !isText(to) || !isText(promoterId) || !isText(status) || !isText(q)) return null;
   if ((from && !DAY.test(from)) || (to && !DAY.test(to))) return null;
-  if (status && !(VISIT_STATUSES as readonly string[]).includes(status)) return null;
+  if (status && !(VISIT_FILTER_STATUSES as readonly string[]).includes(status)) return null;
   if (typeof page !== "number" || !Number.isInteger(page) || page < 1 || page > 100_000) return null;
-  return { from, to, promoterId: promoterId.slice(0, 80), status: status as VisitStatus | "", q: q.slice(0, 80), page };
+  return { from, to, promoterId: promoterId.slice(0, 80), status: status as VisitFilterStatus | "", q: q.slice(0, 80), page };
 }

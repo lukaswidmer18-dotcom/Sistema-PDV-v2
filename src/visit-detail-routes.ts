@@ -5,7 +5,8 @@
 import { Hono, type Context } from "hono";
 import { isCompanySwitchOn } from "./company-switches";
 import { accessContext, recordLocationAccess } from "./gps-access";
-import { supervisorRegion } from "./review-queue";
+import { SUPPORT_RESOLVER_NAME, supervisorRegion } from "./review-queue";
+import { ANNULLED_FLAG_REASON } from "./visit-annul";
 import { START_REVIEW_REASONS, type StartJustificationKind } from "./route-order";
 
 export type VisitPosition = { latitude: number; longitude: number; accuracy: number | null };
@@ -24,6 +25,12 @@ export type VisitDetail = {
   sequence_justification: string | null;
   sequence_mark: StartJustificationKind | null;
   location: { start: VisitPosition | null; end: VisitPosition | null } | null;
+  /** Só o Admin encerra, e só Visita em andamento (ticket 13). */
+  can_force_close: boolean;
+  /** Só o Admin anula, e só Visita encerrada e não anulada (ticket 14). */
+  can_annul: boolean;
+  annulment_reason: string | null;
+  annulled_by_name: string | null;
 };
 
 /**
@@ -43,7 +50,7 @@ export interface VisitDetailRouteDeps<E extends VisitDetailEnv> {
   roleIsAdmin: (role: never) => boolean;
 }
 
-type Row = Omit<VisitDetail, "location"> & {
+type Row = Omit<VisitDetail, "location" | "can_force_close" | "can_annul"> & {
   promoter_id: string;
   region_id: string | null;
   start_latitude: number | null;
@@ -69,7 +76,10 @@ export function createVisitDetailRoutes<E extends VisitDetailEnv>(deps: VisitDet
     const admin = isAdmin(actor.role);
     if (!admin && actor.role !== "supervisor") return c.json({ error: "Sem permissão" }, 403);
     const db = deps.operationDatabase(c);
-    const row = await db.prepare(`SELECT v.id,v.status,v.promoter_id,v.started_at,v.completed_at,v.annulled_at,v.boxes_generated,v.incomplete_reason,v.sequence_justification,
+    const row = await db.prepare(`SELECT v.id,v.status,v.promoter_id,v.started_at,v.completed_at,v.annulled_at,v.annulment_reason,v.boxes_generated,v.incomplete_reason,v.sequence_justification,
+        (SELECT CASE WHEN f.resolved_support_session_id IS NOT NULL THEN '${SUPPORT_RESOLVER_NAME}' ELSE a.username END
+          FROM visit_review_flags f LEFT JOIN users a ON a.id=f.resolved_by AND a.company_id=f.company_id
+          WHERE f.company_id=v.company_id AND f.visit_id=v.id AND f.reason='${ANNULLED_FLAG_REASON}') AS annulled_by_name,
         v.start_latitude,v.start_longitude,v.start_accuracy,v.end_latitude,v.end_longitude,v.end_accuracy,
         u.username AS promoter_name,p.name AS pdv_name,p.clifor,COALESCE(j.region_id,u.region_id) AS region_id,
         ${SEQUENCE_MARK_SQL}
@@ -93,7 +103,9 @@ export function createVisitDetailRoutes<E extends VisitDetailEnv>(deps: VisitDet
     if (showLocation) {
       await recordLocationAccess(db, { companyId: actor.company_id, viewerId: actor.id, subjectIds: [promoterId], context: accessContext(actor.support_master_id) });
     }
-    const detail: VisitDetail = { ...visit, location: showLocation ? { start, end } : null };
+    const canForceClose = admin && visit.status === "IN_PROGRESS" && !visit.annulled_at;
+    const canAnnul = admin && (visit.status === "COMPLETED" || visit.status === "INCOMPLETE") && !visit.annulled_at;
+    const detail: VisitDetail = { ...visit, location: showLocation ? { start, end } : null, can_force_close: canForceClose, can_annul: canAnnul };
     return c.json({ visit: detail }, 200, PRIVATE);
   });
 
