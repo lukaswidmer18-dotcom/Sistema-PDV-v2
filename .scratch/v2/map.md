@@ -68,6 +68,7 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 - Decidir o que o código assumiu em 12/12/2026: padrão de 7 dias de envio ao desvincular Aparelho, Supervisor sem vínculo de Aparelho, retenção para Empresa suspensa, Admin Terceiro nas novas telas (montar Rota já decidido em 22/12/2026: interruptor do Admin da Empresa, ticket 05), limite de 5.000 linhas na planilha (lista completa no roteiro de homologação).
 - Exigir MFA no login Master antes de usar a Central com dados reais.
 - [Passkey](issues/33-passkey.md) (digital ou rosto para entrar mais rápido; pedido em 26/12/2026): revê o item 6 do ticket 24. Falta decidir o domínio definitivo, os perfis e a reserva.
+- [Recuperação de senha por e-mail](issues/34-recuperacao-de-senha-por-email.md) (decidido em 27/12/2026): e-mail obrigatório para Admin, Diretoria e Supervisor e opcional para o Promotor; link de recuperação para quem tem e-mail, Admin para quem não tem. Revê os itens 1, 8 e 9 do ticket 24 e o item 11 do ticket 25. Falta o domínio (ticket 18) e o provedor de envio.
 
 ## Próximos passos
 
