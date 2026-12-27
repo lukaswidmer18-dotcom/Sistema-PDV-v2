@@ -46,6 +46,9 @@ h3 { margin-bottom: 8px; font-size: 1.1rem; }
 .company-switch span, .company-switch small { color: var(--pdv-ink-soft); }
 .company-switch strong { font-size: .9rem; }
 .sidebar nav { display: grid; gap: 3px; overflow: auto; }
+.nav-badge { margin-left: auto; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--pdv-danger-bg); color: var(--pdv-danger-text); font-size: .72rem; font-style: normal; font-weight: 800; line-height: 1.6; text-align: center; }
+.bottom-nav button { position: relative; }
+.bottom-nav .nav-badge { position: absolute; top: -4px; left: calc(50% + 4px); }
 .nav-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 38px; padding: 7px 10px; border: 0; color: var(--pdv-ink); background: transparent; text-align: left; font-size: .88rem; font-weight: 700; }
 .nav-item span { display: grid; width: 24px; height: 24px; place-items: center; border: 2px solid var(--pdv-line); background: var(--pdv-bg); font-size: .8rem; }
 .nav-item.active { background: var(--pdv-ink); color: var(--pdv-bg); }

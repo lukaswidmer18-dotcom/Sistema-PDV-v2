@@ -43,6 +43,7 @@ export type Screen =
   | "Planejador"
   | "Agentes"
   | "Conteúdo"
+  | "Pendências"
   | "Degustação"
   | "Auditoria"
   | "Importar planilhas";

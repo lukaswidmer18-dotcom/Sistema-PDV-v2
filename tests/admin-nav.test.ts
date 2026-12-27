@@ -17,12 +17,17 @@ describe("menu do painel por perfil", () => {
   });
 
   it("Supervisor vê Conteúdo, sem GPS nem Cadastros", () => {
-    expect(labels("supervisor")).toEqual(["Resumo", "Visitas", "Revisão", "Justificativas", "Desempenho", "PDVs em atraso", "Conteúdo"]);
+    expect(labels("supervisor")).toEqual(["Resumo", "Pendências", "Visitas", "Revisão", "Justificativas", "Desempenho", "PDVs em atraso", "Conteúdo"]);
   });
 
   it("Admin e Supervisor veem Justificativas; a Diretoria não", () => {
     for (const role of ["admin", "admin_terceiro", "supervisor"] as const) expect(labels(role)).toContain("Justificativas");
     expect(labels("diretoria")).not.toContain("Justificativas");
+  });
+
+  it("Admin e Supervisor veem Pendências; a Diretoria não", () => {
+    for (const role of ["admin", "admin_terceiro", "supervisor"] as const) expect(labels(role)).toContain("Pendências");
+    expect(labels("diretoria")).not.toContain("Pendências");
   });
 
   it("Diretoria não vê Conteúdo, Visitas nem Revisão", () => {

@@ -5,17 +5,18 @@
  */
 import { useEffect, useState } from "react";
 import { describeApiError, requestJson } from "./api-client";
-import { FACADE_LABEL, activeAnswerItems, activePhotoItems, describeAnswer, type ChecklistItemView, type ServerPhoto, type VisitPhotosSnapshot } from "./visit-photos-model";
+import { PhotoLightbox } from "./photo-lightbox";
+import { FACADE_LABEL, activeAnswerItems, activePhotoItems, describeAnswer, galleryPhotos, type ChecklistItemView, type ServerPhoto, type VisitPhotosSnapshot } from "./visit-photos-model";
 import "./visit-checklist.css";
 
 const capturedAt = (value: string) => new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
-function PhotoGrid({ visitId, label, photos }: { visitId: string; label: string; photos: ServerPhoto[] }) {
+function PhotoGrid({ visitId, label, photos, onOpen }: { visitId: string; label: string; photos: ServerPhoto[]; onOpen: (photoId: string) => void }) {
   if (!photos.length) return <p className="form-note">Nenhuma foto enviada.</p>;
   return <ul className="vs-thumbs">{photos.map((photo, index) => <li className="vs-thumb" key={photo.id}>
-    <a href={`/api/visits/${visitId}/photos/${photo.id}`} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${label}, foto ${index + 1}, em tamanho original`}>
+    <button className="vs-thumb-open" type="button" aria-label={`Ampliar ${label}, foto ${index + 1}`} onClick={() => onOpen(photo.id)}>
       <img src={`/api/visits/${visitId}/photos/${photo.id}`} alt={`${label}, foto ${index + 1}`} loading="lazy" decoding="async" />
-    </a>
+    </button>
     <span className="vs-thumb-state">{capturedAt(photo.capturedAt)}</span>
   </li>)}</ul>;
 }
@@ -33,13 +34,15 @@ function answerLimitsText(item: ChecklistItemView): string {
   return `${required ? "Obrigatório" : "Opcional"} · ${kind}${item.photo_required === true || item.photo_required === 1 ? " · exige foto" : ""}`;
 }
 
-export function VisitPhotosPanel({ visitId }: { visitId: string }) {
+export function VisitPhotosPanel({ visitId, context }: { visitId: string; context?: string }) {
   const [snapshot, setSnapshot] = useState<VisitPhotosSnapshot | null>(null);
   const [error, setError] = useState("");
+  const [zoomed, setZoomed] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
     setSnapshot(null);
     setError("");
+    setZoomed(null);
     requestJson<VisitPhotosSnapshot>(`/api/visits/${visitId}/photos`)
       .then((data) => { if (current) setSnapshot(data); })
       .catch((cause) => { if (current) setError(describeApiError(cause, "Não foi possível carregar as fotos desta Visita.")); });
@@ -61,7 +64,7 @@ export function VisitPhotosPanel({ visitId }: { visitId: string }) {
     <p className="form-note">{snapshot.checklist ? `Checklist versão ${snapshot.checklist.version} fixada nesta Visita.` : "Esta Visita não tem checklist publicado (iniciada antes da primeira publicação)."}</p>
     <section className="vs-step" aria-label={FACADE_LABEL}>
       <header className="vs-step-head"><div><h4>{FACADE_LABEL}</h4><p>{facade.length ? "Enviada" : snapshot.checklist ? "Não enviada" : "Opcional nesta Visita"}</p></div><span className="vs-progress">{facade.length}/1</span></header>
-      <PhotoGrid visitId={visitId} label={FACADE_LABEL} photos={facade} />
+      <PhotoGrid onOpen={setZoomed} visitId={visitId} label={FACADE_LABEL} photos={facade} />
     </section>
     {ordered.map((item) => {
       if (item.answer_type !== "photo") {
@@ -70,18 +73,19 @@ export function VisitPhotosPanel({ visitId }: { visitId: string }) {
           <header className="vs-step-head"><div><h4>{item.label}</h4><p>{answerLimitsText(item)}</p></div><span className="vs-progress">{answered && item.answer_type !== "yes_no" ? "Respondido" : answered ? describeAnswer(answers.get(item.id)) : "Sem resposta"}</span></header>
           {answered && item.answer_type !== "yes_no" ? <p className="vs-answer-text">{describeAnswer(answers.get(item.id))}</p> : null}
           {item.photo_required === true || item.photo_required === 1
-            ? <PhotoGrid visitId={visitId} label={`Foto da resposta de ${item.label}`} photos={snapshot.photos.filter((photo) => photo.kind === "checklist" && photo.checklistItemId === item.id)} />
+            ? <PhotoGrid onOpen={setZoomed} visitId={visitId} label={`Foto da resposta de ${item.label}`} photos={snapshot.photos.filter((photo) => photo.kind === "checklist" && photo.checklistItemId === item.id)} />
             : null}
         </section>;
       }
       const photos = snapshot.photos.filter((photo) => photo.kind === "checklist" && photo.checklistItemId === item.id);
       return <section className="vs-step" key={item.id} aria-label={item.label}>
         <header className="vs-step-head"><div><h4>{item.label}</h4><p>{limitsText(item)}</p></div><span className="vs-progress">{photos.length} {photos.length === 1 ? "foto" : "fotos"}</span></header>
-        <PhotoGrid visitId={visitId} label={item.label} photos={photos} />
+        <PhotoGrid onOpen={setZoomed} visitId={visitId} label={item.label} photos={photos} />
       </section>;
     })}
-    {others.length ? <section className="vs-step" aria-label="Fotos de itens desativados"><header className="vs-step-head"><div><h4>Itens desativados depois do envio</h4></div><span className="vs-progress">{others.length}</span></header><PhotoGrid visitId={visitId} label="Foto de item desativado" photos={others} /></section> : null}
+    {others.length ? <section className="vs-step" aria-label="Fotos de itens desativados"><header className="vs-step-head"><div><h4>Itens desativados depois do envio</h4></div><span className="vs-progress">{others.length}</span></header><PhotoGrid onOpen={setZoomed} visitId={visitId} label="Foto de item desativado" photos={others} /></section> : null}
     {(snapshot.expiredPhotos?.length ?? 0) > 0 ? <p className="form-note" role="status">{snapshot.expiredPhotos!.length} {snapshot.expiredPhotos!.length === 1 ? "foto expirada" : "fotos expiradas"}: as fotos são guardadas por 12 meses e depois saem do armazenamento (o registro fica).</p> : null}
     {snapshot.removedCount > 0 ? <p className="form-note">{snapshot.removedCount} {snapshot.removedCount === 1 ? "foto foi removida" : "fotos foram removidas"} pelo Promotor durante a Visita (o registro da remoção fica guardado).</p> : null}
+    {zoomed ? <PhotoLightbox visitId={visitId} photos={galleryPhotos(snapshot)} startId={zoomed} context={context} formatTime={capturedAt} onClose={() => setZoomed(null)} /> : null}
   </div>;
 }

@@ -1,0 +1,22 @@
+.pending-refresh { min-height: 44px; }
+.pending-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 0 0 20px; padding: 0; list-style: none; }
+.pending-grid li { display: flex; }
+.pending-card { display: grid; align-content: start; gap: 4px; width: 100%; min-height: 116px; padding: 16px; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-md); background: var(--pdv-card); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-shadow); color: var(--pdv-ink); font: inherit; text-align: left; cursor: pointer; }
+.pending-card strong { font-size: 2rem; line-height: 1; }
+.pending-card span { font-weight: 800; }
+.pending-card small { color: var(--pdv-ink-soft); }
+.pending-card.is-empty strong { color: var(--pdv-ink-soft); }
+.pending-card.is-urgent { background: var(--pdv-danger-bg); color: var(--pdv-danger-text); }
+.pending-card.is-urgent small { color: var(--pdv-danger-text); }
+.pending-card.is-open { box-shadow: none; transform: translate(var(--pdv-sh-sm), var(--pdv-sh-sm)); background: var(--pdv-primary-soft); }
+.pending-card:focus-visible { outline: 3px solid var(--pdv-focus); outline-offset: 2px; }
+.pending-detail { min-height: 0; }
+.pending-detail header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.pending-detail header h3 { margin: 0; }
+.pending-detail button { min-height: 44px; }
+.pending-items { display: grid; margin: 0; padding: 0; list-style: none; }
+.pending-items li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--pdv-line-soft); }
+.pending-items span { color: var(--pdv-ink-soft); }
+.pending-items time { margin-left: auto; color: var(--pdv-ink-soft); font-variant-numeric: tabular-nums; }
+.pending-loading { margin: 0 0 4px; font-size: .85rem; color: var(--pdv-ink-soft); }
+.pending-pages { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; }

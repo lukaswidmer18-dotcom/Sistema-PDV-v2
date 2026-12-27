@@ -20,10 +20,10 @@ describe("modelo dos filtros de Visitas", () => {
   });
 
   it("monta a consulta só com o que está preenchido", () => {
-    expect(visitsQuery(EMPTY_VISIT_FILTERS)).toBe(`/api/visits?audit=1&page=1&pageSize=${VISITS_PAGE_SIZE}`);
+    expect(visitsQuery(EMPTY_VISIT_FILTERS)).toBe(`/api/visits?page=1&pageSize=${VISITS_PAGE_SIZE}`);
     const query = visitsQuery({ from: "2026-12-01", to: "2026-12-15", promoterId: "u 1", status: "COMPLETED", q: " Mercado & Cia ", page: 2 });
     const params = new URL(query, "https://x.test").searchParams;
-    expect(Object.fromEntries(params)).toEqual({ audit: "1", page: "2", pageSize: String(VISITS_PAGE_SIZE), from: "2026-12-01", to: "2026-12-15", promoterId: "u 1", status: "COMPLETED", q: "Mercado & Cia" });
+    expect(Object.fromEntries(params)).toEqual({ page: "2", pageSize: String(VISITS_PAGE_SIZE), from: "2026-12-01", to: "2026-12-15", promoterId: "u 1", status: "COMPLETED", q: "Mercado & Cia" });
   });
 
   it("aponta período invertido antes de pedir ao servidor", () => {

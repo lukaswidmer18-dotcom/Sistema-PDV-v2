@@ -7,6 +7,7 @@ import {
   Compass,
   Scale,
   CheckCircle2,
+  ClipboardList,
   FileSpreadsheet,
   FileText,
   LayoutDashboard,
@@ -24,6 +25,7 @@ import {
 
 export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; group: string }> = [
   { label: "Resumo", icon: LayoutDashboard, group: "Visão geral" },
+  { label: "Pendências", icon: ClipboardList, group: "Visão geral" },
   { label: "Agentes", icon: Bot, group: "Visão geral" },
   { label: "Rotas", icon: Route, group: "Operação de campo" },
   { label: "Visitas", icon: CheckCircle2, group: "Operação de campo" },
@@ -48,7 +50,7 @@ export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; grou
 ];
 
 const DIRECTORATE_SCREENS: readonly Screen[] = ["Resumo", "Desempenho", "PDVs em atraso", "Auditoria"];
-const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Visitas", "Revisão", "Justificativas", "Desempenho", "PDVs em atraso", "Conteúdo"];
+const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Pendências", "Visitas", "Revisão", "Justificativas", "Desempenho", "PDVs em atraso", "Conteúdo"];
 
 /** Itens do menu de cada perfil. A Diretoria não tem Conteúdo; o Supervisor tem, só nas Regiões dele (o servidor limita os dados). */
 export function visibleNavItems(role: Role): typeof navItems {

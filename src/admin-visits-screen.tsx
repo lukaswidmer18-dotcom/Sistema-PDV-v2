@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { type Visit } from "./app-types";
-import { formatDate, requestJson, visitStatusLabel } from "./app-helpers";
+import { formatDate, requestJson, sequenceMarkLabel, visitStatusLabel } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { AdminLunchPanel } from "./admin-lunch-panel";
 import { VisitDetailPanel } from "./visit-detail-panel";
@@ -96,7 +96,6 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
                 <th>Status</th>
                 <th>Caixas</th>
                 <th>Motivo</th>
-                <th>Posição final</th>
                 <th>Ações</th>
               </tr>
             </thead>
@@ -107,6 +106,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
                   <td>
                     {row.pdv_name}
                     <small>{row.clifor}</small>
+                    {row.sequence_mark ? <span className="status-chip visit-sequence-chip">{sequenceMarkLabel(row.sequence_mark)}</span> : null}
                   </td>
                   <td>{formatDate(row.started_at)}</td>
                   <td>{formatDate(row.completed_at)}</td>
@@ -116,15 +116,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
                   <td>{row.boxes_generated ?? "—"}</td>
                   <td>{row.incomplete_reason || "—"}</td>
                   <td>
-                    {row.end_latitude != null && row.end_longitude != null
-                      ? row.end_latitude.toFixed(5) +
-                        ", " +
-                        row.end_longitude.toFixed(5) +
-                        (row.end_accuracy == null ? "" : " (±" + Math.round(row.end_accuracy) + " m)")
-                      : "—"}
-                  </td>
-                  <td>
-                    <button className="ghost-button" type="button" onClick={() => setSelected(row)}>
+                    <button className="ghost-button" type="button" onClick={() => setSelected({ ...row })}>
                       Detalhes
                     </button>
                   </td>

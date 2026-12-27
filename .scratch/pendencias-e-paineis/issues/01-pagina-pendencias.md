@@ -6,7 +6,7 @@ Tipos do Admin: Visitas a revisar, Justificativas pendentes de Região sem Super
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** implementado em 27/12/2026; falta o aceite do dono do produto e a conferência da tela no navegador
 
 - [ ] O Admin abre a Pendências e vê um contador por tipo cujo dado já existe (por exemplo Visitas a revisar, Liberação de Aparelho pedida, Degustações pendentes, Jornadas encerradas pelo sistema, Promotores sem Rota amanhã, PDVs sem coordenada), e clicar num contador abre a lista já filtrada.
 - [ ] A Degustação pendente de data vencida aparece em destaque, separada das demais.
@@ -17,3 +17,14 @@ Tipos do Admin: Visitas a revisar, Justificativas pendentes de Região sem Super
 - [ ] Nenhum item cita horas trabalhadas, atraso de entrada, ranking nem a palavra "suspeita".
 - [ ] Teste de API: a Empresa A nunca vê contagem nem item da Empresa B; o Supervisor não vê Região de outro Supervisor; os contadores batem com os dados semeados.
 - [ ] A navegação do painel ganha a entrada Pendências, protegida por perfil, sem cair em "em preparação".
+
+## Notas da implementação
+
+- O contador abre a lista na própria página, com a mesma regra da contagem, e um botão leva à tela quando ela existe. Jornadas encerradas pelo sistema e recusas de sincronização não têm tela própria.
+- Justificativa, Repetição, termo e recusas de sincronização já têm dado e entraram. "Fila parada há mais de 7 dias" ficou de fora: a fila vive no aparelho e o servidor não a vê.
+- **Revisão do aceite:** o número de Promotores com envio pendente não é mostrado. O ticket previa zero enquanto a fila offline não existisse; ela existe e o servidor não sabe contar, então um zero enganaria. A tela avisa que só mostra o que foi sincronizado.
+- Jornadas encerradas pelo sistema e recusas não têm "resolvido": contam os últimos 7 dias (`PENDING_RECENT_DAYS`).
+- "Amanhã" segue o fuso da Região de cada Promotor; Dia sem Rota não é falta; Rota apagada ou sem parada ativa conta como sem Rota.
+- O Admin conta só as Justificativas de Região sem Supervisor ativo; a tela Justificativas continua mostrando todas.
+- O Supervisor vê os pedidos de Liberação de Aparelho na lista, sem botão: a tela Aparelhos é do Admin.
+- A rotina agendada só roda na homologação (`cloudflare.config.ts`): em produção a Jornada esquecida não é encerrada sozinha, e o contador fica em zero.

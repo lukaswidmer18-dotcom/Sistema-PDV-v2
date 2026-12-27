@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ErrorNotice, EmptyState } from "./app-shared";
 import { VisitDetailPanel, type VisitDetailTarget } from "./visit-detail-panel";
 import { dataUntilText } from "./content-report-domain";
@@ -42,9 +42,6 @@ export function ContentPhotoTab({ options }: { options: ContentOptions }) {
   const { filters, report, loading, change } = state;
   const [opened, setOpened] = useState<VisitDetailTarget | null>(null);
   const facade = filters.kind === "facade";
-  const detail = useRef<HTMLDivElement>(null);
-  // A galeria é alta: sem rolar até o detalhe, "Ver Visita" parece não fazer nada.
-  useEffect(() => { if (opened) detail.current?.scrollIntoView({ block: "start" }); }, [opened]);
 
   return (
     <>
@@ -83,7 +80,7 @@ export function ContentPhotoTab({ options }: { options: ContentOptions }) {
         <EmptyState title="Nenhuma foto no período" description="Nenhuma foto recebida neste período e com estes filtros." />
       ) : null}
       {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
-      {opened ? <div ref={detail}><VisitDetailPanel visit={opened} onClose={() => setOpened(null)} /></div> : null}
+      {opened ? <VisitDetailPanel visit={opened} onClose={() => setOpened(null)} /> : null}
     </>
   );
 }
