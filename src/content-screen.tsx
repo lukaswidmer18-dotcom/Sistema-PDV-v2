@@ -3,13 +3,14 @@ import { FileText } from "lucide-react";
 import { requestJson } from "./app-helpers";
 import { ErrorNotice, PanelHeading } from "./app-shared";
 import { ContentBoxesTab } from "./content-boxes-tab";
+import { ContentPriceTab } from "./content-price-tab";
 import { EMPTY_OPTIONS, type ContentOptions } from "./content-report-parts";
 import { ContentStockoutTab } from "./content-stockout-tab";
 import { ContentValidityTab } from "./content-validity-tab";
 import "./content-screen.css";
 
-type TabKey = "caixas" | "validade" | "ruptura";
-const TABS: ReadonlyArray<{ key: TabKey; label: string }> = [{ key: "caixas", label: "Caixas abertas" }, { key: "validade", label: "Validade" }, { key: "ruptura", label: "Ruptura" }];
+type TabKey = "caixas" | "validade" | "ruptura" | "preco";
+const TABS: ReadonlyArray<{ key: TabKey; label: string }> = [{ key: "caixas", label: "Caixas abertas" }, { key: "validade", label: "Validade" }, { key: "ruptura", label: "Ruptura" }, { key: "preco", label: "Preço" }];
 /** Filtros que valem para qualquer aba e por isso seguem junto quando a pessoa troca de aba. */
 const SHARED_PARAMS = ["from", "to", "regionId", "promoterId", "pdvId", "productId", "q", "situation"];
 
@@ -55,6 +56,7 @@ export function ContentScreen() {
       {tab === "caixas" ? <ContentBoxesTab key="caixas" options={options} /> : null}
       {tab === "validade" ? <ContentValidityTab key="validade" options={options} /> : null}
       {tab === "ruptura" ? <ContentStockoutTab key="ruptura" options={options} /> : null}
+      {tab === "preco" ? <ContentPriceTab key="preco" options={options} /> : null}
     </section>
   );
 }
