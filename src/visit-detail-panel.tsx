@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { type FieldPackage } from "./field-package";
 import { formatCurrency, formatDate, requestJson } from "./app-helpers";
 import { VisitScorePanel } from "./app-shared";
 import { formSections } from "./form-fields-model";
+import { VisitInfo } from "./visit-info";
+import "./visit-detail.css";
 
 const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
 
@@ -13,6 +15,11 @@ export function VisitDetailPanel({ visit, onClose }: { visit: VisitDetailTarget;
   const [records, setRecords] = useState<FieldPackage["formRecords"]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const panel = useRef<HTMLElement>(null);
+  // O detalhe abre abaixo de listas compridas: sem rolar até ele, o clique parece não fazer nada.
+  useEffect(() => {
+    panel.current?.scrollIntoView({ block: "start" });
+  }, [visit]);
   useEffect(() => {
     let current = true;
     setLoading(true);
@@ -32,7 +39,7 @@ export function VisitDetailPanel({ visit, onClose }: { visit: VisitDetailTarget;
     };
   }, [visit.id]);
   return (
-    <section className="visit-detail" aria-label={`Registros da visita em ${visit.pdv_name}`}>
+    <section ref={panel} className="visit-detail" aria-label={`Registros da visita em ${visit.pdv_name}`}>
       <div className="visit-detail-head">
         <div>
           <p className="eyebrow">Registros da visita</p>
@@ -45,6 +52,7 @@ export function VisitDetailPanel({ visit, onClose }: { visit: VisitDetailTarget;
           Fechar
         </button>
       </div>
+      <VisitInfo visitId={visit.id} />
       {loading ? (
         <div className="visits-table-skeleton" aria-label="Carregando registros">
           <span className="skeleton-line" />
@@ -106,7 +114,7 @@ export function VisitDetailPanel({ visit, onClose }: { visit: VisitDetailTarget;
           </div>
         }
       >
-        <VisitPhotosPanel visitId={visit.id} />
+        <VisitPhotosPanel visitId={visit.id} context={`${visit.pdv_name} · ${visit.promoter_name}`} />
       </Suspense>
     </section>
   );

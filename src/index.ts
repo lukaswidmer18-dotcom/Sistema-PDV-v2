@@ -61,6 +61,8 @@ import { bindAfterPasswordChange, currentDeviceState, gateDeviceLogin, syncOnlyN
 import { loadScoreConfig, scoreCompletedVisitSafely } from "./execution-score-storage";
 import { createScoreRoutes } from "./score-routes";
 import { createContentRoutes } from "./content-routes";
+import { createPendingRoutes } from "./pending-routes";
+import { createVisitDetailRoutes, SEQUENCE_MARK_SQL } from "./visit-detail-routes";
 import { createRouteRevisionRoutes } from "./route-revision-routes";
 import { createRepetitionRoutes } from "./route-repetition-routes";
 import { createDayOffRoutes } from "./route-day-off-routes";
@@ -1696,8 +1698,8 @@ app.get("/visits", async (c) => {
   }
   const own = roleIsPromoter(actor.role);
   const supervisor = actor.role === "supervisor";
-  const showLocation = (own || (roleIsAdmin(actor.role) && c.req.query("audit") === "1"))
-    && await isCompanySwitchOn(operationDatabase(c), actor.company_id, "location");
+  // Só o Promotor recebe coordenada na lista (as dele). O Admin vê a posição no detalhe da Visita, que grava o registro de acesso.
+  const showLocation = own && await isCompanySwitchOn(operationDatabase(c), actor.company_id, "location");
   if (supervisor) {
     const region = await operationDatabase(c).prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1")
       .bind(actor.id, actor.company_id).first<{ region_id: string | null }>();
@@ -1723,7 +1725,8 @@ app.get("/visits", async (c) => {
     limitClause = `LIMIT ?${limitIndex} OFFSET ?${values.length}`;
   }
   const locationColumns = showLocation ? ",v.start_latitude,v.start_longitude,v.start_accuracy,v.end_latitude,v.end_longitude,v.end_accuracy" : "";
-  const sql = `SELECT v.id,v.pdv_id,v.promoter_id,v.route_stop_id,v.local_date,v.annulled_at,v.status,v.started_at,v.completed_at,v.boxes_generated,v.sequence_justification,v.incomplete_reason${locationColumns},u.username AS promoter_name,p.name AS pdv_name,p.clifor
+  const sql = `SELECT v.id,v.pdv_id,v.promoter_id,v.route_stop_id,v.local_date,v.annulled_at,v.status,v.started_at,v.completed_at,v.boxes_generated,v.sequence_justification,v.incomplete_reason${locationColumns},u.username AS promoter_name,p.name AS pdv_name,p.clifor,
+      ${SEQUENCE_MARK_SQL}
     FROM visits v JOIN users u ON u.id=v.promoter_id JOIN pdvs p ON p.id=v.pdv_id
     LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
     WHERE v.company_id=?1 ${own ? "AND v.promoter_id=?2" : ""}
@@ -1731,13 +1734,6 @@ app.get("/visits", async (c) => {
       ${filterSql.sql}
     ORDER BY v.started_at DESC ${limitClause}`;
   const rows = await operationDatabase(c).prepare(sql).bind(...values).all();
-  if (roleIsAdmin(actor.role) && c.req.query("audit") === "1") {
-    await operationDatabase(c).prepare(`INSERT INTO location_access_log (id,company_id,viewer_id,subject_id)
-      SELECT lower(hex(randomblob(16))),?1,?2,promoter_id FROM (
-        SELECT DISTINCT promoter_id FROM visits WHERE company_id=?1
-          AND (start_latitude IS NOT NULL OR end_latitude IS NOT NULL) ORDER BY promoter_id LIMIT 100)`)
-      .bind(actor.company_id, actor.id).run();
-  }
   const hasMore = page !== null && rows.results.length > pageSize;
   const pageRows = page !== null ? rows.results.slice(0, pageSize) : rows.results;
   const visits = showLocation ? pageRows : pageRows.map((row) => {
@@ -2482,6 +2478,8 @@ app.route("/", createDeviceRoutes<{ Bindings: Bindings; Variables: { companyDb?:
 app.route("/", createJustificationRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, factInstant }));
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
+app.route("/", createPendingRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createVisitDetailRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRouteBuilderPolicyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
 app.route("/", createRoutePlannerSettingsRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));

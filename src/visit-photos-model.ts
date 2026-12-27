@@ -273,3 +273,23 @@ export function describeAnswer(value: unknown): string {
   if (typeof value === "string" && value.trim()) return value;
   return "Sem resposta";
 }
+
+export const DISABLED_PHOTO_LABEL = "Foto de item desativado";
+
+export type GalleryPhoto = { id: string; label: string; capturedAt: string };
+
+/** Fotos da Visita na ordem em que o detalhe as mostra (fachada, itens do Checklist, desativados), para a foto ampliada. */
+export function galleryPhotos(snapshot: VisitPhotosSnapshot): GalleryPhoto[] {
+  const all = snapshot.checklist ? [...activePhotoItems(snapshot.checklist.items), ...activeAnswerItems(snapshot.checklist.items)] : [];
+  const shown = all.filter((item) => item.answer_type === "photo" || flag(item.photo_required)).sort((a, b) => a.position - b.position);
+  const known = new Set(all.map((item) => item.id));
+  const entry = (label: string) => (photo: ServerPhoto): GalleryPhoto => ({ id: photo.id, label, capturedAt: photo.capturedAt });
+  return [
+    ...snapshot.photos.filter((photo) => photo.kind === "facade").map(entry(FACADE_LABEL)),
+    ...shown.flatMap((item) => snapshot.photos.filter((photo) => photo.kind === "checklist" && photo.checklistItemId === item.id).map(entry(item.label))),
+    ...snapshot.photos.filter((photo) => photo.kind === "checklist" && !known.has(photo.checklistItemId ?? "")).map(entry(DISABLED_PHOTO_LABEL)),
+  ];
+}
+
+/** Anterior (`delta` -1) e próxima (+1) em ciclo. */
+export const stepIndex = (index: number, delta: number, length: number): number => (index + delta + length) % length;

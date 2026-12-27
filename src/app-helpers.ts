@@ -45,3 +45,5 @@ export function visitStatusLabel(status: string) {
           ? "Não visitada"
           : status;
 }
+
+export const sequenceMarkLabel = (mark: "off_route" | "out_of_order"): string => (mark === "off_route" ? "Fora da Rota" : "Fora de ordem");

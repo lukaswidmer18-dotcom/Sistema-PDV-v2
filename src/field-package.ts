@@ -22,6 +22,8 @@ export type FieldVisit = {
   clifor: string;
   boxes_generated: number | null;
   sequence_justification: string | null;
+  /** Saiu da Rota ou da ordem (pendência de revisão do início); o pacote de campo não envia. */
+  sequence_mark?: "off_route" | "out_of_order" | null;
   incomplete_reason?: string | null;
   /** Dia da Visita no fuso da Região, gravado pelo servidor; pode faltar em Visitas antigas. */
   local_date?: string | null;

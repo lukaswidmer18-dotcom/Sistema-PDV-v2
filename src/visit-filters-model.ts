@@ -27,7 +27,7 @@ export function visitFiltersProblem(state: VisitFilterState): string {
 }
 
 export function visitsQuery(state: VisitFilterState): string {
-  const params = new URLSearchParams({ audit: "1", page: String(state.page), pageSize: String(VISITS_PAGE_SIZE) });
+  const params = new URLSearchParams({ page: String(state.page), pageSize: String(VISITS_PAGE_SIZE) });
   const optional: Array<[string, string]> = [["from", state.from], ["to", state.to], ["promoterId", state.promoterId], ["status", state.status], ["q", state.q.trim()]];
   for (const [name, value] of optional) if (value) params.set(name, value);
   return `/api/visits?${params.toString()}`;

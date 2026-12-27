@@ -12,6 +12,8 @@ import brandMark from "../design/marca/primor-tecla.svg";
 import { GalnarCredit } from "./galnar-credit";
 import { VersionStamp } from "./version-stamp";
 import { requestJson } from "./app-helpers";
+import { badgeText } from "./pending-domain";
+import { usePendingTotal } from "./use-pending-total";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
 
@@ -22,6 +24,8 @@ const FormFieldsScreen = lazy(() => import("./form-fields-screen").then((module)
 const PerformanceScreen = lazy(() => import("./performance-screen").then((module) => ({ default: module.PerformanceScreen })));
 
 const ScoreWeightsScreen = lazy(() => import("./score-weights-screen").then((module) => ({ default: module.ScoreWeightsScreen })));
+
+const PendingScreen = lazy(() => import("./pending-screen").then((module) => ({ default: module.PendingScreen })));
 
 const ContentScreen = lazy(() => import("./content-screen").then((module) => ({ default: module.ContentScreen })));
 
@@ -57,6 +61,10 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     Segurança: false,
   });
   const groups = useMemo(() => [...new Set(allowed.map((item) => item.group))], [allowed]);
+  const pending = usePendingTotal(allowed.some((item) => item.label === "Pendências"), screen);
+  const pendingBadge = badgeText(pending.total);
+  const badgeFor = (label: Screen) =>
+    label === "Pendências" && pendingBadge ? <em className="nav-badge" aria-label={`${pending.total} pendências`}>{pendingBadge}</em> : null;
   function render() {
     if (screen === "Resumo")
       return user.role === "diretoria" || user.role === "supervisor" ? (
@@ -73,6 +81,8 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
       ) : (
         <SummaryScreen user={user} open={setScreen} />
       );
+    if (screen === "Pendências" && user.role !== "diretoria")
+      return <PendingScreen role={user.role} allowed={allowed.map((item) => item.label)} onOpen={setScreen} onTotal={pending.setTotal} />;
     if (screen === "Usuários") return <UsersScreen user={user} />;
     if (screen === "Aparelhos" && roleIsAdmin(user.role)) return <DeviceScreen />;
     if (screen === "PDVs") return <PdvsScreen />;
@@ -152,6 +162,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
                             <Icon size={16} />
                           </span>
                           {item.label}
+                          {badgeFor(item.label)}
                         </button>
                       );
                     })
@@ -210,8 +221,8 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
       </main>
       <nav className="bottom-nav admin-bottom-nav" aria-label="Navegação rápida">
         {allowed
-          .filter((item) => ["Resumo", "Rotas", "Visitas", "GPS", "Usuários"].includes(item.label))
-          .slice(0, 4)
+          .filter((item) => ["Resumo", "Pendências", "Rotas", "Visitas", "GPS", "Usuários"].includes(item.label))
+          .slice(0, 5)
           .map((item) => {
             const Icon = item.icon;
             return (
@@ -224,6 +235,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
               >
                 <Icon size={18} />
                 {item.label}
+                {badgeFor(item.label)}
               </button>
             );
           })}

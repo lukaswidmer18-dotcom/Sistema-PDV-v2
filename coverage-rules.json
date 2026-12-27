@@ -63,6 +63,7 @@
     { "file": "src/list-page.ts", "area": "Rotas de sessão, cadastros e Master" },
     { "file": "src/visit-list-filters.ts", "area": "Visita e validadores" },
     { "file": "src/visit-filters-model.ts", "area": "Visita e validadores" },
+    { "file": "src/visit-detail-routes.ts", "area": "Visita e validadores" },
     { "file": "src/persisted-filters.ts", "area": "Rotas de sessão, cadastros e Master" },
 
     { "file": "src/device-binding.ts", "area": "Liberação do Aparelho" },
@@ -164,6 +165,9 @@
     { "file": "src/content-validity-domain.ts", "area": "Conteúdo do painel" },
     { "file": "src/content-validity-service.ts", "area": "Conteúdo do painel" },
     { "file": "src/admin-nav.ts", "area": "Conteúdo do painel" },
+    { "file": "src/pending-domain.ts", "area": "Pendências do painel" },
+    { "file": "src/pending-service.ts", "area": "Pendências do painel" },
+    { "file": "src/pending-routes.ts", "area": "Pendências do painel" },
 
     { "file": "src/gps-points.ts", "area": "GPS e acesso à localização" },
     { "file": "src/gps-access.ts", "area": "GPS e acesso à localização" },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProgress, progressLabel, waitingBlockMessage, type ChecklistItemView, type PendingPhoto, type ServerPhoto, type VisitPhotosSnapshot } from "../src/visit-photos-model";
+import { buildProgress, galleryPhotos, progressLabel, stepIndex, waitingBlockMessage, type ChecklistItemView, type PendingPhoto, type ServerPhoto, type VisitPhotosSnapshot } from "../src/visit-photos-model";
 
 function item(id: string, over: Partial<ChecklistItemView> = {}): ChecklistItemView {
   return { id, position: 1, label: `Item ${id}`, answer_type: "photo", required: 1, min_photos: 1, max_photos: 2, photo_required: 1, active: 1, ...over };
@@ -127,5 +127,28 @@ describe("buildProgress", () => {
     const progress = buildProgress(snapshot([item("a", { min_photos: null, max_photos: null })], [photo("f", null)]), []);
     expect(progress.items[0]).toMatchObject({ min: 1, max: 1 });
     expect(progress.ready).toBe(false);
+  });
+});
+
+describe("galleryPhotos (foto ampliada: mesma ordem da tela)", () => {
+  it("fachada primeiro, depois os itens na ordem do Checklist e por último os desativados, com o rótulo de cada foto", () => {
+    const items = [item("b", { position: 2 }), item("a", { position: 1 }), item("resposta", { position: 3, answer_type: "yes_no" }), item("velho", { position: 4, active: 0 })];
+    const photos = [photo("p-velho", "velho"), photo("p-b", "b"), photo("p-r", "resposta"), photo("p-a1", "a"), photo("p-fachada", null), photo("p-a2", "a")];
+    expect(galleryPhotos(snapshot(items, photos)).map((entry) => [entry.id, entry.label])).toEqual([
+      ["p-fachada", "Foto da fachada"], ["p-a1", "Item a"], ["p-a2", "Item a"], ["p-b", "Item b"], ["p-r", "Item resposta"], ["p-velho", "Foto de item desativado"],
+    ]);
+  });
+
+  it("sem Checklist mostra só a fachada e o que sobrou", () => {
+    expect(galleryPhotos(snapshot([], [photo("p-fachada", null)], false)).map((entry) => entry.id)).toEqual(["p-fachada"]);
+  });
+});
+
+describe("stepIndex (anterior e próxima em ciclo)", () => {
+  it("dá a volta nas duas pontas", () => {
+    expect(stepIndex(0, 1, 3)).toBe(1);
+    expect(stepIndex(2, 1, 3)).toBe(0);
+    expect(stepIndex(0, -1, 3)).toBe(2);
+    expect(stepIndex(0, 1, 1)).toBe(0);
   });
 });
