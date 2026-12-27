@@ -13,7 +13,7 @@ import { purgeExpiredLocationData } from "./gps-access";
 import { purgeDegustationPdf } from "./degustation-storage";
 import { RETENTION_MONTHS, forgottenAfter, monthsBefore, normalizeDbTimestamp, toDbTimestamp, utcDate } from "./scheduled-time";
 import { localDateInTimeZone } from "./visit-domain";
-import { FORGOTTEN_VISIT_REASON, SYSTEM_CLOSED_FLAG_REASON } from "./late-closure";
+import { ADMIN_CLOSED_FLAG_REASON, ADMIN_FORCE_CLOSE_SOURCE, FORGOTTEN_VISIT_REASON, SYSTEM_CLOSED_FLAG_REASON } from "./late-closure";
 
 export { FORGOTTEN_VISIT_REASON, SYSTEM_CLOSED_FLAG_REASON };
 
@@ -53,13 +53,18 @@ async function lastVisitRecords(db: D1Database, companyId: string, visitIds: rea
   return new Map(rows.results.filter((row) => row.last_at).map((row) => [row.id, row.last_at as string]));
 }
 
-/** Último registro de cada Jornada da lista: início e fim das Visitas dela, eventos e fotos. Jornada sem nada fica fora do mapa. */
+/**
+ * Último registro de cada Jornada da lista: início e fim das Visitas dela, eventos e fotos. Jornada sem nada fica fora do mapa.
+ * O instante em que o Admin encerrou uma Visita à força (ticket 13) não é registro do Promotor: nem o fim da Visita nem o evento contam.
+ */
 async function lastJourneyRecords(db: D1Database, companyId: string, journeyIds: readonly string[]): Promise<Map<string, string>> {
   const rows = await db.prepare(`SELECT id,MAX(t) AS last_at FROM (
       SELECT v.journey_id AS id,${LAST_RECORD("v.started_at")} AS t FROM visits v WHERE v.company_id=?1 AND v.journey_id IN (SELECT value FROM json_each(?2))
       UNION ALL SELECT v.journey_id,${LAST_RECORD("v.completed_at")} FROM visits v WHERE v.company_id=?1 AND v.journey_id IN (SELECT value FROM json_each(?2))
+        AND NOT (v.completed_raw_at IS NULL AND EXISTS (SELECT 1 FROM visit_review_flags f
+          WHERE f.visit_id=v.id AND f.company_id=v.company_id AND f.reason='${ADMIN_CLOSED_FLAG_REASON}'))
       UNION ALL SELECT v.journey_id,${LAST_RECORD("e.happened_at")} FROM visit_events e JOIN visits v ON v.id=e.visit_id AND v.company_id=e.company_id
-        WHERE e.company_id=?1 AND v.journey_id IN (SELECT value FROM json_each(?2))
+        WHERE e.company_id=?1 AND v.journey_id IN (SELECT value FROM json_each(?2)) AND json_extract(e.payload_json,'$.source') IS NOT '${ADMIN_FORCE_CLOSE_SOURCE}'
       UNION ALL SELECT v.journey_id,${LAST_RECORD("p.captured_at")} FROM visit_photos p JOIN visits v ON v.id=p.visit_id AND v.company_id=p.company_id
         WHERE p.company_id=?1 AND v.journey_id IN (SELECT value FROM json_each(?2))
     ) GROUP BY id`).bind(companyId, JSON.stringify(journeyIds)).all<LastRecordRow>();

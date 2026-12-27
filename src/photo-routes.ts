@@ -89,10 +89,10 @@ function answerReceive(c: Context, result: ReceivePhotoResult) {
   }
 }
 
-type VisitRow = { id: string; promoter_id: string; status: string; checklist_version_id: string | null; region_id: string | null };
+type VisitRow = { id: string; promoter_id: string; status: string; annulled_at: string | null; checklist_version_id: string | null; region_id: string | null };
 
 async function loadVisit(db: D1Database, companyId: string, visitId: string): Promise<VisitRow | null> {
-  return db.prepare(`SELECT v.id AS id,v.promoter_id AS promoter_id,v.status AS status,v.checklist_version_id AS checklist_version_id,COALESCE(j.region_id,u.region_id) AS region_id
+  return db.prepare(`SELECT v.id AS id,v.promoter_id AS promoter_id,v.status AS status,v.annulled_at AS annulled_at,v.checklist_version_id AS checklist_version_id,COALESCE(j.region_id,u.region_id) AS region_id
     FROM visits v JOIN users u ON u.id=v.promoter_id AND u.company_id=v.company_id
     LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
     WHERE v.id=?1 AND v.company_id=?2`).bind(visitId, companyId).first<VisitRow>();
@@ -267,6 +267,8 @@ export function createPhotoRoutes<E extends PhotoEnv>(deps: PhotoRouteDeps<E>): 
     const storage = storageFor(db, c);
     const photo = await storage.findByClientId(actor.company_id, visit.id, clientId);
     if (!photo || (photo.state !== "WAITING" && photo.state !== "RECEIVED")) return fail(c, 404, "photo_not_found", "Foto não encontrada ou já removida.");
+    // Numa Visita anulada nada novo entra. O que já tinha chegado só confirma o recebimento, para o aparelho não reenviar.
+    if (visit.annulled_at && photo.state === "WAITING") return fail(c, 409, "visit_closed", "Esta Visita foi anulada pelo Admin; a foto não é mais aceita.");
 
     // O registro diz o tamanho exato: o corpo não precisa ser lido além dele.
     const bytes = await readBodyUpTo(c.req.raw, Math.min(photo.byteSize, PHOTO_MAX_BYTES));

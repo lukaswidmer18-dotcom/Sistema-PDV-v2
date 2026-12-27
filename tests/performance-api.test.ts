@@ -32,6 +32,18 @@ describe("GET /api/performance", () => {
     expect(result.json.daily).toHaveLength(3);
   });
 
+  it("Promotor cuja única Visita do período foi anulada não entra na conta", async () => {
+    const admin = h.addUser({ role: "admin", username: "Admin Dois" });
+    const director = h.addUser({ role: "diretoria", username: "Diretora" });
+    const before = await h.request("/api/performance", { token: director.token, query: period });
+    const carla = h.addUser({ id: "carla", username: "Carla Promotora", role: "promotor", regionId: "r1" });
+    h.company.sqlite.prepare(`INSERT INTO visits(id,company_id,promoter_id,pdv_id,status,started_at,completed_at,local_date,time_zone,annulled_at)
+      VALUES ('anulada','c1',?,'p1','COMPLETED','2026-01-05 12:00:00','2026-01-05 13:00:00','2026-01-05','America/Sao_Paulo','2026-01-06 10:00:00')`).run(carla.id);
+    const result = await h.request("/api/performance", { token: admin.token, query: period });
+    expect(result.json.promoters.map((row: { name: string }) => row.name)).not.toContain("Carla Promotora");
+    expect((await h.request("/api/performance", { token: director.token, query: period })).json).toEqual(before.json);
+  });
+
   it("Supervisor só recebe a própria Região", async () => {
     const supervisor = h.addUser({ role: "supervisor", regionId: "r1", username: "Sup Um" });
     const result = await h.request("/api/performance", { token: supervisor.token, query: period });

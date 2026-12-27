@@ -43,11 +43,11 @@ export function HistoryTab({ view }: { view: PromoterView }) {
               <tr key={visit.id}>
                 <td>{visit.pdv_name}</td>
                 <td>{formatDate(visit.started_at)}</td>
-                <td>{visitStatusLabel(visit.status)}</td>
+                <td>{visit.annulled_at ? `${visitStatusLabel(visit.status)} · Anulada` : visitStatusLabel(visit.status)}</td>
                 <td>{sendColumn(view, visit.id)}</td>
                 <td>{visit.boxes_generated ?? "—"}</td>
                 <td>
-                  {visit.status === "COMPLETED" && !hasVisitFactPending(outbox.items, visit.id) ? (
+                  {visit.status === "COMPLETED" && !visit.annulled_at && !hasVisitFactPending(outbox.items, visit.id) ? (
                     <button
                       className="link-button inline"
                       type="button"
@@ -61,7 +61,7 @@ export function HistoryTab({ view }: { view: PromoterView }) {
                   )}
                 </td>
                 <td>
-                  {visit.status === "COMPLETED" && !hasVisitFactPending(outbox.items, visit.id) ? (
+                  {visit.status === "COMPLETED" && !visit.annulled_at && !hasVisitFactPending(outbox.items, visit.id) ? (
                     <button
                       className="link-button inline"
                       type="button"
@@ -74,7 +74,7 @@ export function HistoryTab({ view }: { view: PromoterView }) {
                     "—"
                   )}
                 </td>
-                <td>{visit.incomplete_reason || "—"}</td>
+                <td>{visit.annulled_at ? `Anulada: ${visit.annulment_reason ?? "sem motivo registrado"}` : visit.incomplete_reason || "—"}</td>
               </tr>
             ))}
           </tbody>

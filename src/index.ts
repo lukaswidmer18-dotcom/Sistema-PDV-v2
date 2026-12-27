@@ -22,7 +22,7 @@ import { loadChecklistConfig, publishChecklistDraft, saveChecklistDraft } from "
 import { createPhotoRoutes } from "./photo-routes";
 import { createChecklistAnswerRoutes } from "./checklist-answer-routes";
 import { findDuplicateCompletedVisit, flagDuplicateVisit, markSequenceSafely } from "./visit-review-marks";
-import { SYSTEM_CLOSED_FLAG_REASON, VISIT_OPEN_FOR_RECORDS_SQL, journeyClosureCutoff, happenedBeforeCutoff, visitAcceptsRecord } from "./late-closure";
+import { ADMIN_CLOSED_FLAG_REASON, SYSTEM_CLOSED_FLAG_REASON, VISIT_OPEN_FOR_RECORDS_SQL, journeyClosureCutoff, happenedBeforeCutoff, visitAcceptsRecord } from "./late-closure";
 import { createQueueBatchRoutes } from "./queue-batch-routes";
 import { APP_OUTDATED_MESSAGE, APP_VERSION_HEADER, MIN_APP_VERSION_HEADER, isBelowMinimum, minAppVersionOf } from "./app-version";
 import { createDeviceKeyRoutes } from "./device-key-routes";
@@ -51,6 +51,8 @@ import { createSecondFactorRoutes } from "./second-factor-routes";
 import { createSecurityLogRoutes } from "./security-log-routes";
 import { listSqlParts, pageOf, parseListPage } from "./list-page";
 import { parseVisitListFilters, visitFilterSql } from "./visit-list-filters";
+import { loadMissedStops } from "./missed-stops";
+import { mergeByDay, oldestDay } from "./missed-stops-model";
 import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
 import { createMasterChallenge, masterRecoveryCodesRemaining, redeemMasterChallenge } from "./master-second-factor";
 import { decryptSecret, encryptSecret, generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, importCipherKey, matchTotpStep, normalizeRecoveryCode, otpauthUri, roleNeedsSecondFactor } from "./second-factor";
@@ -63,6 +65,8 @@ import { createScoreRoutes } from "./score-routes";
 import { createContentRoutes } from "./content-routes";
 import { createPendingRoutes } from "./pending-routes";
 import { createVisitDetailRoutes, SEQUENCE_MARK_SQL } from "./visit-detail-routes";
+import { createVisitForceCloseRoutes } from "./visit-force-close";
+import { createVisitAnnulRoutes } from "./visit-annul";
 import { createRouteRevisionRoutes } from "./route-revision-routes";
 import { createRepetitionRoutes } from "./route-repetition-routes";
 import { createDayOffRoutes } from "./route-day-off-routes";
@@ -155,15 +159,16 @@ async function closingReplay(c: AuthContext, actor: UserRow, visitId: string): P
 }
 const VISIT_ALREADY_CLOSED = { error: "Visita não encontrada ou já encerrada", code: "visit_closed" } as const;
 /**
- * O encerramento do Promotor (feito antes do corte, enviado depois) substituiu o da rotina das 03:00: a marca "encerrada pelo sistema" ainda aberta
- * deixa de valer e sai da revisão. Marca já resolvida pelo Admin fica como está (o banco não deixa apagá-la).
+ * O encerramento do Promotor (feito antes do corte, enviado depois) substituiu o da rotina das 03:00 ou o do Admin: a marca "encerrada pelo
+ * sistema" ou "pelo Admin" ainda aberta deixa de valer e sai da revisão. Marca já resolvida pelo Admin fica como está (o banco não deixa apagá-la).
+ * Roda depois de todo encerramento aceito, porque o Admin pode ter encerrado entre a leitura da Visita e a gravação.
  */
-async function clearSystemClosedFlag(db: D1Database, companyId: string, visitId: string): Promise<void> {
+async function clearClosedWithoutPromoterFlag(db: D1Database, companyId: string, visitId: string): Promise<void> {
   // O encerramento já valeu: uma falha aqui não o desfaz nem vira 500 para o aparelho (que reenviaria), só fica no log.
   try {
-    await db.prepare(`DELETE FROM visit_review_flags WHERE company_id=?1 AND visit_id=?2 AND reason=?3 AND active=1
-      AND EXISTS (SELECT 1 FROM visits WHERE id=?2 AND company_id=?1 AND closing_record_id IS NOT NULL)`).bind(companyId, visitId, SYSTEM_CLOSED_FLAG_REASON).run();
-  } catch (error) { console.error("Falha ao limpar a marca de encerramento do sistema", error instanceof Error ? error.message : "erro desconhecido"); }
+    await db.prepare(`DELETE FROM visit_review_flags WHERE company_id=?1 AND visit_id=?2 AND reason IN (?3,?4) AND active=1
+      AND EXISTS (SELECT 1 FROM visits WHERE id=?2 AND company_id=?1 AND completed_raw_at IS NOT NULL)`).bind(companyId, visitId, SYSTEM_CLOSED_FLAG_REASON, ADMIN_CLOSED_FLAG_REASON).run();
+  } catch (error) { console.error("Falha ao limpar a marca de encerramento sem o Promotor", error instanceof Error ? error.message : "erro desconhecido"); }
 }
 const DUPLICATE_VISIT_REFUSAL = { error: "Já existe uma Visita completa para este PDV neste dia", code: "duplicate_visit" } as const;
 /** A segunda Visita completa do mesmo Promotor, PDV e dia é recusada (com cópia guardada pelo lote) e a primeira recebe a marca para o Admin. */
@@ -876,9 +881,9 @@ app.get("/field/package", async (c) => {
       WHERE company_id=?1 AND state='PUBLISHED' AND is_current=1 LIMIT 1`)
       .bind(actor.company_id).first<{ id: string; version_number: number }>(),
     operationDatabase(c).prepare(`SELECT v.id,v.status,v.started_at,v.completed_at,v.local_date,v.boxes_generated,v.no_products_found,
-        v.sequence_justification,?3 AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor
+        v.sequence_justification,v.annulled_at,v.annulment_reason,?3 AS promoter_name,p.id AS pdv_id,p.name AS pdv_name,p.clifor
       FROM visits v JOIN pdvs p ON p.id=v.pdv_id
-      WHERE v.company_id=?1 AND v.promoter_id=?2 AND v.started_at>=datetime('now','-10 days')
+      WHERE v.company_id=?1 AND v.promoter_id=?2 AND (v.started_at>=datetime('now','-10 days') OR v.annulled_at>=datetime('now','-10 days'))
       ORDER BY v.started_at DESC LIMIT 500`)
       .bind(actor.company_id, actor.id, actor.username).all(),
     companyFormFields(operationDatabase(c),actor.company_id),
@@ -899,9 +904,11 @@ app.get("/field/package", async (c) => {
       .bind(actor.company_id, checklistVersion.id).all()
     : { results: [] };
   const recentVisits = visits.results.filter((visit) => {
-    const date = (visit as { local_date?: string | null; started_at: string }).local_date
-      ?? localDateInTimeZone((visit as { started_at: string }).started_at, region.time_zone);
-    return Boolean(date && date >= visitFromDate && date <= localDate);
+    const { local_date, started_at, annulled_at } = visit as { local_date?: string | null; started_at: string; annulled_at?: string | null };
+    const date = local_date ?? localDateInTimeZone(started_at, region.time_zone);
+    // Anulação recente leva junto a Visita antiga: é por este pacote que o Promotor lê o motivo (ticket 14).
+    const annulledOn = annulled_at ? localDateInTimeZone(annulled_at, region.time_zone) : null;
+    return Boolean((date && date >= visitFromDate && date <= localDate) || (annulledOn && annulledOn >= visitFromDate));
   });
   const activeVisit = recentVisits.find((visit) => (visit as {status:string}).status === "IN_PROGRESS") as {id:string}|undefined;
   const formRecords=activeVisit?await loadVisitFormRecords(operationDatabase(c),actor.company_id,activeVisit.id):[];
@@ -1713,19 +1720,24 @@ app.get("/visits", async (c) => {
   if (page !== null && (!Number.isInteger(pageSize) || pageSize < 10 || pageSize > 100)) return bad(c, "Tamanho da página deve ficar entre 10 e 100");
   const filtering = parseVisitListFilters((name) => c.req.query(name));
   if (!filtering.ok) return bad(c, filtering.error);
+  // Paradas sem Visita (pendencias-e-paineis, ticket 15): só no painel, paginado, e quando a Situação pedida as inclui.
+  const withStops = page !== null && !own && c.req.query("missedStops") === "1" && ["", "NOT_ATTENDED"].includes(filtering.value.status);
+  const offset = page === null ? 0 : (page - 1) * pageSize;
   const values: unknown[] = [actor.company_id];
   if (own || supervisor) values.push(actor.id);
-  const filterSql = visitFilterSql(filtering.value, values.length + 1);
+  // No painel a Visita anulada só aparece no filtro "Anulada"; o Promotor continua vendo a dele.
+  const filterSql = visitFilterSql(filtering.value, values.length + 1, !own);
   values.push(...filterSql.values);
   let limitClause = "LIMIT 200";
   if (page !== null) {
-    values.push(pageSize + 1);
+    // Com paradas, a página só é cortada depois de intercalar: lê as Visitas desde o começo.
+    values.push(withStops ? offset + pageSize + 1 : pageSize + 1);
     const limitIndex = values.length;
-    values.push((page - 1) * pageSize);
+    values.push(withStops ? 0 : offset);
     limitClause = `LIMIT ?${limitIndex} OFFSET ?${values.length}`;
   }
   const locationColumns = showLocation ? ",v.start_latitude,v.start_longitude,v.start_accuracy,v.end_latitude,v.end_longitude,v.end_accuracy" : "";
-  const sql = `SELECT v.id,v.pdv_id,v.promoter_id,v.route_stop_id,v.local_date,v.annulled_at,v.status,v.started_at,v.completed_at,v.boxes_generated,v.sequence_justification,v.incomplete_reason${locationColumns},u.username AS promoter_name,p.name AS pdv_name,p.clifor,
+  const sql = `SELECT v.id,v.pdv_id,v.promoter_id,v.route_stop_id,v.local_date,v.annulled_at,v.annulment_reason,v.status,v.started_at,v.completed_at,v.boxes_generated,v.sequence_justification,v.incomplete_reason${locationColumns},u.username AS promoter_name,p.name AS pdv_name,p.clifor,
       ${SEQUENCE_MARK_SQL}
     FROM visits v JOIN users u ON u.id=v.promoter_id JOIN pdvs p ON p.id=v.pdv_id
     LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
@@ -1734,8 +1746,16 @@ app.get("/visits", async (c) => {
       ${filterSql.sql}
     ORDER BY v.started_at DESC ${limitClause}`;
   const rows = await operationDatabase(c).prepare(sql).bind(...values).all();
-  const hasMore = page !== null && rows.results.length > pageSize;
-  const pageRows = page !== null ? rows.results.slice(0, pageSize) : rows.results;
+  let listed: Array<Record<string, unknown>> = rows.results;
+  if (withStops) {
+    const limit = offset + pageSize + 1;
+    // Lista de Visitas cheia: parada mais antiga que a última delas não cabe nesta página, então nem é lida.
+    const stops = await loadMissedStops(operationDatabase(c), { companyId: actor.company_id, supervisorId: supervisor ? actor.id : null,
+      filters: filtering.value, notBefore: listed.length === limit ? oldestDay(listed) : "", limit });
+    listed = mergeByDay(listed, stops).slice(offset);
+  }
+  const hasMore = page !== null && listed.length > pageSize;
+  const pageRows = page !== null ? listed.slice(0, pageSize) : listed;
   const visits = showLocation ? pageRows : pageRows.map((row) => {
     const { start_latitude, start_longitude, start_accuracy, end_latitude, end_longitude, end_accuracy, ...safeVisit } = row as Record<string, unknown>;
     return safeVisit;
@@ -1845,7 +1865,7 @@ app.post("/visits", async (c) => {
 
   const today = journey.local_date;
   const done = await operationDatabase(c).prepare(`SELECT id FROM visits WHERE company_id=?1 AND promoter_id=?2 AND pdv_id=?3
-    AND status='COMPLETED' AND COALESCE(local_date,substr(started_at,1,10))=?4`)
+    AND status='COMPLETED' AND annulled_at IS NULL AND COALESCE(local_date,substr(started_at,1,10))=?4`)
     .bind(actor.company_id, actor.id, pdvId, today).first();
   if (done) return bad(c, "Esse PDV já foi concluído hoje", 409);
 
@@ -1857,7 +1877,7 @@ app.post("/visits", async (c) => {
   const delivered = (pack ? await loadPackageStops(operationDatabase(c), actor.company_id, pack, today) : null)
     ?? await loadDeliveredStops(operationDatabase(c), actor.company_id, actor.id, today);
   const routeStops = delivered?.stops ?? (await operationDatabase(c).prepare(`SELECT rs.id AS route_stop_id,rs.pdv_id,p.name AS pdv_name,
-      EXISTS (SELECT 1 FROM visits v WHERE v.route_stop_id=rs.id AND v.status='COMPLETED') AS completed
+      EXISTS (SELECT 1 FROM visits v WHERE v.route_stop_id=rs.id AND v.status='COMPLETED' AND v.annulled_at IS NULL) AS completed
     FROM routes r JOIN route_stops rs ON rs.route_id=r.id JOIN pdvs p ON p.id=rs.pdv_id AND p.company_id=r.company_id
     WHERE r.promoter_id=?1 AND r.route_date=?2 AND r.company_id=?3 AND rs.removed_at IS NULL ORDER BY rs.order_index`)
     .bind(actor.id, today, actor.company_id).all<{ route_stop_id: string; pdv_id: string; pdv_name: string; completed: number }>())
@@ -2146,7 +2166,7 @@ app.patch("/visits/:id/finish", async (c) => {
       }
       return c.json({ error: "Não foi possível concluir a Visita" }, 500);
     }
-    if (visit.status === "INCOMPLETE") await clearSystemClosedFlag(operationDatabase(c), actor.company_id, visit.id);
+    await clearClosedWithoutPromoterFlag(operationDatabase(c), actor.company_id, visit.id);
     await markSequenceSafely(operationDatabase(c), actor.company_id, visit.id);
     await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
     return c.json({ ok: true, localDate });
@@ -2178,7 +2198,7 @@ app.patch("/visits/:id/finish", async (c) => {
     throw error;
   }
   if (Number(updated.meta.changes) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
-  if (visit.status === "INCOMPLETE") await clearSystemClosedFlag(operationDatabase(c), actor.company_id, visit.id);
+  await clearClosedWithoutPromoterFlag(operationDatabase(c), actor.company_id, visit.id);
   await markSequenceSafely(operationDatabase(c), actor.company_id, visit.id);
   await scoreCompletedVisitSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true });
@@ -2239,12 +2259,12 @@ app.patch("/visits/:id/incomplete", async (c) => {
   if (needsAdminReview) {
     statements.push(operationDatabase(c).prepare(`INSERT OR IGNORE INTO visit_review_flags
         (id,company_id,visit_id,reason,audience) SELECT ?1,?2,?3,'incomplete_without_facade','ADMIN'
-        WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND status='INCOMPLETE')`)
+        WHERE EXISTS (SELECT 1 FROM visits WHERE id=?3 AND company_id=?2 AND status='INCOMPLETE' AND annulled_at IS NULL)`)
       .bind(crypto.randomUUID(), actor.company_id, visit.id));
   }
   const results = await operationDatabase(c).batch(statements);
   if (Number(results[0]?.meta?.changes ?? 0) !== 1) return (await closingReplay(c, actor, visit.id)) ?? c.json(VISIT_ALREADY_CLOSED, 409);
-  if (visit.status === "INCOMPLETE") await clearSystemClosedFlag(operationDatabase(c), actor.company_id, visit.id);
+  await clearClosedWithoutPromoterFlag(operationDatabase(c), actor.company_id, visit.id);
   await markSequenceSafely(operationDatabase(c), actor.company_id, visit.id);
   return c.json({ ok: true, status: "INCOMPLETE", ...(localDate ? { localDate } : {}) });
 });
@@ -2257,7 +2277,7 @@ app.get("/summary", async (c) => {
   const reportDate = cleanText(c.req.query("date"), 10);
   const date = isRealCalendarDate(reportDate) ? reportDate : await companyLocalDate(operationDatabase(c), company);
   const [today, inProgress, promoters, routeStops, completedStops] = await Promise.all([
-    operationDatabase(c).prepare("SELECT COUNT(*) AS n FROM visits WHERE company_id=?1 AND COALESCE(local_date,substr(started_at,1,10))=?2")
+    operationDatabase(c).prepare("SELECT COUNT(*) AS n FROM visits WHERE company_id=?1 AND annulled_at IS NULL AND COALESCE(local_date,substr(started_at,1,10))=?2")
       .bind(company, date).first<{ n: number }>(),
     operationDatabase(c).prepare("SELECT COUNT(*) AS n FROM visits WHERE company_id=?1 AND status='IN_PROGRESS'")
       .bind(company).first<{ n: number }>(),
@@ -2269,7 +2289,7 @@ app.get("/summary", async (c) => {
     operationDatabase(c).prepare(`SELECT COUNT(DISTINCT v.route_stop_id) AS n FROM visits v
       JOIN route_stops rs ON rs.id=v.route_stop_id AND rs.removed_at IS NULL
       JOIN routes r ON r.id=rs.route_id
-      WHERE v.company_id=?1 AND r.route_date=?2 AND v.status='COMPLETED'`)
+      WHERE v.company_id=?1 AND r.route_date=?2 AND v.status='COMPLETED' AND v.annulled_at IS NULL`)
       .bind(company, date).first<{ n: number }>(),
   ]);
   const totalStops = Number(routeStops?.n ?? 0);
@@ -2480,6 +2500,8 @@ app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: 
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createPendingRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitDetailRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createVisitForceCloseRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createVisitAnnulRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRouteBuilderPolicyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
 app.route("/", createRoutePlannerSettingsRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
