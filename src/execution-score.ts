@@ -155,12 +155,21 @@ function evaluateValidity(input: ScoreInput): Evaluation {
   return { applicable: true, value: ratio(passed, total), detail };
 }
 
-/** Preço dentro de ±5% do sugerido, em centavos inteiros: |obs − sug| × 100 ≤ 5 × sug, sem erro de ponto flutuante. */
+/** Menor e maior preço, em centavos inteiros, ainda dentro de ±5% do sugerido. */
+export function priceToleranceBounds(suggested: number): { minCents: number; maxCents: number } {
+  const suggestedCents = Math.round(suggested * 100);
+  return {
+    minCents: Math.ceil((suggestedCents * (100 - PRICE_TOLERANCE_PERCENT)) / 100),
+    maxCents: Math.floor((suggestedCents * (100 + PRICE_TOLERANCE_PERCENT)) / 100),
+  };
+}
+
+/** Preço dentro de ±5% do sugerido, comparando centavos inteiros, sem erro de ponto flutuante. */
 export function priceWithinTolerance(observed: number, suggested: number): boolean {
   if (!Number.isFinite(observed) || !Number.isFinite(suggested) || suggested <= 0 || observed < 0) return false;
   const observedCents = Math.round(observed * 100);
-  const suggestedCents = Math.round(suggested * 100);
-  return Math.abs(observedCents - suggestedCents) * 100 <= PRICE_TOLERANCE_PERCENT * suggestedCents;
+  const { minCents, maxCents } = priceToleranceBounds(suggested);
+  return observedCents >= minCents && observedCents <= maxCents;
 }
 
 function evaluatePrice(input: ScoreInput): Evaluation {
