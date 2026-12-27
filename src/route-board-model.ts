@@ -103,3 +103,8 @@ export function parseStoredRouteFilters(raw: unknown): RouteFilters | null {
   if (![0, 1, 2, 3, 4, 5, 6].every((day) => typeof days[day] === "boolean")) return null;
   return { promoterId, activeDays: days as Record<string, boolean> };
 }
+
+/** Só de hoje em diante: o servidor recusa Rota em dia fechado. */
+export function openDays<T extends { key: string }>(days: readonly T[], today: string): T[] {
+  return days.filter((day) => day.key >= today);
+}

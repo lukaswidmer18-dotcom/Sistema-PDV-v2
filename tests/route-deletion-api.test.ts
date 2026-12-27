@@ -107,13 +107,13 @@ describe("apagar a Rota", () => {
   });
 
   it("Rota de dia fechado é recusada com explicação e continua travada", async () => {
-    const past = await create(yesterday, ["p1"]);
-    expect(past.status).toBe(201);
-    for (const response of [await remove(past.json.id), await impact(past.json.id)]) {
+    // A API não cria Rota em dia fechado: a Rota de hoje é movida para ontem.
+    h.company.sqlite.prepare("UPDATE routes SET route_date=? WHERE id=?").run(yesterday, routeId);
+    for (const response of [await remove(routeId), await impact(routeId)]) {
       expect(response.status).toBe(409);
       expect(response.json.code).toBe("route_day_closed");
     }
-    expect(activeStops(past.json.id)).toEqual(["p1"]);
+    expect(activeStops(routeId)).toEqual(["p1", "p2", "p3"]);
   });
 
   it("Rota apagada não aceita edição de PDVs", async () => {
