@@ -114,6 +114,8 @@ export type FilterOptions = {
   promoters: Array<{ id: string; name: string; regionId: string | null }>;
   /** Catálogo da Empresa (não depende de Região), para o filtro de Produto. */
   products: Array<{ id: string; name: string; sku: string }>;
+  /** Textos de item do Checklist que pedem foto, uma vez cada, somando as versões publicadas (busca de Fotos). */
+  questions: string[];
 };
 
 /** Regiões e Promotores que o perfil pode escolher nos filtros: o Supervisor só recebe a Região dele e os Promotores dela. */
@@ -121,13 +123,17 @@ export async function loadFilterOptions(db: D1Database, scope: ContentScope): Pr
   const regionFilter = scope.regionId ? "AND id=?2" : "";
   const promoterFilter = scope.regionId ? "AND region_id=?2" : "";
   const bind = scope.regionId ? [scope.companyId, scope.regionId] : [scope.companyId];
-  const [regions, promoters, products] = await Promise.all([
+  const [regions, promoters, products, questions] = await Promise.all([
     db.prepare(`SELECT id,name FROM regions WHERE company_id=?1 AND active=1 ${regionFilter} ORDER BY name COLLATE NOCASE`).bind(...bind).all<{ id: string; name: string }>(),
     db.prepare(`SELECT id,username AS name,region_id AS regionId FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ${promoterFilter} ORDER BY username COLLATE NOCASE`)
       .bind(...bind).all<{ id: string; name: string; regionId: string | null }>(),
     db.prepare("SELECT id,name,sku FROM products WHERE company_id=?1 AND active=1 ORDER BY name COLLATE NOCASE").bind(scope.companyId).all<{ id: string; name: string; sku: string }>(),
+    db.prepare(`SELECT DISTINCT trim(i.label) AS label FROM checklist_items i
+      JOIN checklist_versions cv ON cv.id=i.checklist_version_id AND cv.company_id=i.company_id
+      WHERE i.company_id=?1 AND cv.state='PUBLISHED' AND (i.answer_type='photo' OR i.photo_required=1) ORDER BY label COLLATE NOCASE`)
+      .bind(scope.companyId).all<{ label: string }>(),
   ]);
-  return { regions: regions.results, promoters: promoters.results, products: products.results };
+  return { regions: regions.results, promoters: promoters.results, products: products.results, questions: questions.results.map((row) => row.label) };
 }
 
 /** Confere se a Região, o Promotor e o PDV pedidos existem na Empresa da sessão (e, no Supervisor, se a Região é a dele). */

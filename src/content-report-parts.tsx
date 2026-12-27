@@ -6,9 +6,11 @@ export type ContentOptions = {
   regions: Array<{ id: string; name: string }>;
   promoters: Array<{ id: string; name: string; regionId: string | null }>;
   products: Array<{ id: string; name: string; sku: string }>;
+  /** Perguntas do Checklist que pedem foto. */
+  questions: string[];
 };
 
-export const EMPTY_OPTIONS: ContentOptions = { regions: [], promoters: [], products: [] };
+export const EMPTY_OPTIONS: ContentOptions = { regions: [], promoters: [], products: [], questions: [] };
 
 type FilterFormProps<F extends ContentFilters<string>> = {
   filters: F;
