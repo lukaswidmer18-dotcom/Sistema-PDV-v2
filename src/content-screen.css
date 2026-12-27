@@ -17,3 +17,7 @@
 .validity-badge.is-expired{background:var(--pdv-danger-bg);color:var(--pdv-danger-text)}
 .validity-badge.is-soon{background:var(--pdv-accent-soft);color:var(--pdv-accent-text)}
 .validity-badge.is-later{background:var(--pdv-success-bg);color:var(--pdv-success-text)}
+.stockout-shares{display:flex;flex-wrap:wrap;gap:12px;margin:0 24px 16px;padding:0;list-style:none}
+.stockout-shares li{display:grid;gap:2px;min-width:170px;padding:10px 14px;border:1px solid var(--pdv-edge-strong);border-radius:8px;background:var(--pdv-card);color:var(--pdv-ink)}
+.stockout-shares strong{font-size:var(--pdv-fs-2xl)}
+.stockout-shares small{color:var(--pdv-ink-soft)}

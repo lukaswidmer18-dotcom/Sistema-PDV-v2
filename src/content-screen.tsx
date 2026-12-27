@@ -4,11 +4,12 @@ import { requestJson } from "./app-helpers";
 import { ErrorNotice, PanelHeading } from "./app-shared";
 import { ContentBoxesTab } from "./content-boxes-tab";
 import { EMPTY_OPTIONS, type ContentOptions } from "./content-report-parts";
+import { ContentStockoutTab } from "./content-stockout-tab";
 import { ContentValidityTab } from "./content-validity-tab";
 import "./content-screen.css";
 
-type TabKey = "caixas" | "validade";
-const TABS: ReadonlyArray<{ key: TabKey; label: string }> = [{ key: "caixas", label: "Caixas abertas" }, { key: "validade", label: "Validade" }];
+type TabKey = "caixas" | "validade" | "ruptura";
+const TABS: ReadonlyArray<{ key: TabKey; label: string }> = [{ key: "caixas", label: "Caixas abertas" }, { key: "validade", label: "Validade" }, { key: "ruptura", label: "Ruptura" }];
 /** Filtros que valem para qualquer aba e por isso seguem junto quando a pessoa troca de aba. */
 const SHARED_PARAMS = ["from", "to", "regionId", "promoterId", "pdvId", "productId", "q", "situation"];
 
@@ -22,7 +23,7 @@ function addressForTab(tab: TabKey): string {
   const current = new URLSearchParams(window.location.search);
   const next = new URLSearchParams({ tela: "conteudo" });
   if (tab !== "caixas") next.set("aba", tab);
-  for (const key of SHARED_PARAMS) { const value = current.get(key); if (value && (key !== "productId" || tab === "validade")) next.set(key, value); }
+  for (const key of SHARED_PARAMS) { const value = current.get(key); if (value && (key !== "productId" || tab !== "caixas")) next.set(key, value); }
   return `${window.location.pathname}?${next}`;
 }
 
@@ -51,7 +52,9 @@ export function ContentScreen() {
         ))}
       </div>
       <ErrorNotice error={optionsError} />
-      {tab === "validade" ? <ContentValidityTab key="validade" options={options} /> : <ContentBoxesTab key="caixas" options={options} />}
+      {tab === "caixas" ? <ContentBoxesTab key="caixas" options={options} /> : null}
+      {tab === "validade" ? <ContentValidityTab key="validade" options={options} /> : null}
+      {tab === "ruptura" ? <ContentStockoutTab key="ruptura" options={options} /> : null}
     </section>
   );
 }
