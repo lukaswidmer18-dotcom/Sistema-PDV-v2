@@ -121,6 +121,7 @@
     { "file": "src/passkeys.ts", "area": "Entrar com rosto ou digital" },
     { "file": "src/passkey-routes.ts", "area": "Entrar com rosto ou digital" },
     { "file": "src/passkey-client.ts", "area": "Entrar com rosto ou digital" },
+    { "file": "src/user-email.ts", "area": "Recuperação de senha" },
     { "file": "src/security-log.ts", "area": "Registro de segurança e Master" },
     { "file": "src/security-log-routes.ts", "area": "Registro de segurança e Master" },
     { "file": "src/security-log-model.ts", "area": "Registro de segurança e Master" },

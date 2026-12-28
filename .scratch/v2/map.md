@@ -67,8 +67,8 @@ As decisões de produto da v2 estão mapeadas. Falta convertê-las em especifica
 
 - Decidir o que o código assumiu em 12/12/2026: padrão de 7 dias de envio ao desvincular Aparelho, Supervisor sem vínculo de Aparelho, retenção para Empresa suspensa, Admin Terceiro nas novas telas (montar Rota já decidido em 22/12/2026: interruptor do Admin da Empresa, ticket 05), limite de 5.000 linhas na planilha (lista completa no roteiro de homologação).
 - ~~Exigir MFA no login Master antes de usar a Central com dados reais.~~ Retirado em 28/12/2026 pelo dono do produto: o código do autenticador saiu de todas as contas (ticket 33).
-- [Passkey](issues/33-passkey.md), resolvido em 28/12/2026: entrar com senha **ou** rosto e digital, para todo perfil; o código do autenticador saiu; o rosto e a digital só aparecem em celular e tablet. Revê os itens 5, 6, 9 e 17 do ticket 24. Falta conferir em aparelho real; o cadastro se refaz quando o domínio mudar.
-- [Recuperação de senha por e-mail](issues/34-recuperacao-de-senha-por-email.md) (decidido em 27/12/2026): e-mail obrigatório para Admin, Diretoria e Supervisor e opcional para o Promotor; link de recuperação para quem tem e-mail, Admin para quem não tem. Revê os itens 1, 8 e 9 do ticket 24 e o item 11 do ticket 25. Falta o domínio (ticket 18) e o provedor de envio.
+- [Passkey](issues/33-passkey.md), resolvido em 28/12/2026: entrar com senha **ou** rosto e digital, para todo perfil; o código do autenticador saiu; o rosto e a digital só aparecem em celular e tablet. Revê os itens 5, 6, 9 e 17 do ticket 24. Funcionou em um iPhone, no navegador; faltam Android e o app na tela de início. O cadastro se refaz quando o domínio mudar.
+- [Recuperação de senha por e-mail](issues/34-recuperacao-de-senha-por-email.md) (decidido em 27/12/2026): e-mail obrigatório para Admin, Diretoria e Supervisor e opcional para o Promotor; link de recuperação para quem tem e-mail, Admin para quem não tem. Revê os itens 1, 8 e 9 do ticket 24 e o item 11 do ticket 25. O e-mail no cadastro está feito; o link ainda não. Falta o domínio (ticket 18) e o provedor de envio.
 
 ## Próximos passos
 

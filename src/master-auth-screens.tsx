@@ -122,10 +122,13 @@ export function MasterLoginScreen({
           </button>
         </form>
         {!bootstrap && passkeySupported() ? (
-          <button className="ghost-button full-width passkey-enter" type="button" disabled={busy} onClick={() => void enterWithPasskey()}>
-            <ScanFace size={20} aria-hidden="true" />
-            Entrar com rosto ou digital
-          </button>
+          <>
+            <button className="ghost-button full-width passkey-enter" type="button" disabled={busy} onClick={() => void enterWithPasskey()}>
+              <ScanFace size={20} aria-hidden="true" />
+              Entrar com rosto ou digital
+            </button>
+            <p className="passkey-hint">Primeira vez neste aparelho? Entre com a senha e cadastre lá dentro.</p>
+          </>
         ) : null}
         {!bootstrap && initialized !== false ? (
           <button className="link-button master-login-link" type="button" onClick={() => setShowRecovery(!showRecovery)}>

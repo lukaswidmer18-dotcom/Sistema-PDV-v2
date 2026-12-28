@@ -13,7 +13,7 @@ import { allowLoginFromIp, clearLoginFailures, recordLoginFailure, type LoginSco
 import { guardLoginAttempt } from "./login-guard";
 import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord, wasFormRecordRemoved } from "./form-record-storage";
 import { HTTPException } from "hono/http-exception";
-import { canAssignRole, canResetPasswordFor } from "./access-policy";
+import { canAssignRole, canResetPasswordFor, roleChangeRefusal } from "./access-policy";
 import { d1Timestamp, passwordChangePending, temporaryPasswordExpired } from "./password-policy";
 import { readJsonObject } from "./json-body";
 import { describeMissingSchema, missingOperationalSchema } from "./operational-schema";
@@ -55,6 +55,7 @@ import { parseVisitListFilters, visitFilterSql } from "./visit-list-filters";
 import { loadMissedStops } from "./missed-stops";
 import { mergeByDay, oldestDay } from "./missed-stops-model";
 import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
+import { emailEditRefusal, EMAIL_INVALID_MESSAGE, EMAIL_REQUIRED_MESSAGE, emailRequiredFor, isValidEmail, normalizeEmail } from "./user-email";
 import { consentStateFor, hasAcceptedCurrentTerm, pendingPromoterIds } from "./consent-term";
 import { syncOnlyVerdict } from "./device-binding";
 import { bindAfterPasswordChange, currentDeviceState, gateDeviceLogin, syncOnlyNotice } from "./device-service";
@@ -491,14 +492,16 @@ app.post("/master/companies/:id/admin", async (c) => {
   const existing = await db.prepare("SELECT COUNT(*) AS count FROM users WHERE company_id=?1 AND role='admin'").bind(companyId).first<{ count: number }>();
   if (Number(existing?.count ?? 0)) return c.json({ error: "Esta Empresa já tem um Admin" }, 409);
   const body = await readJsonObject<{ username?: unknown; email?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido"); const username = normalizePersonName(body.username); const email = cleanText(body.email,160).toLowerCase();
-  if (!validPersonName(username) || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return bad(c, "Informe nome e e-mail válidos");
+  if (!validPersonName(username)) return bad(c, "Informe nome e e-mail válidos");
+  if (!email) return bad(c, EMAIL_REQUIRED_MESSAGE);
+  if (!isValidEmail(email)) return bad(c, EMAIL_INVALID_MESSAGE);
   const id = crypto.randomUUID(); const temporaryPassword = generateTemporaryPassword();
   if(await c.env.DB.prepare("SELECT id FROM auth_users WHERE username_key=?1").bind(personNameKey(username)).first())return bad(c,"Login indisponível",409);
-  try { await db.prepare(`INSERT INTO users (id,company_id,username,username_key,email,role,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,'admin',?6,1,datetime('now','+7 days'))`).bind(id,companyId,username,personNameKey(username),email||null,await hashPassword(temporaryPassword)).run(); }
+  try { await db.prepare(`INSERT INTO users (id,company_id,username,username_key,email,role,password_hash,must_change_password,temporary_password_expires_at) VALUES (?1,?2,?3,?4,?5,'admin',?6,1,datetime('now','+7 days'))`).bind(id,companyId,username,personNameKey(username),email,await hashPassword(temporaryPassword)).run(); }
   catch { return bad(c, "Não foi possível criar: nome já cadastrado", 409); }
   await syncAuthUser(c,db,id);
   await writeMasterAudit(c, master.id, "company.first_admin.create", { customerId: company.customer_id ?? undefined, companyId });
-  return c.json({ user: { id, username, email: email||null }, temporaryPassword, expiresInDays: 7 }, 201);
+  return c.json({ user: { id, username, email }, temporaryPassword, expiresInDays: 7 }, 201);
 });
 app.post("/master/companies/:id/provision", async (c) => {
   const master=await requireMaster(c);if(!master)return c.json({error:"Não autenticado"},401);
@@ -981,7 +984,7 @@ app.post("/users", async (c) => {
   const email = cleanText(body.email, 160).toLowerCase();
   const role = body.role;
   if (!validPersonName(username) || !validRole(role)) return bad(c, "Informe nome e perfil válidos");
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(c, "Informe um e-mail válido");
+  if (email && !isValidEmail(email)) return bad(c, EMAIL_INVALID_MESSAGE);
   if (!canAssignRole(actor.role, role)) {
     return bad(c, "Esse perfil não pode criar administradores globais", 403);
   }
@@ -994,6 +997,7 @@ app.post("/users", async (c) => {
       .bind(regionId, actor.company_id).first();
     if (!region) return bad(c, "Região não encontrada ou inativa", 404);
   }
+  if (!email && emailRequiredFor(role)) return bad(c, EMAIL_REQUIRED_MESSAGE);
 
   const duplicate=await c.env.DB.prepare("SELECT id FROM auth_users WHERE username_key=?1").bind(personNameKey(username)).first();
   if(duplicate)return bad(c,"Login indisponível",409);
@@ -1025,6 +1029,26 @@ app.get("/users/:id/region-impact", async (c) => {
     WHERE r.company_id=?1 AND u.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,p.name`, actor.company_id, c.req.param("id"));
   return c.json({ routeStops });
 });
+app.put("/users/:id/email", async (c) => {
+  const actor = await requireUser(c);
+  if (!actor) return c.json({ error: "Não autenticado" }, 401);
+  if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
+  const body = await readJsonObject<{ email?: unknown }>(c.req);
+  if (!body) return bad(c, "Corpo da requisição inválido");
+  const db = operationDatabase(c);
+  const target = await db.prepare("SELECT id,role FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).first<{ id: string; role: Role }>();
+  if (!target) return c.json({ error: "Usuário não encontrado" }, 404);
+  const refusal = emailEditRefusal({ id: actor.id, role: actor.role, support: Boolean(actor.support_master_id) }, target);
+  if (refusal) return bad(c, refusal, 403);
+  // Sem o campo (ou com outro tipo), o pedido é defeituoso: não pode valer como "apagar o e-mail".
+  if (typeof body.email !== "string") return bad(c, EMAIL_INVALID_MESSAGE);
+  const email = normalizeEmail(body.email);
+  if (email && !isValidEmail(email)) return bad(c, EMAIL_INVALID_MESSAGE);
+  if (!email && emailRequiredFor(target.role)) return bad(c, EMAIL_REQUIRED_MESSAGE);
+  await db.prepare("UPDATE users SET email=?1 WHERE id=?2 AND company_id=?3").bind(email || null, target.id, actor.company_id).run();
+  await syncAuthUser(c, db, target.id);
+  return c.json({ ok: true, email: email || null });
+});
 app.patch("/users/:id", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1035,18 +1059,17 @@ app.patch("/users/:id", async (c) => {
   } catch {
     return bad(c, "Corpo da requisição inválido");
   }
-  const target = await operationDatabase(c).prepare("SELECT id,username,role,region_id,active FROM users WHERE id=?1 AND company_id=?2")
+  const target = await operationDatabase(c).prepare("SELECT id,username,email,role,region_id,active FROM users WHERE id=?1 AND company_id=?2")
     .bind(c.req.param("id"), actor.company_id)
-    .first<{ id: string; username: string; role: Role; region_id: string | null; active: number }>();
+    .first<{ id: string; username: string; email: string | null; role: Role; region_id: string | null; active: number }>();
   if (!target) return c.json({ error: "Usuário não encontrado" }, 404);
   if (body.active !== undefined && typeof body.active !== "boolean") return bad(c, "Estado ativo inválido");
   if (body.active === false && target.id === actor.id) return bad(c, "Você não pode desativar o próprio usuário");
   if (body.role !== undefined && !validRole(body.role)) return bad(c, "Perfil inválido");
 
   const role = body.role === undefined ? target.role : body.role;
-  if (!canAssignRole(actor.role, role)) {
-    return bad(c, "Esse perfil não pode atribuir esse perfil global", 403);
-  }
+  const roleRefusal = roleChangeRefusal(actor.role, target.role, role);
+  if (roleRefusal) return bad(c, roleRefusal, 403);
   const canBelongToRegion = role === "supervisor" || roleIsPromoter(role);
   const hasRegionUpdate = Object.prototype.hasOwnProperty.call(body, "regionId");
   if (hasRegionUpdate && body.regionId !== null && typeof body.regionId !== "string") return bad(c, "Região inválida");
@@ -1064,6 +1087,7 @@ app.patch("/users/:id", async (c) => {
     if (!region) return bad(c, "Região não encontrada ou inativa", 404);
   }
   const roleChanged = role !== target.role;
+  if (roleChanged && emailRequiredFor(role) && !target.email) return bad(c, EMAIL_REQUIRED_MESSAGE);
   const deactivating = body.active === false && target.active === 1;
   if (roleChanged || hasRegionUpdate || deactivating) {
     const activeJourney = await operationDatabase(c).prepare("SELECT id FROM journeys WHERE promoter_id=?1 AND company_id=?2 AND ended_at IS NULL LIMIT 1")
@@ -1093,7 +1117,7 @@ app.patch("/users/:id", async (c) => {
   if (deactivating) await recordSecurityEvent(c.env.DB, { companyId: actor.company_id, userId: target.id, userName: target.username, type: "user_deactivated", actor: securityActor(actor) });
   return c.json({ ok: true });
 });
-app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); const removed = await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); if (Number(removed.meta?.changes ?? 0) === 0) return bad(c, "Usuário não encontrado", 404); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
+app.delete("/users/:id", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (actor.role !== "admin") return c.json({ error: "Somente Admin pode excluir usuários" }, 403); if (c.req.param("id") === actor.id) return bad(c, "Você não pode excluir o próprio usuário"); const target = await operationDatabase(c).prepare("SELECT role FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).first<{ role: Role }>(); if (target?.role === "diretoria") return bad(c, "A conta da Diretoria só pode ser excluída pelo dono do produto", 403); const removed = await operationDatabase(c).prepare("DELETE FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).run(); if (Number(removed.meta?.changes ?? 0) === 0) return bad(c, "Usuário não encontrado", 404); await syncAuthUser(c,operationDatabase(c),c.req.param("id")); return c.json({ ok: true }); });
 app.get("/promoters", async (c) => { const actor = await requireUser(c); if (!actor) return c.json({ error: "Não autenticado" }, 401); if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403); const rows = await operationDatabase(c).prepare("SELECT id,username,role,region_id FROM users WHERE company_id=?1 AND active=1 AND role IN ('promotor','promotor_terceiro') ORDER BY username").bind(actor.company_id).all(); return c.json({ promoters: rows.results }); });
 
 app.get("/pdvs", async (c) => {

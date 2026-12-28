@@ -251,10 +251,13 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
           </button>
         </form>
         {!setupMode && passkeySupported() ? (
-          <button className="ghost-button full-width passkey-enter" type="button" disabled={busy || initialized === null} onClick={() => void enterWithPasskey()}>
-            <ScanFace size={20} aria-hidden="true" />
-            Entrar com rosto ou digital
-          </button>
+          <>
+            <button className="ghost-button full-width passkey-enter" type="button" disabled={busy || initialized === null} onClick={() => void enterWithPasskey()}>
+              <ScanFace size={20} aria-hidden="true" />
+              Entrar com rosto ou digital
+            </button>
+            <p className="passkey-hint">Primeira vez neste aparelho? Entre com a senha e cadastre lá dentro.</p>
+          </>
         ) : null}
         {!setupMode && initialized ? (
           <>
