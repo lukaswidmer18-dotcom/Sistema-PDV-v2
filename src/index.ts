@@ -54,6 +54,7 @@ import { removeAllPasskeys } from "./passkeys";
 import { createSecurityLogRoutes } from "./security-log-routes";
 import { listSqlParts, pageOf, parseListPage } from "./list-page";
 import { parseVisitListFilters, visitFilterSql } from "./visit-list-filters";
+import { loadVisitPhotoCounts } from "./visit-photo-counts";
 import { loadMissedStops } from "./missed-stops";
 import { mergeByDay, oldestDay } from "./missed-stops-model";
 import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
@@ -1759,7 +1760,12 @@ app.get("/visits", async (c) => {
     const { start_latitude, start_longitude, start_accuracy, end_latitude, end_longitude, end_accuracy, ...safeVisit } = row as Record<string, unknown>;
     return safeVisit;
   });
-  return c.json({ visits, ...(page === null ? {} : { page, pageSize, hasMore }) });
+  // A conta de fotos é só da lista do painel; parada sem Visita não tem foto.
+  const counted = page !== null && !own
+    ? await loadVisitPhotoCounts(operationDatabase(c), actor.company_id, pageRows.map((row) => String(row.id)))
+    : null;
+  const listedVisits = counted ? visits.map((row) => ("status" in row && row.status === "NOT_ATTENDED" ? row : { ...row, photos: counted.get(String(row.id)) })) : visits;
+  return c.json({ visits: listedVisits, ...(page === null ? {} : { page, pageSize, hasMore }) });
 });
 app.get("/visits/:id/form-records", async (c) => {
   const actor=await requireUser(c);
