@@ -134,6 +134,11 @@ describe("lateRouteStops (paradas de dias passados ainda sem Visita completa)", 
   });
   const TODAY = "2026-12-23";
 
+  it("antes de o pacote chegar (sem a data de hoje) não lista nada e não quebra a tela", () => {
+    expect(lateRouteStops([], [], "", undefined)).toEqual([]);
+    expect(lateRouteStops([route({})], [], "", undefined)).toEqual([]);
+  });
+
   it("lista a parada de ontem e de anteontem sem Visita completa, a mais antiga primeiro", () => {
     const late = lateRouteStops([route({ id: "b", route_date: "2026-12-22", pdv_id: "p2" }), route({ id: "a", route_date: "2026-12-21", pdv_id: "p1" })], [], TODAY, TZ);
     expect(late.map((row) => row.pdv_id)).toEqual(["p1", "p2"]);
