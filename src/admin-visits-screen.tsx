@@ -4,16 +4,21 @@ import { formatDate, requestJson, sequenceMarkLabel, visitStatusLabel } from "./
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { AdminLunchPanel } from "./admin-lunch-panel";
 import { VisitDetailSwap } from "./visit-detail-panel";
+import { VisitPhotoCountCell } from "./visit-photo-count-cell";
+import type { VisitPhotoCount } from "./visit-photo-counts";
 import { isMissedStop, missedStopReason, routeDayLabel, type MissedStopRow } from "./missed-stops-model";
 import { VisitFilterBar, type PromoterOption } from "./visit-filter-bar";
 import { EMPTY_VISIT_FILTERS, changeVisitFilters, hasActiveVisitFilters, parseStoredVisitFilters, visitFiltersProblem, visitsQuery, type VisitFilterState } from "./visit-filters-model";
 import { usePersistedState } from "./use-persisted-state";
 
+/** Visita como o painel a recebe: com a conta de fotos. */
+type ListedVisit = Visit & { photos?: VisitPhotoCount };
+
 /** Filtros e página guardados por usuário (12 h): sobrevivem à troca de menu, ao F5 e a reabrir o navegador. */
 export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canPickPromoter: boolean }) {
   const [filters, setFilters] = usePersistedState<VisitFilterState>(userId, "visitas-admin", EMPTY_VISIT_FILTERS, parseStoredVisitFilters);
   const [promoters, setPromoters] = useState<PromoterOption[]>([]);
-  const [rows, setRows] = useState<Array<Visit | MissedStopRow>>([]);
+  const [rows, setRows] = useState<Array<ListedVisit | MissedStopRow>>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -48,7 +53,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
     }
     let current = true;
     setLoading(true);
-    requestJson<{ visits: Array<Visit | MissedStopRow>; hasMore: boolean }>(query)
+    requestJson<{ visits: Array<ListedVisit | MissedStopRow>; hasMore: boolean }>(query)
       .then((data) => {
         if (current) {
           if (data.visits.length === 0 && page > 1) {
@@ -99,6 +104,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
                   <th>Fim</th>
                   <th>Status</th>
                   <th>Caixas</th>
+                  <th>Fotos</th>
                   <th>Motivo</th>
                   <th>Ações</th>
                 </tr>
@@ -114,6 +120,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
                     <td>{routeDayLabel(row.local_date)}</td>
                     <td>—</td>
                     <td><span className="status-chip status-not_attended">{visitStatusLabel(row.status)}</span></td>
+                    <td>—</td>
                     <td>—</td>
                     <td>{missedStopReason(row)}</td>
                     <td>—</td>
@@ -133,6 +140,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
                       {row.annulled_at ? <span className="status-chip visit-sequence-chip">Anulada</span> : null}
                     </td>
                     <td>{row.boxes_generated ?? "—"}</td>
+                    <td><VisitPhotoCountCell photos={row.photos} finished={row.status !== "IN_PROGRESS" && !row.annulled_at} /></td>
                     <td>{row.annulment_reason || row.incomplete_reason || "—"}</td>
                     <td>
                       <button className="ghost-button" type="button" onClick={() => setSelected({ ...row })}>

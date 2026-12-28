@@ -62,6 +62,7 @@
     { "file": "src/index.ts", "area": "Rotas de sessão, cadastros e Master" },
     { "file": "src/list-page.ts", "area": "Rotas de sessão, cadastros e Master" },
     { "file": "src/visit-list-filters.ts", "area": "Visita e validadores" },
+    { "file": "src/visit-photo-counts.ts", "area": "Visita e validadores" },
     { "file": "src/visit-filters-model.ts", "area": "Visita e validadores" },
     { "file": "src/visit-detail-routes.ts", "area": "Visita e validadores" },
     { "file": "src/visit-force-close.ts", "area": "Visita e validadores" },
