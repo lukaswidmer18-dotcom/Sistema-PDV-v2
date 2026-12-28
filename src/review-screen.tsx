@@ -3,9 +3,9 @@ import { AlertTriangle, Check, ClipboardCheck, X } from "lucide-react";
 import { requestJson } from "./api-client";
 import { VisitPhotosPanel } from "./visit-photos-panel";
 import "./review-screen.css";
+import { reviewReasonLabel } from "./review-reason-label";
 
 type ReviewItem={id:string;reason:string;audience:string;created_at:string;active:number;resolved_at:string|null;resolution_note:string|null;visit_id:string;visit_status:string;incomplete_reason:string|null;sequence_justification:string|null;promoter_name:string;pdv_name:string;clifor:string;reviewer_name:string|null;reviewer_role:string|null};
-const reasonLabel=(reason:string)=>reason==="route_deviation"?"Desvio da Rota":reason==="out_of_order"?"Fora de ordem":reason==="incomplete_without_facade"?"Visita incompleta sem foto da fachada":reason==="closed_by_system"?"Visita esquecida, encerrada pelo sistema":reason==="closed_by_admin"?"Encerrada pelo Admin":reason==="annulled"?"Visita anulada":reason==="before_facade"?"Registro anterior à foto da fachada":reason==="duplicate_visit"?"Segunda Visita completa recusada (duplicada)":reason;
 const deciderLabel=(role:string|null)=>role==="supervisor"?"Decidida pelo Supervisor":null;
 const dateTime=(value:string)=>new Date(value.replace(" ","T")+(value.length===19?"Z":"")).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
 
@@ -45,7 +45,7 @@ export function ReviewScreen(){
     <div className="review-tabs" role="tablist" aria-label="Estado da revisão"><button type="button" role="tab" aria-selected={state==="pending"} className={state==="pending"?"active":""} onClick={()=>changeState("pending")}>Pendentes</button><button type="button" role="tab" aria-selected={state==="resolved"} className={state==="resolved"?"active":""} onClick={()=>changeState("resolved")}>Revisadas</button></div>
     {error?<p className="form-error" role="alert">{error}</p>:null}{notice?<p className="success-banner" role="status">{notice}</p>:null}
     {loading&&!items.length?<div className="review-skeleton" aria-label="Carregando pendências"><span/><span/><span/></div>:null}
-    {!loading?<div className="review-list">{items.length?items.map((item)=><article className="review-card" key={item.id}><div className="review-card-top"><span className="review-kind"><AlertTriangle size={16}/>{reasonLabel(item.reason)}</span><time>{dateTime(item.created_at)}</time></div><h2>{item.pdv_name}</h2><p className="review-meta">{item.promoter_name} · Clifor {item.clifor} · Visita {item.visit_status==="IN_PROGRESS"?"em andamento":item.visit_status==="INCOMPLETE"?"incompleta":item.visit_status==="COMPLETED"?"concluída":item.visit_status}</p>
+    {!loading?<div className="review-list">{items.length?items.map((item)=><article className="review-card" key={item.id}><div className="review-card-top"><span className="review-kind"><AlertTriangle size={16}/>{reviewReasonLabel(item.reason)}</span><time>{dateTime(item.created_at)}</time></div><h2>{item.pdv_name}</h2><p className="review-meta">{item.promoter_name} · Clifor {item.clifor} · Visita {item.visit_status==="IN_PROGRESS"?"em andamento":item.visit_status==="INCOMPLETE"?"incompleta":item.visit_status==="COMPLETED"?"concluída":item.visit_status}</p>
       {item.sequence_justification?<div className="review-reason"><strong>Justificativa da Rota</strong><p>{item.sequence_justification}</p></div>:null}
       {item.incomplete_reason?<div className="review-reason"><strong>Motivo da Visita incompleta</strong><p>{item.incomplete_reason}</p></div>:null}
       <button className="ghost-button" type="button" aria-expanded={photosOf===item.id} onClick={()=>setPhotosOf(photosOf===item.id?null:item.id)}>{photosOf===item.id?"Ocultar fotos e checklist":"Ver fotos e checklist"}</button>{photosOf===item.id?<VisitPhotosPanel visitId={item.visit_id}/>:null}

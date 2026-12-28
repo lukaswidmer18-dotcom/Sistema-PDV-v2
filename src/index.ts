@@ -69,6 +69,7 @@ import { createPendingRoutes } from "./pending-routes";
 import { createOverviewRoutes } from "./overview-routes";
 import { createVisitDetailRoutes, SEQUENCE_MARK_SQL } from "./visit-detail-routes";
 import { createVisitForceCloseRoutes } from "./visit-force-close";
+import { createVisitDossierRoutes } from "./visit-dossier-routes";
 import { createVisitAnnulRoutes } from "./visit-annul";
 import { createRouteRevisionRoutes } from "./route-revision-routes";
 import { createRepetitionRoutes } from "./route-repetition-routes";
@@ -2528,6 +2529,7 @@ app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: 
 app.route("/", createPendingRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createOverviewRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitDetailRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createVisitDossierRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitForceCloseRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitAnnulRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

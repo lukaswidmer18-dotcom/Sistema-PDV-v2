@@ -7,9 +7,9 @@ import { describeApiError, requestJson } from "./api-client";
 import "./visit-score-panel.css";
 
 type Pillar = { key: string; label: string; weight: number; effectiveWeight: number; applicable: boolean; value: number | null; detail: string };
-type VisitScore = { state: "scored" | "no_score" | "pending" | "annulled" | "not_scored"; score: number | null; reason?: string | null; pillars: Pillar[]; configVersion?: number; correctedAt?: string | null };
+export type VisitScore = { state: "scored" | "no_score" | "pending" | "annulled" | "not_scored"; score: number | null; reason?: string | null; pillars: Pillar[]; configVersion?: number; correctedAt?: string | null };
 
-const STATE_NOTES: Record<Exclude<VisitScore["state"], "scored">, string> = {
+export const STATE_NOTES: Record<Exclude<VisitScore["state"], "scored">, string> = {
   no_score: "Sem nota: nenhum Pilar se aplica a esta Visita (por exemplo, PDV sem Produtos vinculados).",
   pending: "Nota ainda não calculada para esta Visita.",
   annulled: "Visita anulada: fica fora das notas.",

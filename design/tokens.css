@@ -22,6 +22,7 @@
   /* Cores — base */
   --pdv-bg: #F5F5F2;          /* Alpine: app, painel e portal */
   --pdv-card: #FFFFFF;        /* cartões, campos, trilhos, barras, menus */
+  --pdv-mark-plate: #F5F5F2;  /* placa Alpine sob o logotipo sobre foto: igual nos dois temas, porque a versão principal pede fundo claro */
   --pdv-ink: #151515;         /* Carbon: texto principal (16,7:1 sobre o Alpine) */
   --pdv-ink-soft: #62676D;    /* texto secundário (5,2:1 sobre o Alpine, 5,7:1 sobre branco) */
   --pdv-line-soft: #EBEBE8;   /* faixa neutra (chip neutro) */

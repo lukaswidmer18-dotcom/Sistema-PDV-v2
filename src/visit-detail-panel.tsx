@@ -8,6 +8,7 @@ import { useBackLayer } from "./use-back-layer";
 import "./visit-detail.css";
 
 const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
+const VisitDossierDialog = lazy(() => import("./visit-dossier").then((module) => ({ default: module.VisitDossierDialog })));
 
 export type VisitDetailTarget = { id: string; pdv_name: string; promoter_name: string; started_at: string | null };
 
@@ -55,6 +56,7 @@ function VisitDetailPanel({ visit, onClose, onChanged }: { visit: VisitDetailTar
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [dossier, setDossier] = useState(false);
   const panel = useRef<HTMLElement>(null);
   // Quem clicou estava no meio de uma lista comprida: o detalhe começa do topo.
   useEffect(() => {
@@ -91,7 +93,15 @@ function VisitDetailPanel({ visit, onClose, onChanged }: { visit: VisitDetailTar
             {visit.promoter_name} · {formatDate(visit.started_at)}
           </p>
         </div>
+        <button className="ghost-button" type="button" onClick={() => setDossier(true)}>
+          Exportar
+        </button>
       </div>
+      {dossier ? (
+        <Suspense fallback={null}>
+          <VisitDossierDialog visitId={visit.id} onClose={() => setDossier(false)} />
+        </Suspense>
+      ) : null}
       <VisitInfo visitId={visit.id} onChanged={() => { setRevision((previous) => previous + 1); onChanged?.(); }} />
       {loading ? (
         <div className="visits-table-skeleton" aria-label="Carregando registros">
