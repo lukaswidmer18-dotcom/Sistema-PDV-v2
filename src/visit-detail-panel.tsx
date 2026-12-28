@@ -1,23 +1,62 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { type FieldPackage } from "./field-package";
 import { formatCurrency, formatDate, requestJson } from "./app-helpers";
 import { VisitScorePanel } from "./app-shared";
 import { formSections } from "./form-fields-model";
 import { VisitInfo } from "./visit-info";
+import { useBackLayer } from "./use-back-layer";
 import "./visit-detail.css";
 
 const VisitPhotosPanel = lazy(() => import("./visit-photos-panel").then((module) => ({ default: module.VisitPhotosPanel })));
 
 export type VisitDetailTarget = { id: string; pdv_name: string; promoter_name: string; started_at: string | null };
 
+type VisitDetailSwapProps = { visit: VisitDetailTarget | null; onClose: () => void; onChanged?: () => void; children: ReactNode };
+
+/**
+ * Lista ou detalhe, um de cada vez. A lista continua montada, só escondida: ao voltar, filtros, página e
+ * dados estão como estavam, na mesma posição da página e com o foco no botão que abriu o detalhe. O Voltar do navegador também fecha.
+ */
+export function VisitDetailSwap({ visit, onClose, onChanged, children }: VisitDetailSwapProps) {
+  const opener = useRef<HTMLElement | null>(null);
+  const position = useRef(0);
+  const wasOpen = useRef(false);
+  useBackLayer(visit !== null, () => { onClose(); });
+  useEffect(() => {
+    if (visit) {
+      wasOpen.current = true;
+      return;
+    }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    window.scrollTo(0, position.current);
+    // Depois de uma ação no detalhe a lista pode ter sido refeita, e o botão antigo não existe mais.
+    if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+  }, [visit]);
+  const remember = (event: MouseEvent<HTMLDivElement>) => {
+    // O navegador gravaria a rolagem do detalhe na entrada da lista e a devolveria ao voltar, por cima da nossa.
+    window.history.scrollRestoration = "manual";
+    position.current = window.scrollY;
+    opener.current = (event.target as HTMLElement).closest("button");
+  };
+  return (
+    <>
+      <div hidden={visit !== null} onClickCapture={remember}>
+        {children}
+      </div>
+      {visit ? <VisitDetailPanel visit={visit} onClose={onClose} onChanged={onChanged} /> : null}
+    </>
+  );
+}
+
 /** Detalhe de uma Visita para Admin e Supervisor: registros dos formulários, Nota e fotos. Usado pela tela Visitas e pelos relatórios de Conteúdo. */
-export function VisitDetailPanel({ visit, onClose, onChanged }: { visit: VisitDetailTarget; onClose: () => void; onChanged?: () => void }) {
+function VisitDetailPanel({ visit, onClose, onChanged }: { visit: VisitDetailTarget; onClose: () => void; onChanged?: () => void }) {
   const [records, setRecords] = useState<FieldPackage["formRecords"]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const panel = useRef<HTMLElement>(null);
-  // O detalhe abre abaixo de listas compridas: sem rolar até ele, o clique parece não fazer nada.
+  // Quem clicou estava no meio de uma lista comprida: o detalhe começa do topo.
   useEffect(() => {
     panel.current?.scrollIntoView({ block: "start" });
   }, [visit]);
@@ -41,17 +80,17 @@ export function VisitDetailPanel({ visit, onClose, onChanged }: { visit: VisitDe
   }, [visit.id]);
   return (
     <section ref={panel} className="visit-detail" aria-label={`Registros da visita em ${visit.pdv_name}`}>
+      <button className="ghost-button visit-detail-back" type="button" onClick={onClose}>
+        ← Voltar para a lista
+      </button>
       <div className="visit-detail-head">
         <div>
-          <p className="eyebrow">Registros da visita</p>
+          <p className="eyebrow">Detalhes da Visita</p>
           <h3>{visit.pdv_name}</h3>
           <p>
             {visit.promoter_name} · {formatDate(visit.started_at)}
           </p>
         </div>
-        <button className="ghost-button" type="button" onClick={onClose}>
-          Fechar
-        </button>
       </div>
       <VisitInfo visitId={visit.id} onChanged={() => { setRevision((previous) => previous + 1); onChanged?.(); }} />
       {loading ? (

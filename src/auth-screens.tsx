@@ -13,6 +13,7 @@ import { LogIn, ScanFace, ShieldCheck, UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
 import { loginWithPasskey, passkeyErrorMessage, passkeySupported } from "./passkey-client";
 import { LoginChallengeBox, useLoginChallenge } from "./login-challenge";
+import { RecoveryPanel } from "./password-recovery-screens";
 
 export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User) => void; onMaster: () => void }) {
   const [setupMode, setSetupMode] = useState(false);
@@ -264,14 +265,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
             <button className="link-button master-login-link" type="button" onClick={() => setShowRecovery(!showRecovery)}>
               Esqueci a senha
             </button>
-            {showRecovery ? (
-              <p className="lede compact">
-                Pe&#231;a a outro Administrador da sua Empresa para redefinir sua senha. Ele entregar&#225; um c&#243;digo tempor&#225;rio;
-                entre com seu nome e esse c&#243;digo no campo de senha para criar uma nova senha.
-                <br />
-                Mantenha pelo menos dois Administradores ativos na Empresa para evitar ficar sem acesso.
-              </p>
-            ) : null}
+            {showRecovery ? <RecoveryPanel /> : null}
           </>
         ) : null}
         <p className="security-note">

@@ -3,7 +3,7 @@ import { type Visit } from "./app-types";
 import { formatDate, requestJson, sequenceMarkLabel, visitStatusLabel } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { AdminLunchPanel } from "./admin-lunch-panel";
-import { VisitDetailPanel } from "./visit-detail-panel";
+import { VisitDetailSwap } from "./visit-detail-panel";
 import { isMissedStop, missedStopReason, routeDayLabel, type MissedStopRow } from "./missed-stops-model";
 import { VisitFilterBar, type PromoterOption } from "./visit-filter-bar";
 import { EMPTY_VISIT_FILTERS, changeVisitFilters, hasActiveVisitFilters, parseStoredVisitFilters, visitFiltersProblem, visitsQuery, type VisitFilterState } from "./visit-filters-model";
@@ -77,96 +77,97 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
   }, [query, problem, page, setFilters, revision]);
   return (
     <section className="panel data-panel">
-      <PanelHeading eyebrow="Operação de campo" title="Visitas" />
-      <VisitFilterBar filters={filters} promoters={promoters} onChange={change} onClear={clear} />
-      <ErrorNotice error={error} />
-      <div className="table-wrap">
-        {loading && !rows.length ? (
-          <div className="visits-table-skeleton" aria-label="Carregando visitas">
-            <span className="skeleton-line" />
-            <span className="skeleton-line" />
-            <span className="skeleton-line" />
-            <span className="skeleton-line" />
-          </div>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Promotor</th>
-                <th>PDV</th>
-                <th>Início</th>
-                <th>Fim</th>
-                <th>Status</th>
-                <th>Caixas</th>
-                <th>Motivo</th>
-                <th>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => isMissedStop(row) ? (
-                <tr key={row.id}>
-                  <td>{row.promoter_name}</td>
-                  <td>
-                    {row.pdv_name}
-                    <small>{row.clifor}</small>
-                  </td>
-                  <td>{routeDayLabel(row.local_date)}</td>
-                  <td>—</td>
-                  <td><span className="status-chip status-not_attended">{visitStatusLabel(row.status)}</span></td>
-                  <td>—</td>
-                  <td>{missedStopReason(row)}</td>
-                  <td>—</td>
-                </tr>
-              ) : (
-                <tr key={row.id}>
-                  <td>{row.promoter_name}</td>
-                  <td>
-                    {row.pdv_name}
-                    <small>{row.clifor}</small>
-                    {row.sequence_mark ? <span className="status-chip visit-sequence-chip">{sequenceMarkLabel(row.sequence_mark)}</span> : null}
-                  </td>
-                  <td>{formatDate(row.started_at)}</td>
-                  <td>{formatDate(row.completed_at)}</td>
-                  <td>
-                    <span className={`status-chip status-${row.status.toLowerCase()}`}>{visitStatusLabel(row.status)}</span>
-                    {row.annulled_at ? <span className="status-chip visit-sequence-chip">Anulada</span> : null}
-                  </td>
-                  <td>{row.boxes_generated ?? "—"}</td>
-                  <td>{row.annulment_reason || row.incomplete_reason || "—"}</td>
-                  <td>
-                    <button className="ghost-button" type="button" onClick={() => setSelected({ ...row })}>
-                      Detalhes
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {!loading && !rows.length && !problem ? (
-          hasActiveVisitFilters(filters) ? (
-            <EmptyState title="Nenhuma visita com esses filtros" description="Mude ou limpe os filtros para ver outras visitas." />
+      <VisitDetailSwap visit={selected} onClose={() => setSelected(null)} onChanged={() => setRevision((current) => current + 1)}>
+        <PanelHeading eyebrow="Operação de campo" title="Visitas" />
+        <VisitFilterBar filters={filters} promoters={promoters} onChange={change} onClear={clear} />
+        <ErrorNotice error={error} />
+        <div className="table-wrap">
+          {loading && !rows.length ? (
+            <div className="visits-table-skeleton" aria-label="Carregando visitas">
+              <span className="skeleton-line" />
+              <span className="skeleton-line" />
+              <span className="skeleton-line" />
+              <span className="skeleton-line" />
+            </div>
           ) : (
-            <EmptyState title="Nenhuma visita" description="As visitas dos promotores aparecerão aqui." />
-          )
-        ) : null}
-      </div>
-      <nav className="pagination-controls" aria-label="Páginas de visitas">
-        <button
-          className="ghost-button"
-          type="button"
-          onClick={() => change({ page: Math.max(1, page - 1) })}
-          disabled={page === 1 || loading}
-        >
-          Anterior
-        </button>
-        <span>Página {page}</span>
-        <button className="ghost-button" type="button" onClick={() => change({ page: page + 1 })} disabled={!hasMore || loading}>
-          Próxima
-        </button>
-      </nav>
-      <AdminLunchPanel />
-      {selected ? <VisitDetailPanel visit={selected} onClose={() => setSelected(null)} onChanged={() => setRevision((current) => current + 1)} /> : null}
+            <table>
+              <thead>
+                <tr>
+                  <th>Promotor</th>
+                  <th>PDV</th>
+                  <th>Início</th>
+                  <th>Fim</th>
+                  <th>Status</th>
+                  <th>Caixas</th>
+                  <th>Motivo</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => isMissedStop(row) ? (
+                  <tr key={row.id}>
+                    <td>{row.promoter_name}</td>
+                    <td>
+                      {row.pdv_name}
+                      <small>{row.clifor}</small>
+                    </td>
+                    <td>{routeDayLabel(row.local_date)}</td>
+                    <td>—</td>
+                    <td><span className="status-chip status-not_attended">{visitStatusLabel(row.status)}</span></td>
+                    <td>—</td>
+                    <td>{missedStopReason(row)}</td>
+                    <td>—</td>
+                  </tr>
+                ) : (
+                  <tr key={row.id}>
+                    <td>{row.promoter_name}</td>
+                    <td>
+                      {row.pdv_name}
+                      <small>{row.clifor}</small>
+                      {row.sequence_mark ? <span className="status-chip visit-sequence-chip">{sequenceMarkLabel(row.sequence_mark)}</span> : null}
+                    </td>
+                    <td>{formatDate(row.started_at)}</td>
+                    <td>{formatDate(row.completed_at)}</td>
+                    <td>
+                      <span className={`status-chip status-${row.status.toLowerCase()}`}>{visitStatusLabel(row.status)}</span>
+                      {row.annulled_at ? <span className="status-chip visit-sequence-chip">Anulada</span> : null}
+                    </td>
+                    <td>{row.boxes_generated ?? "—"}</td>
+                    <td>{row.annulment_reason || row.incomplete_reason || "—"}</td>
+                    <td>
+                      <button className="ghost-button" type="button" onClick={() => setSelected({ ...row })}>
+                        Detalhes
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {!loading && !rows.length && !problem ? (
+            hasActiveVisitFilters(filters) ? (
+              <EmptyState title="Nenhuma visita com esses filtros" description="Mude ou limpe os filtros para ver outras visitas." />
+            ) : (
+              <EmptyState title="Nenhuma visita" description="As visitas dos promotores aparecerão aqui." />
+            )
+          ) : null}
+        </div>
+        <nav className="pagination-controls" aria-label="Páginas de visitas">
+          <button
+            className="ghost-button"
+            type="button"
+            onClick={() => change({ page: Math.max(1, page - 1) })}
+            disabled={page === 1 || loading}
+          >
+            Anterior
+          </button>
+          <span>Página {page}</span>
+          <button className="ghost-button" type="button" onClick={() => change({ page: page + 1 })} disabled={!hasMore || loading}>
+            Próxima
+          </button>
+        </nav>
+        <AdminLunchPanel />
+      </VisitDetailSwap>
     </section>
   );
 }

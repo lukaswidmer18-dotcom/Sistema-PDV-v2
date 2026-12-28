@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ErrorNotice } from "./app-shared";
-import { VisitDetailPanel, type VisitDetailTarget } from "./visit-detail-panel";
+import { VisitDetailSwap, type VisitDetailTarget } from "./visit-detail-panel";
 import { dataUntilText } from "./content-report-domain";
 import { VALIDITY_WARNING_DAYS } from "./execution-score";
 import { ContentChips, ContentFilterForm, ContentPagination, ContentReportTable, type ContentOptions } from "./content-report-parts";
@@ -40,7 +40,7 @@ export function ContentValidityTab({ options }: { options: ContentOptions }) {
   }
 
   return (
-    <>
+    <VisitDetailSwap visit={opened} onClose={() => setOpened(null)} onChanged={state.reload}>
       <ContentFilterForm filters={filters} draft={state.draft} onDraft={state.setDraft} options={options} today={state.today} onChange={change} onShortcut={state.applyShortcut} onSubmit={state.submit}>
         <label>Produto
           <select value={filters.productId ?? ""} onChange={(event) => change({ productId: event.target.value || null })}>
@@ -82,7 +82,6 @@ export function ContentValidityTab({ options }: { options: ContentOptions }) {
         ) : null}
       </div>
       {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
-      {opened ? <VisitDetailPanel visit={opened} onClose={() => setOpened(null)} onChanged={state.reload} /> : null}
-    </>
+    </VisitDetailSwap>
   );
 }

@@ -92,6 +92,13 @@ const ALLOWED_PASSED: Record<string, string> = {
   "queue-batch-routes.ts:overSignedSendLimit": "conta o pedido em signed_send_limits (controle)",
   "queue-batch-routes.ts:findSigningUser": "lê auth_users, companies e customers (controle) do dono da chave",
   "security-log-routes.ts:listUserAccess": "lê auth_users e user_access (controle) da Empresa do Admin",
+  "password-recovery-routes.ts:allowRecoveryRequest": "conta os pedidos de link em password_recovery_limits (controle)",
+  "password-recovery-routes.ts:issueRecoveryToken": "grava o hash do link em password_reset_tokens (controle)",
+  "password-recovery-routes.ts:findRecoveryToken": "lê o link em password_reset_tokens (controle)",
+  "password-recovery-routes.ts:consumeRecoveryToken": "gasta o link em password_reset_tokens (controle)",
+  "password-recovery-routes.ts:removeAllPasskeys": "apaga os rostos cadastrados (passkeys, controle) na redefinição pelo link",
+  "password-recovery-routes.ts:clearLoginFailures": "destrava a conta (login_attempts, controle) na redefinição pelo link",
+  "password-recovery-routes.ts:recordSecurityEvent": "grava o registro de segurança (controle) na redefinição pelo link",
 };
 
 describe("uso do banco de controle", () => {

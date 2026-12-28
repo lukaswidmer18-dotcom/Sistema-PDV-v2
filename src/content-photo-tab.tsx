@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ErrorNotice, EmptyState } from "./app-shared";
-import { VisitDetailPanel, type VisitDetailTarget } from "./visit-detail-panel";
+import { VisitDetailSwap, type VisitDetailTarget } from "./visit-detail-panel";
 import { dataUntilText } from "./content-report-domain";
 import { ContentChips, ContentFilterForm, ContentPagination, type ContentOptions } from "./content-report-parts";
 import { PHOTO_SPEC, parsePhotoSearchFilters, photoSearchParams, type PhotoSearchFilters } from "./content-photo-domain";
@@ -44,7 +44,7 @@ export function ContentPhotoTab({ options }: { options: ContentOptions }) {
   const facade = filters.kind === "facade";
 
   return (
-    <>
+    <VisitDetailSwap visit={opened} onClose={() => setOpened(null)} onChanged={state.reload}>
       <ContentFilterForm filters={filters} draft={state.draft} onDraft={state.setDraft} options={options} today={state.today} onChange={change} onShortcut={state.applyShortcut} onSubmit={state.submit}>
         <label>Tipo de foto
           <select value={filters.kind} onChange={(event) => change({ kind: event.target.value === "facade" ? "facade" : "checklist", question: null })}>
@@ -80,7 +80,6 @@ export function ContentPhotoTab({ options }: { options: ContentOptions }) {
         <EmptyState title="Nenhuma foto no período" description="Nenhuma foto recebida neste período e com estes filtros." />
       ) : null}
       {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
-      {opened ? <VisitDetailPanel visit={opened} onClose={() => setOpened(null)} onChanged={state.reload} /> : null}
-    </>
+    </VisitDetailSwap>
   );
 }
