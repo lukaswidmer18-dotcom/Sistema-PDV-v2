@@ -91,7 +91,7 @@ export function performanceQueries(regionScoped:boolean){
 /**
  * Consultas da Diretoria (ticket 20, item 22): caminho próprio, que só devolve somas por Região e da Empresa.
  * Nenhuma delas seleciona `promoter_id` nem nome de Promotor; o Promotor só aparece dentro de COUNT/SUM.
- * Parâmetros: ?1 Empresa, ?2 início, ?3 fim (e ?4 o JSON de cortes na consulta de paradas).
+ * Parâmetros: ?1 Empresa, ?2 início, ?3 fim (?4 o JSON de cortes nas consultas de paradas e ?5 o JSON com as Regiões agrupadas).
  */
 export function aggregatePerformanceQueries(){
   return {
@@ -100,6 +100,8 @@ export function aggregatePerformanceQueries(){
         COALESCE(SUM(s.closed),0) AS planned,COALESCE(SUM(s.closed*s.covered),0) AS covered,COUNT(DISTINCT s.promoter_id) AS route_promoters
       FROM stops s JOIN regions g ON g.id=s.region_id AND g.company_id=s.company_id
       GROUP BY g.id,g.name`,
+    groupedPromoters:`${STOPS}
+      SELECT COUNT(DISTINCT s.promoter_id) AS promoters FROM stops s WHERE s.region_id IN (SELECT value FROM json_each(?5))`,
     visits:`SELECT g.id AS region_id,g.name AS region_name,
       SUM(CASE WHEN ${COMPLETED} THEN 1 ELSE 0 END) AS completed,
       SUM(CASE WHEN v.status='INCOMPLETE' AND v.annulled_at IS NULL THEN 1 ELSE 0 END) AS incomplete,

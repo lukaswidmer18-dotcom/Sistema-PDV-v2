@@ -88,12 +88,20 @@ type RegionFigures={planned:number;covered:number;completed:number;incomplete:nu
 const emptyFigures=():RegionFigures=>({planned:0,covered:0,completed:0,incomplete:0,notAttended:0,boxes:0,promoters:0});
 const addFigures=(a:RegionFigures,b:RegionFigures):RegionFigures=>({planned:a.planned+b.planned,covered:a.covered+b.covered,completed:a.completed+b.completed,incomplete:a.incomplete+b.incomplete,notAttended:a.notAttended+b.notAttended,boxes:a.boxes+b.boxes,promoters:a.promoters+b.promoters});
 
+/** Regiões que não aparecem sozinhas para a Diretoria: menos de `minPromoters` Promotores com Rota no período. */
+export function groupedRegionIds(plannedRows:RegionPlannedRow[],visitRows:RegionVisitRow[],minPromoters=MIN_PROMOTERS_PER_REGION_FOR_DIRECTORATE):string[]{
+  const promoters=new Map<string,number>(visitRows.map((row)=>[row.region_id,0]));
+  for(const row of plannedRows)promoters.set(row.region_id,Number(row.route_promoters));
+  return [...promoters].filter(([,count])=>count<minPromoters).map(([id])=>id);
+}
+
 /**
  * Visão da Diretoria: só somas por Região, sem Promotor. Região com menos de `minPromoters` Promotores com Rota não aparece
  * sozinha: entra no total da Empresa e, se juntas somarem Promotores suficientes, numa linha "Outras Regiões".
  * `promotersTotal` vem de uma contagem da Empresa inteira (um Promotor que mudou de Região não conta duas vezes).
+ * `groupedPromoters` é a mesma contagem só nas Regiões agrupadas; sem ele vale a soma por Região.
  */
-export function summarizeAggregatePerformance(plannedRows:RegionPlannedRow[],visitRows:RegionVisitRow[],dailyRows:DailyRow[],promotersTotal:number,period:Period,minPromoters=MIN_PROMOTERS_PER_REGION_FOR_DIRECTORATE){
+export function summarizeAggregatePerformance(plannedRows:RegionPlannedRow[],visitRows:RegionVisitRow[],dailyRows:DailyRow[],promotersTotal:number,period:Period,minPromoters=MIN_PROMOTERS_PER_REGION_FOR_DIRECTORATE,groupedPromoters?:number){
   const byRegion=new Map<string,RegionFigures&{id:string;name:string}>();
   const entry=(id:string,name:string)=>{const found=byRegion.get(id)??{id,name,...emptyFigures()};byRegion.set(id,found);return found;};
   for(const row of plannedRows){const region=entry(row.region_id,row.region_name);region.planned=Number(row.planned);region.covered=Number(row.covered);region.promoters=Number(row.route_promoters);}
@@ -105,10 +113,11 @@ export function summarizeAggregatePerformance(plannedRows:RegionPlannedRow[],vis
   const regions=visible.map(withCoverage).sort((a,b)=>compareCoverage(a.coverage,b.coverage)||b.completed-a.completed||a.name.localeCompare(b.name,"pt-BR"));
   const grouped=hidden.reduce(addFigures,emptyFigures());
   const total=all.reduce(addFigures,emptyFigures());
+  const others=groupedPromoters??grouped.promoters;
   return {
     totals:{...withCoverage(total),promoters:promotersTotal},
     regions,
-    otherRegions:hidden.length&&grouped.promoters>=minPromoters?{regionCount:hidden.length,...withCoverage(grouped)}:null,
+    otherRegions:hidden.length&&others>=minPromoters?{regionCount:hidden.length,...withCoverage(grouped),promoters:others}:null,
     daily:fillDailyGaps(period.from,period.to,dailyRows),
   };
 }

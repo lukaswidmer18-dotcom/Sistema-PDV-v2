@@ -1,7 +1,7 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { roleIsAdmin, roleLabels, type Screen, type User } from "./app-types";
 import { visibleNavItems } from "./admin-nav";
-import { EmptyState, ScreenSkeleton } from "./app-shared";
+import { EmptyState, PanelHeading, ScreenSkeleton } from "./app-shared";
 import { SummaryScreen } from "./admin-summary-screen";
 import { UsersScreen } from "./admin-users-screen";
 import { PdvsScreen } from "./admin-pdvs-screen";
@@ -12,8 +12,10 @@ import brandMark from "../design/marca/primor-tecla.svg";
 import { GalnarCredit } from "./galnar-credit";
 import { VersionStamp } from "./version-stamp";
 import { requestJson } from "./app-helpers";
-import { badgeText } from "./pending-domain";
+import { badgeText, type PendingType } from "./pending-domain";
 import { usePendingTotal } from "./use-pending-total";
+import { OverviewPanel } from "./overview-panel";
+import { DirectorateScreen } from "./directorate-screen";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
 
@@ -65,24 +67,29 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
   const pendingBadge = badgeText(pending.total);
   const badgeFor = (label: Screen) =>
     label === "Pendências" && pendingBadge ? <em className="nav-badge" aria-label={`${pending.total} pendências`}>{pendingBadge}</em> : null;
+  // Contador do "Precisa de ação" do Resumo: abre a Pendências já na lista daquele tipo.
+  const [pendingType, setPendingType] = useState<PendingType | null>(null);
+  const openPending = (type: PendingType) => {
+    setPendingType(type);
+    setScreen("Pendências");
+  };
+  useEffect(() => {
+    if (screen !== "Pendências") setPendingType(null);
+  }, [screen]);
   function render() {
     if (screen === "Resumo")
-      return user.role === "diretoria" || user.role === "supervisor" ? (
-        <section className="panel single-panel">
-          <EmptyState
-            title={user.role === "diretoria" ? "Painel agregado em preparação" : "Resumo regional em preparação"}
-            description={
-              user.role === "diretoria"
-                ? "A visão da Diretoria será exibida quando os dados agregados por Empresa e Região estiverem disponíveis."
-                : "O resumo da Região será exibido quando os indicadores regionais estiverem disponíveis."
-            }
-          />
-        </section>
+      return user.role === "diretoria" ? (
+        <DirectorateScreen companyName={user.companyName} />
+      ) : user.role === "supervisor" ? (
+        <>
+          <PanelHeading eyebrow="Visão geral" title="Resumo" />
+          <OverviewPanel onOpenPending={openPending} onOpenOverdue={() => setScreen("PDVs em atraso")} />
+        </>
       ) : (
-        <SummaryScreen user={user} open={setScreen} />
+        <SummaryScreen user={user} open={setScreen} openPending={openPending} />
       );
     if (screen === "Pendências" && user.role !== "diretoria")
-      return <PendingScreen role={user.role} allowed={allowed.map((item) => item.label)} onOpen={setScreen} onTotal={pending.setTotal} />;
+      return <PendingScreen role={user.role} initialType={pendingType} allowed={allowed.map((item) => item.label)} onOpen={setScreen} onTotal={pending.setTotal} />;
     if (screen === "Usuários") return <UsersScreen user={user} />;
     if (screen === "Aparelhos" && roleIsAdmin(user.role)) return <DeviceScreen />;
     if (screen === "PDVs") return <PdvsScreen />;

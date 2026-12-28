@@ -1,7 +1,8 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { requestJson } from "./app-helpers";
 import brandMark from "../design/marca/primor-tecla.svg";
+import { qrDrawing } from "./qr-code";
 import { cleanTotpInput, groupSecret } from "./second-factor-flow";
 import "./mfa-setup-screen.css";
 
@@ -24,6 +25,7 @@ export function MfaSetupScreen({ onDone, onLogout, endpoints = USER_ENDPOINTS, i
   const [copied, setCopied] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const qr = useMemo(() => (uri ? qrDrawing(uri) : null), [uri]);
 
   async function begin() {
     setBusy(true);
@@ -92,11 +94,16 @@ export function MfaSetupScreen({ onDone, onLogout, endpoints = USER_ENDPOINTS, i
           <>
             <ol className="mfa-steps">
               <li>
-                No aplicativo autenticador, adicione uma conta por <b>chave de configuração</b> e digite a chave abaixo (ou toque em &quot;Abrir no aplicativo&quot; se estiver
-                no celular).
+                No aplicativo autenticador, adicione uma conta e <b>aponte a câmera para o QR Code</b>. Sem câmera, escolha chave de configuração e digite a chave. No próprio
+                celular, toque em &quot;Abrir no aplicativo&quot;.
               </li>
               <li>Digite aqui o código de 6 dígitos que o aplicativo mostrar.</li>
             </ol>
+            {qr ? (
+              <svg className="mfa-qr" viewBox={`0 0 ${qr.size} ${qr.size}`} role="img" aria-label="QR Code para o aplicativo autenticador" shapeRendering="crispEdges">
+                <path d={qr.path} />
+              </svg>
+            ) : null}
             <code className="mfa-secret" aria-label="Chave de configuração">{groupSecret(secret)}</code>
             <div className="mfa-actions">
               <button className="ghost-button" type="button" onClick={() => copy(secret, "secret")}>{copied === "secret" ? "Chave copiada" : "Copiar chave"}</button>

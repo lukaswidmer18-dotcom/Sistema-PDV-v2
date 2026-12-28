@@ -13,8 +13,10 @@ import {
   Users,
 } from "lucide-react";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
+import { OverviewPanel } from "./overview-panel";
+import type { PendingType } from "./pending-domain";
 
-export function SummaryScreen({ user, open }: { user: User; open: (screen: Screen) => void }) {
+export function SummaryScreen({ user, open, openPending }: { user: User; open: (screen: Screen) => void; openPending: (type: PendingType) => void }) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [recentVisits, setRecentVisits] = useState<Visit[]>([]);
   const [error, setError] = useState("");
@@ -64,6 +66,7 @@ export function SummaryScreen({ user, open }: { user: User; open: (screen: Scree
           </button>
         ))}
       </section>
+      <OverviewPanel onOpenPending={openPending} onOpenOverdue={() => open("PDVs em atraso")} />
       <section className="content-grid">
         <article className="panel panel-wide">
           <PanelHeading

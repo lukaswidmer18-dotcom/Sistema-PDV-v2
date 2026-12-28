@@ -9,10 +9,17 @@ import "./pending-screen.css";
 
 const formatDay = (value: string) => value.split("-").reverse().join("/");
 
-type Props = { role: Role; allowed: readonly Screen[]; onOpen: (screen: Screen) => void; onTotal: (total: number) => void };
+type Props = {
+  role: Role;
+  /** Lista já aberta ao entrar (vinda do Resumo). */
+  initialType?: PendingType | null;
+  allowed: readonly Screen[];
+  onOpen: (screen: Screen) => void;
+  onTotal: (total: number) => void;
+};
 
 /** Página Pendências: um contador por tipo; o contador abre, aqui mesmo, a lista exata que ele conta. */
-export function PendingScreen({ role, allowed, onOpen, onTotal }: Props) {
+export function PendingScreen({ role, initialType, allowed, onOpen, onTotal }: Props) {
   const [summary, setSummary] = useState<PendingSummary | null>(null);
   const [selected, setSelected] = useState<PendingType | null>(null);
   const [list, setList] = useState<PendingList | null>(null);
@@ -47,6 +54,8 @@ export function PendingScreen({ role, allowed, onOpen, onTotal }: Props) {
       if (request === latest.current) setListError(errorMessage(cause, "Não foi possível carregar a lista"));
     }
   }
+
+  useEffect(() => { if (initialType) void show(initialType); }, [initialType]);
 
   function toggle(type: PendingType) {
     if (selected !== type) return void show(type);

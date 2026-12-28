@@ -45,7 +45,7 @@ Nenhuma resposta da API devolve a semente depois da configuração.
 
 ## Limites conhecidos
 
-- A tela mostra a chave para digitar e um link `otpauth://`; **não desenha QR code** (evita uma dependência nova). No celular o link abre o aplicativo; no computador a pessoa digita a chave.
+- A tela mostra o QR code, a chave para digitar e um link `otpauth://` (revisto em 27/12/2026, a pedido do dono do produto; antes não desenhava o QR). O QR é montado no próprio navegador (`src/qr-code.ts`, biblioteca `qrcode-generator`): a chave não vai para serviço externo. No computador a pessoa lê o QR com o celular; no próprio celular, o link abre o aplicativo.
 - O bloqueio por tentativas, o Turnstile e o limite por IP do login (ticket 03) estão em `bloqueio-de-login.md`. Código do aplicativo errado conta no mesmo bloqueio de 5 erros em 15 minutos, então trocar de desafio não renova as tentativas.
 - A sessão continua em 8 horas fixas (decisão do ticket 24 de 1 h sem uso no painel ainda não aplicada).
 - O Master também entra com senha mais código (ticket 06, `registro-de-seguranca.md`); o serviço de cifra, TOTP e códigos é o mesmo (`src/second-factor.ts`). Semente e códigos do Master gravados antes continuam legíveis (formato antigo aceito).
