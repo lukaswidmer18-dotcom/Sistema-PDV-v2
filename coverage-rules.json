@@ -117,6 +117,7 @@
     { "file": "src/user-second-factor.ts", "area": "Verificação em duas etapas" },
     { "file": "src/second-factor-routes.ts", "area": "Verificação em duas etapas" },
     { "file": "src/second-factor-flow.ts", "area": "Verificação em duas etapas" },
+    { "file": "src/qr-code.ts", "area": "Verificação em duas etapas" },
 
     { "file": "src/login-throttle.ts", "area": "Bloqueio de login" },
     { "file": "src/login-guard.ts", "area": "Bloqueio de login" },
@@ -157,6 +158,9 @@
     { "file": "src/performance-domain.ts", "area": "Desempenho" },
     { "file": "src/performance-queries.ts", "area": "Desempenho" },
     { "file": "src/performance-service.ts", "area": "Desempenho" },
+    { "file": "src/overview-domain.ts", "area": "Desempenho" },
+    { "file": "src/overview-service.ts", "area": "Desempenho" },
+    { "file": "src/overview-routes.ts", "area": "Desempenho" },
     { "file": "src/content-report-domain.ts", "area": "Conteúdo do painel" },
     { "file": "src/content-report-service.ts", "area": "Conteúdo do painel" },
     { "file": "src/content-routes.ts", "area": "Conteúdo do painel" },

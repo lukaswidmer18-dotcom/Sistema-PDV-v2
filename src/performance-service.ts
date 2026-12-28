@@ -2,7 +2,7 @@ import { aggregatePerformanceQueries, performanceQueries } from "./performance-q
 import { figuresFromSums, loadRegionScoreSums, loadScoreSummary } from "./execution-score-queries";
 import { localDateInTimeZone } from "./visit-domain";
 import { buildRanking } from "./ranking";
-import { routeDayParams, summarizeAggregatePerformance, summarizePerformance, type DailyRow, type PlannedRow, type RegionPlannedRow, type RegionVisitRow, type VisitRow } from "./performance-domain";
+import { groupedRegionIds, routeDayParams, summarizeAggregatePerformance, summarizePerformance, type DailyRow, type PlannedRow, type RegionPlannedRow, type RegionVisitRow, type VisitRow } from "./performance-domain";
 
 /**
  * `company` e `region` leem por Promotor (Admin e Supervisor). `aggregate` é o caminho da Diretoria: as consultas dele
@@ -14,6 +14,14 @@ export async function routeDayCutoffsFor(db: D1Database, companyId: string, now:
   const regions = await db.prepare("SELECT id,time_zone FROM regions WHERE company_id=?1").bind(companyId).all<{ id: string; time_zone: string }>();
   const wanted = regionId ? regions.results.filter((region) => region.id === regionId) : regions.results;
   return JSON.stringify(routeDayParams(wanted, now));
+}
+
+/** Promotores distintos com Rota nas Regiões agrupadas: quem passou por duas delas conta uma vez só. */
+export async function countGroupedPromoters(db: D1Database, companyId: string, from: string, to: string, cutoffs: string, regionIds: readonly string[]): Promise<number> {
+  if (!regionIds.length) return 0;
+  const row = await db.prepare(aggregatePerformanceQueries().groupedPromoters)
+    .bind(companyId, from, to, cutoffs, JSON.stringify(regionIds)).first<{ promoters: number }>();
+  return Number(row?.promoters ?? 0);
 }
 
 export async function loadPerformance(db: D1Database, scope: PerformanceScope, now: Date = new Date()) {
@@ -29,7 +37,8 @@ export async function loadPerformance(db: D1Database, scope: PerformanceScope, n
       db.prepare(queries.daily).bind(...base).all<DailyRow>(),
       db.prepare(queries.promoters).bind(...base).first<{ promoters: number }>(),
     ]);
-    const summary = summarizeAggregatePerformance(planned.results, visits.results, daily.results, Number(promoters?.promoters ?? 0), period);
+    const grouped = await countGroupedPromoters(db, companyId, from, to, cutoffs, groupedRegionIds(planned.results, visits.results));
+    const summary = summarizeAggregatePerformance(planned.results, visits.results, daily.results, Number(promoters?.promoters ?? 0), period, undefined, grouped);
     // Nota média só por Região e da Empresa: Região pequena fica no "Outras Regiões", como o resto dos números (ticket 12, item 19; ticket 20).
     const sums = await loadRegionScoreSums(db, companyId, from, to);
     const visibleIds = new Set(summary.regions.map((region) => region.id));

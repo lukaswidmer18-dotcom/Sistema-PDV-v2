@@ -64,6 +64,7 @@ import { loadScoreConfig, scoreCompletedVisitSafely } from "./execution-score-st
 import { createScoreRoutes } from "./score-routes";
 import { createContentRoutes } from "./content-routes";
 import { createPendingRoutes } from "./pending-routes";
+import { createOverviewRoutes } from "./overview-routes";
 import { createVisitDetailRoutes, SEQUENCE_MARK_SQL } from "./visit-detail-routes";
 import { createVisitForceCloseRoutes } from "./visit-force-close";
 import { createVisitAnnulRoutes } from "./visit-annul";
@@ -2499,6 +2500,7 @@ app.route("/", createJustificationRoutes<{ Bindings: Bindings; Variables: { comp
 app.route("/", createMonthRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsPromoter }));
 app.route("/", createScoreRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter }));
 app.route("/", createPendingRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createOverviewRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitDetailRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitForceCloseRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitAnnulRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));

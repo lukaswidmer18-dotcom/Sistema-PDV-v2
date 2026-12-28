@@ -1,0 +1,8 @@
+.overview-section{margin-top:22px}
+.overview-section>.eyebrow{margin-bottom:10px}
+.overview-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.overview-metric-button{font:inherit;color:inherit;text-align:left;cursor:pointer}
+.overview-warning{padding:10px 14px;border:var(--pdv-bw) solid var(--pdv-line);border-radius:8px;background:var(--pdv-accent-soft);font-size:.88rem}
+.overview-retry{min-height:44px}
+.overview-cell-note{display:block;color:var(--pdv-ink-soft)}
+@media(max-width:1000px){.overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

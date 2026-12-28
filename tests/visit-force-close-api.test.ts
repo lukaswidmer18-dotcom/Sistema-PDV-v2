@@ -3,7 +3,7 @@ import { closeForgottenJourneys } from "../src/scheduled-jobs";
 import { toDbTimestamp } from "../src/scheduled-time";
 import { forceCloseVisit } from "../src/visit-force-close";
 import { createAppHarness } from "./app-harness";
-import { createWorld, makeJpeg, sha256, type TestWorld } from "./photo-fixture";
+import { createWorld, makeJpeg, sha256, TIME_ZONE, type TestWorld } from "./photo-fixture";
 
 /**
  * Admin encerra Visita esquecida (spec pendencias-e-paineis, ticket 13; tickets v2/08 item 5 e v2/09 item 1): a Visita fica incompleta,
@@ -42,11 +42,18 @@ const facade = (visitId: string, at: Date): Item => {
 const expiration = new Date(Date.now() + 120 * 86_400_000).toISOString().slice(0, 10);
 const validity = (visitId: string, at: Date) => item("form-record", visitId, { kind: "validity", productId: "prod-1", expirationDate: expiration, quantity: 3 }, at);
 
-/** Jornada e Visita começam ontem ao meio-dia (15:00 UTC) pela fila, e a Visita fica aberta. */
+/**
+ * Meio-dia de ontem (15:00 UTC) no calendário de São Paulo, o fuso da Região. Pelo calendário UTC, entre 21h e meia-noite
+ * em São Paulo o "ontem" ainda é o dia de hoje da Região.
+ */
+function yesterdayNoon() {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(new Date());
+  return new Date(Date.parse(`${today}T15:00:00Z`) - 86_400_000);
+}
+
+/** Jornada e Visita começam ontem pela fila, e a Visita fica aberta. */
 async function openVisit() {
-  const day = new Date();
-  day.setUTCDate(day.getUTCDate() - 1);
-  day.setUTCHours(15, 0, 0, 0);
+  const day = yesterdayNoon();
   const visitId = uuid();
   const started = await send([
     item("journey-start", uuid(), {}, day),
