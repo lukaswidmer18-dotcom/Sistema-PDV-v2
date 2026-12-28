@@ -14,6 +14,7 @@ import { PasswordField } from "./app-shared";
 import { loginWithPasskey, passkeyErrorMessage, passkeySupported } from "./passkey-client";
 import { LoginChallengeBox, useLoginChallenge } from "./login-challenge";
 import { RecoveryPanel } from "./password-recovery-screens";
+import { AuthScene } from "./auth-scene";
 
 export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User) => void; onMaster: () => void }) {
   const [setupMode, setSetupMode] = useState(false);
@@ -148,6 +149,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
     );
   return (
     <main className="auth-shell">
+      <AuthScene />
       <section className="auth-card" aria-labelledby="login-title">
         <div className="auth-decor" />
         <div className="auth-mark">
@@ -308,6 +310,7 @@ export function ChangePasswordScreen({ user, onChanged, place }: { user: User; o
   }
   return (
     <main className={place ? "auth-shell first-access" : "auth-shell"}>
+      <AuthScene />
       <section className="auth-card">
         <div className="auth-decor" />
         <div className="auth-mark">

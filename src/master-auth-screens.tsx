@@ -5,6 +5,7 @@ import { ScanFace, UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
 import { LoginChallengeBox, useLoginChallenge } from "./login-challenge";
 import { loginWithPasskey, passkeyErrorMessage, passkeySupported } from "./passkey-client";
+import { AuthScene } from "./auth-scene";
 
 export type MasterUser = { id: string; username: string; email: string; mustChangePassword: boolean };
 
@@ -73,6 +74,7 @@ export function MasterLoginScreen({
   }
   return (
     <main className="auth-shell">
+      <AuthScene />
       <section className="auth-card">
         <div className="auth-mark">
           <img className="brand-mark" src={brandMark} alt="" />
@@ -172,6 +174,7 @@ export function MasterChangePasswordScreen({ username, onChanged }: { username: 
   }
   return (
     <main className="auth-shell">
+      <AuthScene />
       <section className="auth-card">
         <div className="auth-decor" />
         <div className="auth-mark">

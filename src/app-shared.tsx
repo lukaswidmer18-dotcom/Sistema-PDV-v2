@@ -1,5 +1,6 @@
 import { lazy, useState } from "react";
 import { Eye, EyeOff, LayoutDashboard, LockKeyhole, type LucideIcon, Sparkles } from "lucide-react";
+import { AuthScene } from "./auth-scene";
 
 export const VisitScorePanel = lazy(() => import("./visit-score-panel").then((module) => ({ default: module.VisitScorePanel })));
 
@@ -34,6 +35,7 @@ function KeyLoader() {
 export function LoadingScreen() {
   return (
     <main className="auth-shell">
+      <AuthScene />
       <div className="loading-card" role="status" aria-live="polite">
         <KeyLoader />
         <p>Carregando Primor...</p>

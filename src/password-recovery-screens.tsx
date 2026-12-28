@@ -5,6 +5,7 @@ import { requestJson } from "./app-helpers";
 import { useTurnstile } from "./use-turnstile";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { GalnarCredit } from "./galnar-credit";
+import { AuthScene } from "./auth-scene";
 
 /** "Esqueci a senha". Sem envio configurado no ambiente, continua sendo o Admin quem redefine. */
 export function RecoveryPanel() {
@@ -101,6 +102,7 @@ export function PasswordResetScreen() {
 
   return (
     <main className="auth-shell">
+      <AuthScene />
       <section className="auth-card" aria-labelledby="reset-title">
         <div className="auth-decor" />
         <div className="auth-mark">
