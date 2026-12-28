@@ -41,6 +41,11 @@ export const SEQUENCE_MARK_SQL = `(SELECT CASE f.reason WHEN '${START_REVIEW_REA
   FROM visit_review_flags f WHERE f.company_id=v.company_id AND f.visit_id=v.id
     AND f.reason IN ('${START_REVIEW_REASONS.out_of_order}','${START_REVIEW_REASONS.off_route}') LIMIT 1) AS sequence_mark`;
 
+/** Coluna `annulled_by_name` para consultas sobre `visits v`: quem anulou, lido da marca de anulação. */
+export const ANNULLED_BY_SQL = `(SELECT CASE WHEN f.resolved_support_session_id IS NOT NULL THEN '${SUPPORT_RESOLVER_NAME}' ELSE a.username END
+  FROM visit_review_flags f LEFT JOIN users a ON a.id=f.resolved_by AND a.company_id=f.company_id
+  WHERE f.company_id=v.company_id AND f.visit_id=v.id AND f.reason='${ANNULLED_FLAG_REASON}') AS annulled_by_name`;
+
 export type VisitDetailEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 type VisitDetailActor = { id: string; company_id: string; role: string; support_master_id?: string | null };
 
@@ -77,9 +82,7 @@ export function createVisitDetailRoutes<E extends VisitDetailEnv>(deps: VisitDet
     if (!admin && actor.role !== "supervisor") return c.json({ error: "Sem permissão" }, 403);
     const db = deps.operationDatabase(c);
     const row = await db.prepare(`SELECT v.id,v.status,v.promoter_id,v.started_at,v.completed_at,v.annulled_at,v.annulment_reason,v.boxes_generated,v.incomplete_reason,v.sequence_justification,
-        (SELECT CASE WHEN f.resolved_support_session_id IS NOT NULL THEN '${SUPPORT_RESOLVER_NAME}' ELSE a.username END
-          FROM visit_review_flags f LEFT JOIN users a ON a.id=f.resolved_by AND a.company_id=f.company_id
-          WHERE f.company_id=v.company_id AND f.visit_id=v.id AND f.reason='${ANNULLED_FLAG_REASON}') AS annulled_by_name,
+        ${ANNULLED_BY_SQL},
         v.start_latitude,v.start_longitude,v.start_accuracy,v.end_latitude,v.end_longitude,v.end_accuracy,
         u.username AS promoter_name,p.name AS pdv_name,p.clifor,COALESCE(j.region_id,u.region_id) AS region_id,
         ${SEQUENCE_MARK_SQL}

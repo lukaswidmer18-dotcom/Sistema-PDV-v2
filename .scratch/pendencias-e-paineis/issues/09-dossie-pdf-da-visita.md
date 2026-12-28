@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** implementado em 28/12/2026; falta o aceite do dono do produto e a conferência da tela e da impressão no navegador
 
 - [ ] O Admin gera o dossiê de uma Visita completa com todos os blocos descritos; a folha imprime corretamente e não carrega recurso de terceiro (sem tiles).
 - [ ] O Supervisor gera o dossiê de Visita das Regiões dele e recebe recusa para Visita de outra Região.
@@ -14,3 +14,13 @@
 - [ ] O Promotor e a Diretoria não veem o botão nem conseguem chamar o endpoint de dados do dossiê.
 - [ ] O dossiê nunca mostra o preço sugerido nem motivos de "a revisar" que são só do Admin quando gerado pelo Supervisor.
 - [ ] Teste de API: Admin da Empresa A não obtém dados do dossiê de Visita da Empresa B.
+
+## Implementação (28/12/2026)
+
+- Endpoint novo `GET /api/visits/:id/dossier` (Admin, e Supervisor na Região dele); fotos e nota vêm das rotas que já existiam. Sem migration.
+- **Revisão do critério 3:** a linha de acesso segue a regra do detalhe da Visita (ticket 12): uma por pessoa, Promotor e dia. Duas Visitas do mesmo Promotor no mesmo dia dão uma linha só.
+- **Posição para o Supervisor:** o dossiê entrega a posição a ele, como a spec pede; a tela de detalhe continua sem coordenada para o Supervisor (ticket 12).
+- **Nome na tela (decisão do dono do produto, 28/12/2026):** o botão se chama "Exportar" e a folha, "Relatório da Visita". "Dossiê" fica só nos nomes internos e nesta ficha.
+- **Marca d'água (decisão do dono do produto, 28/12/2026):** é o logotipo da empresa. O dossiê desenha o símbolo oficial da GALNAR no canto da Foto de fachada, na tela e na impressão. O arquivo guardado não muda: a captura continua sem gravar nada nos pixels (`src/photo-domain.ts`, `PHOTO_WATERMARK_VERSION = 1`).
+- A referência do diagrama é a coordenada do cadastro do PDV: a Posição de referência ajustada pelas Visitas ainda não existe.
+- Os Sinais com valor medido e limite ainda não existem (spec `revisao-e-antifraude`); o bloco entra quando existirem.

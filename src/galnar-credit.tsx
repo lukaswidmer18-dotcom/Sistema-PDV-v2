@@ -20,6 +20,11 @@ const LOGOS: Record<GalnarVariant, Record<GalnarTone, string>> = {
   horizontal: { light: horizontalPrincipal, dark: horizontalNegative },
 };
 
+/** Só o símbolo oficial, para marca d'água sobre foto. Fica sobre placa clara, por isso é sempre a versão principal. */
+export function GalnarMark({ className }: { className?: string }) {
+  return <img className={className} src={symbolPrincipal} alt="GALNAR" />;
+}
+
 /**
  * Crédito de autoria: "Desenvolvido por GALNAR" com o logotipo oficial do kit de marca, sem alteração.
  * No símbolo o texto identifica a marca, então a imagem é decorativa (alt vazio); na assinatura horizontal a imagem identifica a marca (alt "GALNAR").

@@ -1,0 +1,51 @@
+/* Dossiê da Visita: janela em tela cheia na tela e folha A4 na impressão. */
+html:has(.dossier-layer){overflow:hidden}
+.dossier-layer{position:fixed;inset:0;z-index:60;overflow:auto;overscroll-behavior:contain;padding:0 16px 32px;background:var(--pdv-bg)}
+.dossier-toolbar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;max-width:794px;margin:0 auto 16px;padding:12px 0;background:var(--pdv-bg)}
+.dossier-toolbar>span{flex:1;color:var(--pdv-ink-soft);font-size:var(--pdv-fs-xs)}
+.dossier-sheet{max-width:794px;margin:0 auto;padding:28px;border:var(--pdv-bw) solid var(--pdv-line);background:var(--pdv-card);color:var(--pdv-ink);font-size:13px;line-height:1.45}
+.dossier-sheet h2{margin:0 0 14px;font-size:1.5rem}
+.dossier-sheet h3{margin:0 0 10px;font-size:1rem}
+.dossier-sheet dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:0}
+.dossier-sheet dl>div{display:grid;gap:1px;align-content:start}
+.dossier-sheet dt{color:var(--pdv-ink-soft);font-size:11px;font-weight:var(--pdv-fw-black)}
+.dossier-sheet dd{margin:0;overflow-wrap:anywhere}
+.dossier-annulled{display:inline-block;margin:0 0 14px;padding:4px 10px;border:var(--pdv-bw) solid var(--pdv-danger-text);color:var(--pdv-danger-text);font-weight:var(--pdv-fw-black);text-transform:uppercase}
+.dossier-block{margin-top:20px;padding-top:16px;border-top:var(--pdv-bw) solid var(--pdv-line)}
+.dossier-sheet table{width:100%;min-width:0;border-collapse:collapse}
+.dossier-sheet th,.dossier-sheet td{padding:6px 8px;border:1px solid var(--pdv-edge-strong);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.dossier-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0;padding:0;list-style:none}
+.dossier-photo{display:grid;gap:2px;align-content:start}
+/* A moldura acompanha o tamanho da foto, para a marca d'água cair sobre a imagem e não na sobra ao lado. */
+.dossier-frame{position:relative;justify-self:center;width:fit-content;max-width:100%}
+.dossier-shot{display:block;width:auto;height:auto;max-width:100%;max-height:260px;border:1px solid var(--pdv-edge-strong)}
+/* 48 px passa do mínimo do símbolo no manual (32 px na tela, 12 mm impresso); o logotipo não leva transparência nem filtro. */
+.dossier-mark{position:absolute;right:6px;bottom:6px;box-sizing:content-box;width:48px;height:auto;padding:6px;background:var(--pdv-mark-plate)}
+.dossier-photo span{color:var(--pdv-ink-soft);font-size:11px}
+.dossier-position{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:18px;align-items:start}
+.dossier-position dl{grid-template-columns:1fr}
+.dossier-diagram{margin:0}
+.dossier-diagram svg{display:block;width:100%;height:auto;border:1px solid var(--pdv-edge-strong)}
+.dossier-diagram figcaption{margin-top:6px;color:var(--pdv-ink-soft);font-size:11px}
+.dossier-accuracy{fill:none;stroke:var(--pdv-ink-soft);stroke-width:1.5}
+.dossier-accuracy.is-end{stroke-dasharray:5 4}
+.dossier-pdv{fill:var(--pdv-primary);stroke:var(--pdv-ink);stroke-width:2}
+.dossier-reading circle{fill:var(--pdv-card);stroke:var(--pdv-ink);stroke-width:2}
+.dossier-reading text{fill:var(--pdv-ink);font-size:11px;font-weight:800;text-anchor:middle;dominant-baseline:central}
+.dossier-scale{fill:none;stroke:var(--pdv-ink);stroke-width:3}
+.dossier-scale-label{fill:var(--pdv-ink);font-size:11px}
+.dossier-foot{margin-top:24px;color:var(--pdv-ink-soft);font-size:11px}
+@media (max-width:680px){.dossier-sheet{padding:16px}.dossier-photos,.dossier-position{grid-template-columns:minmax(0,1fr)}}
+
+@media print{
+  @page{size:A4;margin:12mm}
+  html:has(.dossier-layer),body:has(>.dossier-layer){overflow:visible;min-height:0;background:var(--pdv-card)}
+  body:has(>.dossier-layer)>:not(.dossier-layer){display:none!important}
+  .dossier-layer{position:static;overflow:visible;padding:0;background:var(--pdv-card);print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .dossier-toolbar{display:none}
+  .dossier-sheet{max-width:none;padding:0;border:0}
+  .dossier-photos{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dossier-position{grid-template-columns:minmax(0,260px) minmax(0,1fr)}
+  .dossier-photo,.dossier-position,.dossier-sheet tr{break-inside:avoid}
+  .dossier-sheet h3{break-after:avoid}
+}
