@@ -120,6 +120,10 @@ async function main() {
           sql: "DELETE FROM sessions WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND password_hash = ?2)",
           params: [target.id, passwordHash],
         },
+        {
+          sql: "DELETE FROM passkeys WHERE scope = 'user' AND owner_id = ?1 AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND password_hash = ?2)",
+          params: [target.id, passwordHash],
+        },
       ]),
     ]);
 

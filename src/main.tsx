@@ -11,8 +11,6 @@ import { isNetworkFailure, onSessionExpired, SESSION_EXPIRED_MESSAGE } from "./a
 import { clearFieldPackage, readFieldPackage } from "./field-package";
 import { LoadingScreen, ScreenSkeleton } from "./app-shared";
 import { ChangePasswordScreen, LoginScreen } from "./auth-screens";
-import { MfaSetupScreen } from "./mfa-setup-screen";
-import { recoveryRemainingNotice, statusForUser } from "./second-factor-flow";
 import { decideEntry, loadProgress, roleHasFirstAccess, saveProgress, startProgress, stepPosition } from "./first-access-flow";
 import { FirstAccessFlow } from "./first-access-screens";
 import { SyncOnlyScreen } from "./entry-screens";
@@ -27,13 +25,12 @@ const DegustationPublic = lazy(() => import("./degustation-public").then((module
 
 const MasterCenter = lazy(() => import("./master-center").then((module) => ({ default: module.MasterCenter })));
 
-/** Ordem do primeiro acesso do Master: senha pessoal, depois o autenticador, depois a Central. */
-function masterStatus(user: Pick<MasterUser, "mustChangePassword" | "mfaSetupRequired">) {
-  if (user.mustChangePassword) return "master-password" as const;
-  return user.mfaSetupRequired ? ("master-mfa-setup" as const) : ("master" as const);
+/** Com senha provisória o Master cria a dele antes de a Central abrir. */
+function masterStatus(user: Pick<MasterUser, "mustChangePassword">) {
+  return user.mustChangePassword ? ("master-password" as const) : ("master" as const);
 }
 
-type EntryStatus = "password" | "mfa-setup" | "app" | "first-access" | "sync-only";
+type EntryStatus = "password" | "app" | "first-access" | "sync-only";
 
 /**
  * Que tela abre para o usuário que acabou de entrar (ou de reabrir o app): Aparelho que só envia, senha provisória, o resto
@@ -49,26 +46,22 @@ function resolveEntry(user: User): EntryStatus {
     saveProgress(storage, user.id, startProgress(progress, user));
     return "password";
   }
-  return entry.screen === "app" ? statusForUser(user) : "first-access";
+  if (entry.screen !== "app") return "first-access";
+  return user.mustChangePassword ? "password" : "app";
 }
-
-const MASTER_MFA_ENDPOINTS = { setup: "/api/master/mfa/setup", confirm: "/api/master/mfa/confirm" } as const;
-const MASTER_MFA_INTRO = "O acesso Master abre a Central de todos os Clientes. Além da senha, ele pede um código de 6 dígitos de um aplicativo autenticador (Google Authenticator, Microsoft Authenticator, 1Password ou parecido) a cada entrada.";
 
 function App() {
   const [auth, setAuth] = useState<{
-    status: "loading" | "login" | "password" | "mfa-setup" | "app" | "first-access" | "sync-only" | "master-password" | "master-mfa-setup" | "master";
+    status: "loading" | "login" | "password" | "app" | "first-access" | "sync-only" | "master-password" | "master";
     user?: User;
     master?: MasterUser;
     offlineStart?: boolean;
   }>({ status: "loading" });
   const [masterMode, setMasterMode] = useState(false);
   const [sessionNotice, setSessionNotice] = useState("");
-  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
-  const enterApp = (user: User, info?: { recoveryCodesRemaining?: number }) => {
+  const enterApp = (user: User) => {
     if (roleIsPromoter(user.role)) rememberPromoter(browserStorage(), user);
     setSessionNotice("");
-    setRecoveryNotice(recoveryRemainingNotice(info?.recoveryCodesRemaining));
     setAuth({ status: resolveEntry(user), user });
   };
   useEffect(() => {
@@ -99,7 +92,7 @@ function App() {
   }, []);
   // Sessão vencida no meio do uso: volta ao login. O que o Promotor digitou continua guardado no aparelho.
   useEffect(() => {
-    if (auth.status !== "app" && auth.status !== "password" && auth.status !== "mfa-setup" && auth.status !== "first-access" && auth.status !== "sync-only") return;
+    if (auth.status !== "app" && auth.status !== "password" && auth.status !== "first-access" && auth.status !== "sync-only") return;
     const promoter = auth.user ? roleIsPromoter(auth.user.role) : false;
     return onSessionExpired(() => {
       setSessionNotice(promoter ? SESSION_EXPIRED_MESSAGE : "Sua sessão expirou. Entre de novo para continuar.");
@@ -120,7 +113,6 @@ function App() {
         clearFieldPackage(leaving.id).catch(() => undefined);
       }
       setMasterMode(false);
-      setRecoveryNotice(null);
       setSessionNotice("");
       setAuth({ status: "login" });
     }
@@ -137,10 +129,7 @@ function App() {
         {masterMode ? (
           <MasterLoginScreen
             onBack={() => setMasterMode(false)}
-            onAuthenticated={(user, info) => {
-              setRecoveryNotice(recoveryRemainingNotice(info?.recoveryCodesRemaining));
-              setAuth({ status: masterStatus(user), master: user });
-            }}
+            onAuthenticated={(user) => setAuth({ status: masterStatus(user), master: user })}
           />
         ) : (
           <LoginScreen onMaster={() => setMasterMode(true)} onAuthenticated={enterApp} />
@@ -151,39 +140,20 @@ function App() {
     return (
       <MasterChangePasswordScreen
         username={auth.master!.username}
-        onChanged={() => setAuth({ status: masterStatus({ mustChangePassword: false, mfaSetupRequired: auth.master!.mfaSetupRequired }), master: { ...auth.master!, mustChangePassword: false } })}
-      />
-    );
-  if (auth.status === "master-mfa-setup")
-    return (
-      <MfaSetupScreen
-        endpoints={MASTER_MFA_ENDPOINTS}
-        intro={MASTER_MFA_INTRO}
-        onDone={() => setAuth({ status: "master", master: { ...auth.master!, mfaSetupRequired: false } })}
-        onLogout={() => {
-          void logout();
-        }}
+        onChanged={() => setAuth({ status: "master", master: { ...auth.master!, mustChangePassword: false } })}
       />
     );
   if (auth.status === "master")
     return (
-      <>
-        {recoveryNotice ? (
-          <p className="recovery-notice" role="status">
-            <span>{recoveryNotice}</span>
-            <button type="button" onClick={() => setRecoveryNotice(null)}>Entendi</button>
-          </p>
-        ) : null}
-        <Suspense fallback={<ScreenSkeleton />}>
-          <MasterCenter
-            id={auth.master!.id}
-            username={auth.master!.username}
-            onLogout={() => {
-              void logout();
-            }}
-          />
-        </Suspense>
-      </>
+      <Suspense fallback={<ScreenSkeleton />}>
+        <MasterCenter
+          id={auth.master!.id}
+          username={auth.master!.username}
+          onLogout={() => {
+            void logout();
+          }}
+        />
+      </Suspense>
     );
   if (auth.status === "password") {
     const user = auth.user!;
@@ -210,15 +180,6 @@ function App() {
         }}
       />
     );
-  if (auth.status === "mfa-setup")
-    return (
-      <MfaSetupScreen
-        onDone={() => setAuth({ status: "app", user: { ...auth.user!, mfaSetupRequired: false } })}
-        onLogout={() => {
-          void logout();
-        }}
-      />
-    );
   return roleIsPromoter(auth.user!.role) ? (
     <PromoterApp
       user={auth.user!}
@@ -228,20 +189,12 @@ function App() {
       }}
     />
   ) : (
-    <>
-      {recoveryNotice ? (
-        <p className="recovery-notice" role="status">
-          <span>{recoveryNotice}</span>
-          <button type="button" onClick={() => setRecoveryNotice(null)}>Entendi</button>
-        </p>
-      ) : null}
-      <AdminApp
-        user={auth.user!}
-        onLogout={() => {
-          void logout();
-        }}
-      />
-    </>
+    <AdminApp
+      user={auth.user!}
+      onLogout={() => {
+        void logout();
+      }}
+    />
   );
 }
 

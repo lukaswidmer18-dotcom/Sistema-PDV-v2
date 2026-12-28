@@ -9,14 +9,12 @@ import { browserStorage } from "./promoter-drafts";
 import brandMark from "../design/marca/primor-tecla.svg";
 import { GalnarCredit } from "./galnar-credit";
 import { VersionStamp } from "./version-stamp";
-import { LogIn, ShieldCheck, UserRound } from "lucide-react";
+import { LogIn, ScanFace, ShieldCheck, UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
-import { loginStep, type LoginPayload } from "./second-factor-flow";
+import { loginWithPasskey, passkeyErrorMessage, passkeySupported } from "./passkey-client";
 import { LoginChallengeBox, useLoginChallenge } from "./login-challenge";
-import { SecondFactorStep } from "./second-factor-step";
 
-export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User, info?: { recoveryCodesRemaining?: number }) => void; onMaster: () => void }) {
-  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (user: User) => void; onMaster: () => void }) {
   const [setupMode, setSetupMode] = useState(false);
   const [initialized, setInitialized] = useState<boolean | null>(null);
   const [username, setUsername] = useState("");
@@ -28,7 +26,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   /** Aparelho não liberado: a tela "aguardando liberação" guarda a senha só na memória para "Tentar de novo" não pedi-la outra vez. */
-  const [waiting, setWaiting] = useState<{ deviceCode: string | null; username: string; password: string } | null>(null);
+  const [waiting, setWaiting] = useState<{ deviceCode: string | null; retry: () => Promise<void> } | null>(null);
   const [waitNotice, setWaitNotice] = useState("");
   const [waitError, setWaitError] = useState("");
   const challenge = useLoginChallenge("login");
@@ -69,49 +67,68 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
   /** Entra com usuário e senha. `retry`: nova tentativa vinda da tela "aguardando liberação", que continua na tela enquanto o Admin não liberar. */
   async function signIn(name: string, secret: string, retry: boolean) {
     try {
-      const payload = await requestJson<LoginPayload>("/api/login", {
+      const { user } = await requestJson<{ user: User }>("/api/login", {
         method: "POST",
         headers: challenge.headers(),
         body: JSON.stringify({ username: name, password: secret, deviceId: getInstallId(browserStorage()) ?? undefined }),
       });
-      const step = loginStep(payload);
-      if (step.kind === "challenge") {
-        setPassword("");
-        setChallengeToken(step.token);
-      } else if (step.kind === "user") {
-        setWaiting(null);
-        onAuthenticated(step.user);
-      } else setError("Resposta inesperada do servidor. Tente entrar de novo.");
-    } catch (requestError) {
-      const wait = releaseWaitFrom(isApiError(requestError) ? requestError : null);
-      if (wait) {
-        setError("");
-        setWaitError("");
-        setWaitNotice(retry ? WAITING_RELEASE_TEXT.stillWaiting : "");
-        setWaiting((current) => ({ deviceCode: wait.deviceCode ?? current?.deviceCode ?? null, username: name, password: secret }));
-        return;
-      }
-      challenge.refused(requestError);
-      const message = isNetworkFailure(requestError) ? NEEDS_NETWORK_MESSAGE : requestError instanceof Error ? requestError.message : "Erro ao entrar";
-      if (retry && isNetworkFailure(requestError)) {
-        setWaitNotice("");
-        setWaitError(message);
-        return;
-      }
       setWaiting(null);
-      setError(message);
+      onAuthenticated(user);
+    } catch (requestError) {
+      if (holdForRelease(requestError, () => signIn(name, secret, true), retry)) return;
+      challenge.refused(requestError);
+      refuse(requestError, requestError instanceof Error ? requestError.message : "Erro ao entrar", retry);
+    }
+  }
+  /** Entra com o rosto ou a digital cadastrados neste aparelho, sem usuário nem senha. */
+  async function signInWithPasskey(retry: boolean) {
+    try {
+      const { user } = await loginWithPasskey<{ user: User }>("/api/passkeys", { deviceId: getInstallId(browserStorage()) ?? undefined });
+      setWaiting(null);
+      onAuthenticated(user);
+    } catch (requestError) {
+      if (holdForRelease(requestError, () => signInWithPasskey(true), retry)) return;
+      refuse(requestError, passkeyErrorMessage(requestError), retry);
+    }
+  }
+  /** Aparelho não liberado: abre (ou mantém) a tela de espera e guarda como tentar de novo. */
+  function holdForRelease(requestError: unknown, again: () => Promise<void>, retry: boolean): boolean {
+    const wait = releaseWaitFrom(isApiError(requestError) ? requestError : null);
+    if (!wait) return false;
+    setError("");
+    setWaitError("");
+    setWaitNotice(retry ? WAITING_RELEASE_TEXT.stillWaiting : "");
+    setWaiting((current) => ({ deviceCode: wait.deviceCode ?? current?.deviceCode ?? null, retry: again }));
+    return true;
+  }
+  function refuse(requestError: unknown, detail: string, retry: boolean) {
+    const message = isNetworkFailure(requestError) ? NEEDS_NETWORK_MESSAGE : detail;
+    if (retry && isNetworkFailure(requestError)) {
+      setWaitNotice("");
+      setWaitError(message);
+      return;
+    }
+    setWaiting(null);
+    setError(message);
+  }
+  async function enterWithPasskey() {
+    setError("");
+    setBusy(true);
+    try {
+      await signInWithPasskey(false);
+    } finally {
+      setBusy(false);
     }
   }
   async function retryWaiting() {
     if (!waiting) return;
     setBusy(true);
     try {
-      await signIn(waiting.username, waiting.password, true);
+      await waiting.retry();
     } finally {
       setBusy(false);
     }
   }
-  if (challengeToken) return <SecondFactorStep challengeToken={challengeToken} onAuthenticated={onAuthenticated} onBack={() => setChallengeToken(null)} />;
   if (waiting)
     return (
       <WaitingReleaseScreen
@@ -139,7 +156,7 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
         <p className="eyebrow">Sistema de execução no PDV</p>
         <h1 id="login-title">{setupMode ? "Crie o primeiro acesso" : "Entre no Primor"}</h1>
         <p className="auth-copy">
-          {setupMode ? "O sistema vai gerar uma senha provisória para o Admin." : "Use o nome da pessoa e a senha para acessar."}
+          {setupMode ? "O sistema vai gerar uma senha provisória para o Admin." : passkeySupported() ? "Use o rosto ou a digital deste aparelho, ou o nome da pessoa e a senha." : "Use o nome da pessoa e a senha para acessar."}
         </p>
         {initialized === false ? (
           <div className="auth-tabs" role="tablist" aria-label="Acesso">
@@ -233,6 +250,12 @@ export function LoginScreen({ onAuthenticated, onMaster }: { onAuthenticated: (u
             )}
           </button>
         </form>
+        {!setupMode && passkeySupported() ? (
+          <button className="ghost-button full-width passkey-enter" type="button" disabled={busy || initialized === null} onClick={() => void enterWithPasskey()}>
+            <ScanFace size={20} aria-hidden="true" />
+            Entrar com rosto ou digital
+          </button>
+        ) : null}
         {!setupMode && initialized ? (
           <>
             <button className="link-button master-login-link" type="button" onClick={() => setShowRecovery(!showRecovery)}>

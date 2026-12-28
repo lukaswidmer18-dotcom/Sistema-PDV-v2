@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAppHarness, hashTokenForTest, type AppHarness } from "./app-harness";
 
@@ -8,29 +8,6 @@ beforeEach(() => {
 });
 
 const STRONG = "Senha-Mestra-2026!";
-const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-
-/** TOTP de 6 dígitos (RFC 6238, SHA-1, 30 s), como o aplicativo autenticador calcularia. */
-function totp(secret: string, offsetSteps = 0) {
-  let bits = 0;
-  let value = 0;
-  const bytes: number[] = [];
-  for (const char of secret) {
-    value = (value << 5) | BASE32.indexOf(char);
-    bits += 5;
-    if (bits >= 8) {
-      bytes.push((value >>> (bits - 8)) & 255);
-      bits -= 8;
-    }
-  }
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + offsetSteps));
-  const digest = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
-  const offset = digest[digest.length - 1] & 15;
-  const code = (digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
-  return String(code).padStart(6, "0");
-}
-
 const cookieValue = (setCookie: string | null, name: string) => new RegExp(`${name}=([^;]+)`).exec(setCookie ?? "")?.[1];
 
 async function bootstrap(overrides: Record<string, unknown> = {}) {
@@ -38,38 +15,25 @@ async function bootstrap(overrides: Record<string, unknown> = {}) {
 }
 
 async function loginMaster(username = "Marina Master", password = STRONG) {
-  // O login do Master exige a chave de cifra do autenticador no ambiente (sem ela responde 503, nunca abre só com a senha).
-  h.env.MASTER_MFA_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
   const result = await h.request("/api/master/login", { method: "POST", body: { username, password } });
   return { ...result, token: cookieValue(result.headers.get("set-cookie"), "master-session") };
 }
 
-/** Configura o autenticador da sessão restrita, como a tela de primeiro acesso do Master faria; a sessão passa a verificada. */
-async function enrollMasterMfa(token: string) {
-  const setup = await h.request("/api/master/mfa/setup", { method: "POST", masterToken: token });
-  expect(setup.status, setup.text).toBe(200);
-  const confirmed = await h.request("/api/master/mfa/confirm", { method: "POST", masterToken: token, body: { code: totp(setup.json.secret) } });
-  expect(confirmed.status, confirmed.text).toBe(200);
-  return { secret: setup.json.secret as string, recoveryCodes: confirmed.json.recoveryCodes as string[] };
-}
-
-/** Master pronto para operar: criado pelo bootstrap, com a senha provisória já trocada e o autenticador configurado. */
+/** Master pronto para operar: criado pelo bootstrap e com a senha provisória já trocada. */
 async function readyMaster() {
   expect((await bootstrap()).status).toBe(201);
   const session = await loginMaster();
   expect(session.token).toBeTruthy();
   const changed = await h.request("/api/master/change-password", { method: "POST", masterToken: session.token, body: { password: "Outra-Senha-2026!", confirmation: "Outra-Senha-2026!" } });
   expect(changed.status).toBe(200);
-  const factor = await enrollMasterMfa(session.token as string);
-  return { token: session.token as string, id: session.json.user.id as string, ...factor };
+  return { token: session.token as string, id: session.json.user.id as string };
 }
 
 describe("Master: configuração inicial", () => {
   it("informa o estado da configuração sem expor segredo", async () => {
-    expect((await h.request("/api/master/status")).json).toEqual({ initialized: false, bootstrapAvailable: true, mfaSetupAvailable: false });
-    h.env.MASTER_MFA_ENCRYPTION_KEY = randomBytes(32).toString("base64");
+    expect((await h.request("/api/master/status")).json).toEqual({ initialized: false, bootstrapAvailable: true });
     await bootstrap();
-    expect((await h.request("/api/master/status")).json).toEqual({ initialized: true, bootstrapAvailable: true, mfaSetupAvailable: true });
+    expect((await h.request("/api/master/status")).json).toEqual({ initialized: true, bootstrapAvailable: true });
   });
 
   it("recusa a criação sem segredo configurado, com segredo errado, com corpo inválido e com senha fraca", async () => {
@@ -134,13 +98,10 @@ describe("Master: login e senha", () => {
 
     expect((await change({ password: "Outra-Senha-2026!", confirmation: "Outra-Senha-2026!" })).status).toBe(200);
     expect((await change({ password: "Mais-Uma-Senha-2026!", confirmation: "Mais-Uma-Senha-2026!" })).status).toBe(409);
-    // Sem o autenticador a sessão continua restrita: a Central só abre depois da configuração.
-    expect((await h.request("/api/master/team", { masterToken: session.token })).status).toBe(401);
-    await enrollMasterMfa(session.token as string);
     expect((await h.request("/api/master/team", { masterToken: session.token })).status).toBe(200);
     const next = await loginMaster("Marina Master", "Outra-Senha-2026!");
     expect(next.status).toBe(200);
-    expect(next.json.mfa.required).toBe(true);
+    expect(next.json.user.mustChangePassword).toBe(false);
   });
 
   it("o logout apaga a sessão e a mesma credencial deixa de valer", async () => {
@@ -203,7 +164,7 @@ describe("Master: equipe", () => {
     expect((await loginMaster("Pedro Suporte", result.json.temporaryPassword)).status).toBe(200);
   });
 
-  /** Colega Master pronto para operar (senha já trocada, autenticador verificado), criado pelo dono. */
+  /** Colega Master pronto para operar (senha já trocada), criado pelo dono. */
   async function colleagueSession(owner: { token: string }, username = "Pedro Suporte", email = "pedro@exemplo.com") {
     const created = await h.request("/api/master/team", { method: "POST", masterToken: owner.token, body: { username, email } });
     expect(created.status).toBe(201);
@@ -309,54 +270,6 @@ describe("Master: equipe", () => {
     expect((await h.request(`/api/master/team/${colleague.id}`, { method: "PATCH", masterToken: owner.token, body: { active: false } })).status).toBe(200);
     expect((await h.request("/api/master/me", { masterToken: colleague.token })).status).toBe(401);
     expect((await h.request("/api/master/me", { masterToken: owner.token })).status).toBe(200);
-  });
-});
-
-describe("Master: autenticador (MFA)", () => {
-  /** Sessão ainda sem a verificação do autenticador (`mfa_verified=0`), como a de quem acabou de entrar sem MFA configurado. */
-  function sessionWithoutMfa() {
-    h.addMasterSession();
-    const token = `sem-mfa-${randomBytes(6).toString("hex")}`;
-    h.control.sqlite.prepare("INSERT INTO master_sessions(id,master_user_id,token_hash,expires_at,mfa_verified) VALUES (?,?,?,datetime('now','+8 hours'),0)").run(`ms-${token}`, "m1", hashTokenForTest(token));
-    return token;
-  }
-
-  it("não inicia a configuração sem a chave de criptografia nem sem sessão", async () => {
-    const token = sessionWithoutMfa();
-    expect((await h.request("/api/master/mfa/setup", { method: "POST" })).status).toBe(401);
-    const unavailable = await h.request("/api/master/mfa/setup", { method: "POST", masterToken: token });
-    expect(unavailable.status).toBe(503);
-    expect(unavailable.json.error).toContain("MASTER_MFA_ENCRYPTION_KEY");
-  });
-
-  it("configura o autenticador, recusa código errado e entrega dez códigos de recuperação uma única vez", async () => {
-    h.env.MASTER_MFA_ENCRYPTION_KEY = randomBytes(32).toString("base64");
-    const token = sessionWithoutMfa();
-    expect((await h.request("/api/master/mfa/confirm", { method: "POST", masterToken: token, body: { code: "123456" } })).json.error).toBe("Inicie a configuração do autenticador novamente");
-
-    const setup = await h.request("/api/master/mfa/setup", { method: "POST", masterToken: token });
-    expect(setup.status).toBe(200);
-    expect(setup.json.secret).toMatch(/^[A-Z2-7]{32}$/);
-    expect(setup.json.otpauthUri).toContain("otpauth://totp/");
-    const stored = h.control.sqlite.prepare("SELECT mfa_pending_ciphertext AS p FROM master_users WHERE id='m1'").get() as { p: string };
-    expect(stored.p).not.toContain(setup.json.secret);
-
-    const wrong = await h.request("/api/master/mfa/confirm", { method: "POST", masterToken: token, body: { code: "000000" === totp(setup.json.secret) ? "111111" : "000000" } });
-    expect(wrong.status).toBe(401);
-    expect((await h.request("/api/master/mfa/confirm", { method: "POST", masterToken: token, body: { code: 123456 } })).status).toBe(401);
-    expect((await h.request("/api/master/mfa/confirm", { method: "POST", masterToken: token, rawBody: "[" })).status).toBe(400);
-
-    const confirmed = await h.request("/api/master/mfa/confirm", { method: "POST", masterToken: token, body: { code: totp(setup.json.secret) } });
-    expect(confirmed.status).toBe(200);
-    expect(confirmed.json.recoveryCodes).toHaveLength(10);
-    expect(new Set(confirmed.json.recoveryCodes).size).toBe(10);
-    expect(h.control.sqlite.prepare("SELECT mfa_enabled AS e, mfa_pending_ciphertext IS NULL AS cleared FROM master_users WHERE id='m1'").get()).toEqual({ e: 1, cleared: 1 });
-    const savedHashes = h.control.sqlite.prepare("SELECT code_hash FROM master_recovery_codes").all() as Array<{ code_hash: string }>;
-    expect(savedHashes).toHaveLength(10);
-    for (const code of confirmed.json.recoveryCodes as string[]) expect(savedHashes.some((row) => row.code_hash === code)).toBe(false);
-
-    expect((await h.request("/api/master/mfa/setup", { method: "POST", masterToken: token })).status).toBe(409);
-    expect((await h.request("/api/master/mfa/confirm", { method: "POST", masterToken: token, body: { code: totp(setup.json.secret) } })).status).toBe(409);
   });
 });
 

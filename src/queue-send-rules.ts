@@ -36,7 +36,7 @@ export const KEY_CODES: ReadonlySet<string> = new Set(["device_not_recognized", 
 export const KEY_STOP_MESSAGE = "Aparelho não reconhecido. Peça a Liberação ao escritório; os registros continuam guardados neste aparelho.";
 
 /** Mesmos códigos que o servidor trata como "a fila toda espera" (`PAUSE_CODES` em `queue-batch.ts`). */
-export const DEVICE_CODES: ReadonlySet<string> = new Set(["device_sync_only", "device_not_authorized", "password_change_required", "mfa_setup_required"]);
+export const DEVICE_CODES: ReadonlySet<string> = new Set(["device_sync_only", "device_not_authorized", "password_change_required"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SENDABLE_STATES: readonly QueueRecord["state"][] = ["saved", "sending"];
 

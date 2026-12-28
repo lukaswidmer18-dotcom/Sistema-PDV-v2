@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAppHarness, hashTokenForTest, totpForTest, type AppHarness } from "./app-harness";
+import { createAppHarness, hashTokenForTest, type AppHarness } from "./app-harness";
 import { createTestDatabase } from "./d1-sqlite";
 
 /**
@@ -50,21 +50,6 @@ describe("Registro de segurança: eventos gravados com o ator certo", () => {
     expect((await events()).total).toBe(2);
   });
 
-  it("código do autenticador errado que fecha o 5º erro também registra o bloqueio", async () => {
-    const dona = h.addUser({ role: "diretoria", username: "Diana Diretoria" });
-    const setup = await h.completeSecondFactorSetup(dona.token);
-    expect(setup.secret).toBeTruthy();
-    h.control.sqlite.prepare("DELETE FROM login_attempts").run();
-    const challenges: string[] = [];
-    for (let attempt = 0; attempt < 5; attempt += 1) challenges.push((await login("Diana Diretoria", PASSWORD)).json.mfa.challengeToken);
-    for (const challengeToken of challenges) await h.request("/api/login/mfa", { method: "POST", body: { challengeToken, code: "000000" } });
-    expect((await events()).events.map((event) => event.type)).toEqual(["account_locked"]);
-    // Desafios abertos antes do bloqueio morrem com ele: o código certo não entra por um deles.
-    const late = await h.request("/api/login/mfa", { method: "POST", body: { challengeToken: challenges[0], code: totpForTest(setup.secret, 1) } });
-    expect(late.status).toBe(401);
-    expect(late.json.code).toBe("mfa_challenge_invalid");
-  });
-
   it("senha redefinida: o ator é o Admin que redefiniu", async () => {
     const sara = h.addUser({ role: "supervisor", username: "Sara Supervisora" });
     const reset = await h.request(`/api/users/${sara.id}/reset-password`, { method: "POST", token: admin.token });
@@ -83,17 +68,6 @@ describe("Registro de segurança: eventos gravados com o ator certo", () => {
     const log = await events();
     expect(log.events[0]).toMatchObject({ type: "password_reset", actorName: "Suporte Primor" });
     expect(rows("SELECT actor_kind,actor_id FROM security_events")).toEqual([{ actor_kind: "master", actor_id: "m1" }]);
-    expect(JSON.stringify(log)).not.toContain("Master Teste");
-  });
-
-  it("autenticador reiniciado: o ator é o suporte da Central", async () => {
-    const diana = h.addUser({ role: "diretoria", username: "Diana Diretoria" });
-    await h.completeSecondFactorSetup(diana.token);
-    const master = h.addMasterSession();
-    const reset = await h.request(`/api/master/companies/${h.companyId}/users/${diana.id}/mfa/reset`, { method: "POST", masterToken: master });
-    expect(reset.status, reset.text).toBe(200);
-    const log = await events();
-    expect(log.events[0]).toMatchObject({ type: "authenticator_reset", userId: diana.id, userName: "Diana Diretoria", actorName: "Suporte Primor" });
     expect(JSON.stringify(log)).not.toContain("Master Teste");
   });
 
@@ -186,16 +160,6 @@ describe("Registro de segurança: primeiro e último acesso", () => {
     expect(rows("SELECT * FROM user_access")).toEqual([]);
   });
 
-  it("Admin com autenticador: o acesso só entra depois do código, não da senha", async () => {
-    const diana = h.addUser({ role: "diretoria", username: "Diana Diretoria" });
-    const { secret } = await h.completeSecondFactorSetup(diana.token);
-    const step = await login("Diana Diretoria", PASSWORD);
-    expect(step.json.mfa.required).toBe(true);
-    expect(rows("SELECT * FROM user_access")).toEqual([]);
-    const ok = await h.request("/api/login/mfa", { method: "POST", body: { challengeToken: step.json.mfa.challengeToken, code: totpForTest(secret, 1) } });
-    expect(ok.status, ok.text).toBe(200);
-    expect(rows("SELECT user_id,first_access_surface FROM user_access")).toEqual([{ user_id: diana.id, first_access_surface: "painel" }]);
-  });
 });
 
 describe("Registro de segurança: quem lê", () => {

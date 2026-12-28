@@ -42,7 +42,7 @@ Revê os itens 1, 8 e 9 do ticket [Autenticação e sessão](24-autenticacao-e-s
 - O endereço do link vem de configuração do ambiente, nunca do cabeçalho `Host` do pedido.
 - Limite por IP e por usuário, com Turnstile.
 - A senha nova segue a regra do item 3 do ticket 24. Redefinir derruba as sessões, destrava a conta e grava o evento no registro de segurança.
-- O link **não** desliga a verificação em duas etapas: Admin e Diretoria continuam precisando do código do autenticador.
+- Redefinir pelo link apaga os aparelhos cadastrados com rosto ou digital, como o "Redefinir senha" do Admin. Revisão de 28/12/2026: a verificação em duas etapas saiu (ticket [Passkey](33-passkey.md)), então quem controla o e-mail passa a controlar a conta.
 - O envio fica atrás de uma interface própria, para trocar de provedor sem mexer na regra. Sem provedor configurado, a tela continua mostrando "peça ao seu Admin".
 - Nem o token nem o endereço de e-mail vão para log.
 

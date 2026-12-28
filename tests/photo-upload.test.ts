@@ -21,7 +21,7 @@ describe("classifyUploadError", () => {
   });
 
   it("Aparelho barrado (403 com código de Aparelho) espera a Liberação com a foto guardada, em vez de recusar de vez", () => {
-    for (const code of ["device_sync_only", "device_not_authorized", "password_change_required", "mfa_setup_required"]) {
+    for (const code of ["device_sync_only", "device_not_authorized", "password_change_required"]) {
       expect(classifyUploadError(new ApiError("Peça a Liberação.", 403, [], code))).toEqual({ status: "retry", reason: "device", message: "Peça a Liberação." });
     }
     // Um 403 que não é do Aparelho continua sendo recusa definitiva.

@@ -159,7 +159,7 @@ describe("outcomeFor: o que a resposta da rota quer dizer para o registro", () =
 
   it("sessão, Aparelho e primeiro acesso não são culpa do registro: tentar depois, com o código para o app pausar a fila", () => {
     expect(outcomeFor(record(), result(401, { error: "Não autenticado" })).code).toBe("session");
-    for (const code of ["device_sync_only", "device_not_authorized", "password_change_required", "mfa_setup_required"]) {
+    for (const code of ["device_sync_only", "device_not_authorized", "password_change_required"]) {
       expect(outcomeFor(record(), result(403, { error: "x", code }))).toMatchObject({ outcome: "retry_later", code });
     }
   });

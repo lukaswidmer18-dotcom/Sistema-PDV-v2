@@ -25,3 +25,5 @@
 - **Decisões tomadas, a confirmar:** o reinício do autenticador é uma rota do Master (não uma tela); só o Master faz. O `/api/master/...` entra em `master_audit_log` como `user.mfa.reset`. A tolerância de um passo vale para os dois lados (anterior, atual e seguinte).
 - **Ficou de fora:** QR code na tela de configuração (a pessoa digita a chave ou abre o link `otpauth://`); login do Master com o código (ticket 06); bloqueio por tentativas de senha e Turnstile (ticket 03); rotação da chave de cifra.
 - **Conferência no navegador (14/12/2026, app local com `cf dev`, dados fictícios):** 8 passos ok (primeiro acesso restrito, chave e código, 10 códigos mostrados uma vez, painel só depois de guardar, código no login, código repetido recusado, recuperação de uso único com aviso "Restam 9 códigos", Supervisor só com senha). Achou e corrigiu um defeito: código errado na confirmação voltava `401` e o app tratava como sessão vencida; passou a `422`. Falta conferir com aplicativo autenticador real e em celular.
+
+> 28/12/2026: a parte do código do autenticador deste ticket foi retirada por decisão do dono do produto (`.scratch/v2/issues/33-passkey.md`).

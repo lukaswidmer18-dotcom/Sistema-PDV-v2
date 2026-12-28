@@ -16,6 +16,7 @@ import { badgeText, type PendingType } from "./pending-domain";
 import { usePendingTotal } from "./use-pending-total";
 import { OverviewPanel } from "./overview-panel";
 import { DirectorateScreen } from "./directorate-screen";
+import { PasskeyButton } from "./passkey-dialog";
 
 const RoutesScreenDetailed = lazy(() => import("./routes-screen").then((module) => ({ default: module.RoutesScreenDetailed })));
 
@@ -190,6 +191,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
         <div className="sidebar-footer">
           <span className="status-dot online" />
           Sessão ativa
+          {user.support ? null : <PasskeyButton />}
           <button className="logout-button" onClick={onLogout}>
             Sair do sistema
           </button>
@@ -220,6 +222,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
             <span>Primor</span>
           </a>
           <span className="mobile-user">{user.username}</span>
+          {user.support ? null : <PasskeyButton label="Rosto" />}
           <button className="logout-button" onClick={onLogout}>
             Sair
           </button>

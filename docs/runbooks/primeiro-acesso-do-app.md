@@ -1,6 +1,6 @@
 # Primeiro acesso do app em etapas
 
-Ticket 04 de `acesso-e-termo`. Vale para o Promotor (`promotor` e `promotor_terceiro`) e para o Supervisor. Admin, Admin Terceiro e Diretoria usam as telas de sempre (com o autenticador, ticket 02).
+Ticket 04 de `acesso-e-termo`. Vale para o Promotor (`promotor` e `promotor_terceiro`) e para o Supervisor. Admin, Admin Terceiro e Diretoria usam as telas de sempre.
 
 ## A sequência
 

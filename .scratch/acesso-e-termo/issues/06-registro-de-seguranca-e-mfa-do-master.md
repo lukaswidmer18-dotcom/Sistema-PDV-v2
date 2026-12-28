@@ -30,3 +30,5 @@
   - Bloqueio do próprio Master não entra no registro da Empresa.
 - **Antes de publicar:** aplicar a migration `0037` no banco de controle e nos bancos das Empresas; confirmar `MASTER_MFA_ENCRYPTION_KEY` em produção (na homologação já existe), senão o Master não entra lá. Cada Master precisa entrar de novo (as sessões antigas caem) e configurar o autenticador.
 - **Ficou de fora:** tela Auditoria completa (outra spec); evento de exclusão de usuário; alerta automático de bloqueio; a Diretoria continua sem a tela.
+
+> 28/12/2026: a parte do código do autenticador deste ticket foi retirada por decisão do dono do produto (`.scratch/v2/issues/33-passkey.md`).

@@ -146,7 +146,7 @@ export function requestFor(record: BatchRecord): BatchRequest | null {
 }
 
 /** Códigos que não dizem nada sobre o registro: a fila toda precisa esperar (login, Liberação do Aparelho, primeiro acesso). */
-const PAUSE_CODES = new Set(["device_sync_only", "device_not_authorized", "password_change_required", "mfa_setup_required"]);
+const PAUSE_CODES = new Set(["device_sync_only", "device_not_authorized", "password_change_required"]);
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 
 /** O que a resposta de uma rota quer dizer para o registro que a motivou. */

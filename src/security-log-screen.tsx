@@ -126,7 +126,7 @@ export function SecurityLogScreen() {
         <div>
           <p className="eyebrow">Segurança</p>
           <h1>Auditoria</h1>
-          <p>Bloqueios, redefinições de senha, reinício de autenticador, desativações e entradas com senha provisória da sua Empresa.</p>
+          <p>Bloqueios, redefinições de senha, desativações e entradas com senha provisória da sua Empresa.</p>
         </div>
       </header>
       <div className="seclog-tabs" role="group" aria-label="Seção da Auditoria">

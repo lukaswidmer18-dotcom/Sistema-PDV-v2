@@ -14,9 +14,9 @@ export const EVENT_LABELS: Record<SecurityEventType, string> = {
 
 /** O que cada evento quer dizer, em uma frase para quem confere a conta. */
 export const EVENT_HELP: Record<SecurityEventType, string> = {
-  account_locked: "5 erros de senha ou de código em 15 minutos; destrava sozinha depois de 15 minutos.",
+  account_locked: "5 erros de senha em 15 minutos; destrava sozinha depois de 15 minutos.",
   password_reset: "Uma senha provisória foi gerada e as sessões da pessoa foram encerradas.",
-  authenticator_reset: "O autenticador e os códigos de recuperação foram apagados; a pessoa configura de novo no próximo acesso.",
+  authenticator_reset: "Registro antigo, de quando o login pedia o código de um aplicativo autenticador.",
   user_deactivated: "A pessoa deixou de entrar e as sessões dela foram encerradas.",
   temporary_password_login: "Alguém entrou com a senha provisória antes de criar a senha pessoal.",
 };

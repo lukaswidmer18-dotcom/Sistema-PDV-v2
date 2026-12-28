@@ -14,6 +14,7 @@ import { HistoryTab } from "./promoter-history-tab";
 import { ProfileTab } from "./promoter-profile-tab";
 import { lastSendLabel } from "./queue-status";
 import { ConsentTermScreen } from "./consent-term-screen";
+import { PasskeyButton } from "./passkey-dialog";
 
 export function PromoterApp({ user, onLogout, offlineStart = false }: { user: User; onLogout: () => void; offlineStart?: boolean }) {
   const view = usePromoterApp(user, onLogout, offlineStart);
@@ -82,6 +83,7 @@ export function PromoterApp({ user, onLogout, offlineStart = false }: { user: Us
         <div className="user-menu">
           <span className={`status-dot ${online ? "online" : "offline"}`} />
           {online ? "Online" : "Offline"}
+          {online ? <PasskeyButton label="Rosto" /> : null}
           <button className="logout-button" type="button" onClick={() => void requestLogout()}>
             <LogOut size={16} /> Sair
           </button>

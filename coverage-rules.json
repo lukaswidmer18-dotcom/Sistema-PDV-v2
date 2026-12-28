@@ -113,20 +113,17 @@
     { "file": "src/agent-model.ts", "area": "Planejador de Rotas" },
     { "file": "src/gps-policy.ts", "area": "Chaves por Empresa" },
 
-    { "file": "src/second-factor.ts", "area": "Verificação em duas etapas" },
-    { "file": "src/user-second-factor.ts", "area": "Verificação em duas etapas" },
-    { "file": "src/second-factor-routes.ts", "area": "Verificação em duas etapas" },
-    { "file": "src/second-factor-flow.ts", "area": "Verificação em duas etapas" },
-    { "file": "src/qr-code.ts", "area": "Verificação em duas etapas" },
 
     { "file": "src/login-throttle.ts", "area": "Bloqueio de login" },
     { "file": "src/login-guard.ts", "area": "Bloqueio de login" },
     { "file": "src/login-challenge-flow.ts", "area": "Bloqueio de login" },
 
+    { "file": "src/passkeys.ts", "area": "Entrar com rosto ou digital" },
+    { "file": "src/passkey-routes.ts", "area": "Entrar com rosto ou digital" },
+    { "file": "src/passkey-client.ts", "area": "Entrar com rosto ou digital" },
     { "file": "src/security-log.ts", "area": "Registro de segurança e Master" },
     { "file": "src/security-log-routes.ts", "area": "Registro de segurança e Master" },
     { "file": "src/security-log-model.ts", "area": "Registro de segurança e Master" },
-    { "file": "src/master-second-factor.ts", "area": "Registro de segurança e Master" },
 
     { "file": "src/first-access-flow.ts", "area": "Primeiro acesso do app" },
     { "file": "src/notices.ts", "area": "Primeiro acesso do app" },

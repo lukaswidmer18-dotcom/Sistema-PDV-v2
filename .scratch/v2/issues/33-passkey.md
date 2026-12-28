@@ -1,7 +1,7 @@
 # Passkey (entrar com digital, rosto ou PIN do aparelho)
 
 Type: grilling
-Status: needs-triage
+Status: resolved
 Map: ../map.md
 
 ## Pedido do dono do produto
@@ -33,3 +33,20 @@ A passkey entra? Para quais perfis, no lugar do quê e com qual reserva?
 ## Recomendação para começar
 
 Só o painel, com senha mais código como reserva, depois de definido o domínio.
+
+## Answer
+
+28/12/2026, decisão do dono do produto ("vamos tirar a autenticação por codigo e vamos manter a autenticação via facial ou senha"):
+
+1. O código do aplicativo autenticador sai de todos os perfis, inclusive o Master. Entra-se com nome e senha ou com rosto, digital ou PIN do aparelho.
+2. Vale para todo perfil, painel, app e Central.
+3. A passkey vale como login inteiro (verificação do usuário obrigatória).
+4. A reserva é a senha.
+5. Cada pessoa remove os próprios aparelhos; redefinir a senha apaga todos.
+6. O domínio definitivo não foi esperado: o cadastro se refaz quando ele mudar.
+
+**Risco avisado e aceito:** a senha sozinha passa a abrir qualquer conta, inclusive a do Master, que alcança todos os Clientes.
+
+**Revisão no mesmo dia** ("quando for em PC creio que não precisa de reconhecimento facial, agora em celular precisa"): o rosto ou a digital só é oferecido em celular e tablet; no computador, só a senha. Não passou a ser obrigatório no celular.
+
+Os itens 3 a 6 não foram perguntados um a um; o dono do produto muda se discordar. Funcionamento em `docs/runbooks/entrar-com-rosto-ou-digital.md`.
