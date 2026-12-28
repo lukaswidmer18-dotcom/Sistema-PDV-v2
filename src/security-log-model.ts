@@ -10,6 +10,8 @@ export const EVENT_LABELS: Record<SecurityEventType, string> = {
   authenticator_reset: "Autenticador reiniciado",
   user_deactivated: "Usuário desativado",
   temporary_password_login: "Entrada com senha provisória",
+  email_changed: "E-mail alterado",
+  password_recovered: "Senha recuperada por e-mail",
 };
 
 /** O que cada evento quer dizer, em uma frase para quem confere a conta. */
@@ -19,6 +21,8 @@ export const EVENT_HELP: Record<SecurityEventType, string> = {
   authenticator_reset: "Registro antigo, de quando o login pedia o código de um aplicativo autenticador.",
   user_deactivated: "A pessoa deixou de entrar e as sessões dela foram encerradas.",
   temporary_password_login: "Alguém entrou com a senha provisória antes de criar a senha pessoal.",
+  email_changed: "O e-mail que recebe o link de recuperação de senha mudou.",
+  password_recovered: "A senha foi trocada pelo link enviado ao e-mail, e as sessões da pessoa foram encerradas.",
 };
 
 export const EVENT_TYPES = Object.keys(EVENT_LABELS) as SecurityEventType[];

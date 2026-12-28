@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { visitStatusLabel } from "./app-helpers";
 import { ErrorNotice } from "./app-shared";
-import { VisitDetailPanel, type VisitDetailTarget } from "./visit-detail-panel";
+import { VisitDetailSwap, type VisitDetailTarget } from "./visit-detail-panel";
 import {
   BOXES_SORTS, BOXES_SPEC, contentSearchParams, dataUntilText, parseContentFilters, type ContentFilters, type ContentView,
 } from "./content-report-domain";
@@ -37,7 +37,7 @@ export function ContentBoxesTab({ options }: { options: ContentOptions }) {
   }
 
   return (
-    <>
+    <VisitDetailSwap visit={opened} onClose={() => setOpened(null)} onChanged={state.reload}>
       <ContentFilterForm filters={filters} draft={state.draft} onDraft={state.setDraft} options={options} today={state.today} onChange={change} onShortcut={state.applyShortcut} onSubmit={state.submit} />
       <ContentChips filters={filters} options={options} onChange={change} />
       <ErrorNotice error={state.error} />
@@ -66,7 +66,6 @@ export function ContentBoxesTab({ options }: { options: ContentOptions }) {
         ) : null}
       </div>
       {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
-      {opened ? <VisitDetailPanel visit={opened} onClose={() => setOpened(null)} onChanged={state.reload} /> : null}
-    </>
+    </VisitDetailSwap>
   );
 }

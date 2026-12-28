@@ -11,6 +11,7 @@ import { isNetworkFailure, onSessionExpired, SESSION_EXPIRED_MESSAGE } from "./a
 import { clearFieldPackage, readFieldPackage } from "./field-package";
 import { LoadingScreen, ScreenSkeleton } from "./app-shared";
 import { ChangePasswordScreen, LoginScreen } from "./auth-screens";
+import { PasswordResetScreen } from "./password-recovery-screens";
 import { decideEntry, loadProgress, roleHasFirstAccess, saveProgress, startProgress, stepPosition } from "./first-access-flow";
 import { FirstAccessFlow } from "./first-access-screens";
 import { SyncOnlyScreen } from "./entry-screens";
@@ -200,10 +201,13 @@ function App() {
 
 function Root() {
   const match = window.location.pathname.match(/^\/solicitar-degustacao\/([0-9a-f-]{36})(\/minhas)?\/?$/i);
+  const recovering = window.location.pathname === "/redefinir-senha";
   return (
     <>
       <EnvironmentBanner />
-      {match ? (
+      {recovering ? (
+        <PasswordResetScreen />
+      ) : match ? (
         <Suspense fallback={<LoadingScreen />}>
           <DegustationPublic companyId={match[1]} history={Boolean(match[2])} />
         </Suspense>

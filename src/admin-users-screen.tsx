@@ -83,12 +83,15 @@ export function UsersScreen({ user }: { user: User }) {
   function editEmail(row: UserRow) {
     setEmailDialog({
       title: `E-mail de ${row.username}`,
-      description: "Serve para recuperar o acesso: confira se é mesmo da pessoa.",
-      fields: [{ name: "email", label: "E-mail", type: "email", required: emailRequiredFor(row.role) }],
+      description: "Serve para recuperar o acesso: confira se é mesmo da pessoa. A troca fica no registro de segurança.",
+      fields: [
+        { name: "email", label: "E-mail", type: "email", required: emailRequiredFor(row.role) },
+        { name: "password", label: "Sua senha, para confirmar", type: "password", required: true },
+      ],
       initialValues: { email: row.email ?? "" },
       confirmLabel: "Salvar",
       onSubmit: async (values) => {
-        await requestJson(`/api/users/${row.id}/email`, { method: "PUT", body: JSON.stringify({ email: values.email ?? "" }) });
+        await requestJson(`/api/users/${row.id}/email`, { method: "PUT", body: JSON.stringify({ email: values.email ?? "", password: values.password ?? "" }) });
         list.reload();
       },
     });

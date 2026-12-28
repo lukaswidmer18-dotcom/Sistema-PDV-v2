@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createAppHarness, type AppHarness, type TestUser } from "./app-harness";
+import { purgeSecurityLog } from "../src/security-log";
+import { createAppHarness, hashPasswordForTest, type AppHarness, type TestUser } from "./app-harness";
 
 let h: AppHarness;
 let admin: TestUser;
@@ -11,7 +12,8 @@ beforeEach(() => {
 
 const REQUIRED = "Informe o e-mail: ele é obrigatório para Admin, Diretoria e Supervisor";
 const create = (body: Record<string, unknown>) => h.request("/api/users", { method: "POST", token: admin.token, body });
-const setEmail = (id: string, email: unknown, token = admin.token) => h.request(`/api/users/${id}/email`, { method: "PUT", token, body: { email } });
+const PASSWORD = "Senha-Forte-123";
+const setEmail = (id: string, email: unknown, token = admin.token, password: unknown = PASSWORD) => h.request(`/api/users/${id}/email`, { method: "PUT", token, body: { email, password } });
 const emails = (id: string) => ({
   company: (h.company.sqlite.prepare("SELECT email FROM users WHERE id=?").get(id) as { email: string | null }).email,
   control: (h.control.sqlite.prepare("SELECT email FROM auth_users WHERE id=?").get(id) as { email: string | null }).email,
@@ -99,5 +101,58 @@ describe("editar o e-mail", () => {
       expect(emails(target.id).company).toBeNull();
     }
     expect((await setEmail(terceiro.id, "terceiro@exemplo.com", terceiro.token)).status).toBe(200);
+  });
+});
+
+describe("proteções da troca de e-mail", () => {
+  const events = () => h.control.sqlite.prepare("SELECT event_type,user_id,actor_kind,actor_id FROM security_account_events ORDER BY rowid").all();
+
+  it("pede a senha de quem está trocando e conta o erro no bloqueio do login", async () => {
+    for (let i = 0; i < 5; i += 1) {
+      const refused = await setEmail(admin.id, "ana@exemplo.com", admin.token, "errada-errada");
+      expect(refused.status).toBe(422);
+      expect(refused.json.error).toBe("Senha incorreta.");
+    }
+    expect(emails(admin.id).company).toBeNull();
+    expect((await setEmail(admin.id, "ana@exemplo.com")).status).toBe(429);
+  });
+
+  it("pedido sem a senha, de uma tela antiga, não conta como erro nem bloqueia a conta", async () => {
+    for (let i = 0; i < 6; i += 1) {
+      for (const password of ["", null]) {
+        const refused = await setEmail(admin.id, "ana@exemplo.com", admin.token, password);
+        expect(refused.status).toBe(422);
+        expect(refused.json.error).toContain("recarregue a página");
+      }
+    }
+    expect((await setEmail(admin.id, "ana@exemplo.com")).status).toBe(200);
+  });
+
+  it("registra quem trocou o e-mail de quem, só quando ele muda", async () => {
+    const supervisor = h.addUser({ role: "supervisor", regionId: "r1", username: "Supervisora Tres" });
+    await setEmail(supervisor.id, "s3@exemplo.com");
+    await setEmail(supervisor.id, "S3@exemplo.com");
+    expect(events()).toEqual([{ event_type: "email_changed", user_id: supervisor.id, actor_kind: "user", actor_id: admin.id }]);
+    const listed = await h.request("/api/security-log/events", { token: admin.token, query: { type: "email_changed" } });
+    expect(listed.json.total).toBe(1);
+    expect(listed.text).not.toContain("s3@exemplo.com");
+  });
+
+  it("no suporte, vale a senha do Master e o registro sai como suporte", async () => {
+    const supervisor = h.addUser({ role: "supervisor", regionId: "r1", username: "Supervisora Quatro" });
+    const support = h.startSupportSession();
+    h.control.sqlite.prepare("UPDATE master_users SET password_hash=? WHERE id='m1'").run(hashPasswordForTest("Senha-Do-Master-1"));
+    const change = (password: string) => h.request(`/api/users/${supervisor.id}/email`, { method: "PUT", supportToken: support.token, body: { email: "s4@exemplo.com", password } });
+    expect((await change(PASSWORD)).status).toBe(422);
+    expect((await change("Senha-Do-Master-1")).status).toBe(200);
+    expect(events()).toEqual([{ event_type: "email_changed", user_id: supervisor.id, actor_kind: "master", actor_id: "m1" }]);
+  });
+
+  it("os eventos novos seguem a guarda de 12 meses", async () => {
+    await setEmail(admin.id, "ana@exemplo.com");
+    h.control.sqlite.prepare("UPDATE security_account_events SET occurred_at='2020-01-01 00:00:00'").run();
+    expect((await h.request("/api/security-log/events", { token: admin.token })).json.total).toBe(0);
+    expect((await purgeSecurityLog(h.control.d1)).events).toBe(1);
+    expect(events()).toEqual([]);
   });
 });

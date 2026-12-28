@@ -8,3 +8,4 @@
 .visit-sequence-note{margin:0 0 18px;padding:12px 14px;border:var(--pdv-bw) solid var(--pdv-line);border-radius:var(--pdv-r-lg);background:var(--pdv-accent-soft)}
 .visit-sequence-note p{margin:4px 0 0;overflow-wrap:anywhere}
 .status-chip.visit-sequence-chip{margin-top:6px;background:var(--pdv-accent-soft)}
+.visit-detail-back{margin:0 0 14px}

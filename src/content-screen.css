@@ -34,3 +34,5 @@
 .photo-caption{display:grid;gap:4px;padding:10px 12px;line-height:1.5}
 .photo-caption span{color:var(--pdv-ink-soft);font-size:.85rem}
 .photo-caption button{justify-self:start;min-height:44px}
+/* Detalhe da Visita aberto é uma tela própria: sem as abas, que trocariam de relatório por baixo dele. */
+.content-screen:has(.visit-detail) .content-tabs{display:none}

@@ -7,8 +7,10 @@
  */
 import { monthsBefore, RETENTION_MONTHS, toDbTimestamp } from "./scheduled-time";
 
-export const SECURITY_EVENT_TYPES = ["account_locked", "password_reset", "authenticator_reset", "user_deactivated", "temporary_password_login"] as const;
+export const SECURITY_EVENT_TYPES = ["account_locked", "password_reset", "authenticator_reset", "user_deactivated", "temporary_password_login", "email_changed", "password_recovered"] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
+/** Tipos que o CHECK de `security_events` (migration 0037) não conhece: vão para `security_account_events` (migration 0058). */
+const ACCOUNT_EVENT_TYPES: readonly SecurityEventType[] = ["email_changed", "password_recovered"];
 
 export const SECURITY_LOG_RETENTION_MONTHS = RETENTION_MONTHS;
 /** Nome mostrado ao Admin quando quem agiu é da equipe da Central: o nome da pessoa do Master não sai do banco. */
@@ -28,7 +30,8 @@ export type SecurityEventInput = { companyId: string; userId: string; userName: 
 
 export async function recordSecurityEvent(db: D1Database, input: SecurityEventInput): Promise<void> {
   const actor = input.actor ?? null;
-  await db.prepare("INSERT INTO security_events (id,company_id,user_id,user_name,event_type,actor_kind,actor_id,actor_name,occurred_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)")
+  const table = ACCOUNT_EVENT_TYPES.includes(input.type) ? "security_account_events" : "security_events";
+  await db.prepare(`INSERT INTO ${table} (id,company_id,user_id,user_name,event_type,actor_kind,actor_id,actor_name,occurred_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`)
     .bind(crypto.randomUUID(), input.companyId, input.userId, input.userName, input.type, actor?.kind ?? null, actor?.id ?? null, actor ? (actor.kind === "master" ? SUPPORT_ACTOR_LABEL : actor.name) : null, toDbTimestamp(input.now ?? new Date())).run();
 }
 
@@ -56,6 +59,9 @@ export function parsePage(rawPage: string | undefined, rawSize: string | undefin
 export type SecurityEventView = { id: string; type: SecurityEventType; userId: string; userName: string; actorName: string | null; occurredAt: string };
 export type EventPage = { events: SecurityEventView[]; total: number; page: number; pageSize: number };
 
+const EVENT_COLUMNS = "id,company_id,user_id,user_name,event_type,actor_name,occurred_at";
+const ALL_EVENTS = `(SELECT ${EVENT_COLUMNS} FROM security_events UNION ALL SELECT ${EVENT_COLUMNS} FROM security_account_events)`;
+
 type EventRow = { id: string; event_type: SecurityEventType; user_id: string; user_name: string; actor_name: string | null; occurred_at: string };
 
 /** Eventos da Empresa, do mais novo ao mais antigo, só dentro dos 12 meses de guarda. */
@@ -64,8 +70,8 @@ export async function listSecurityEvents(db: D1Database, companyId: string, requ
   const cutoff = toDbTimestamp(monthsBefore(now, SECURITY_LOG_RETENTION_MONTHS));
   const type = (SECURITY_EVENT_TYPES as readonly string[]).includes(request.type ?? "") ? (request.type as SecurityEventType) : null;
   const where = "company_id=?1 AND occurred_at>=?2 AND (?3 IS NULL OR event_type=?3)";
-  const total = await db.prepare(`SELECT COUNT(*) AS n FROM security_events WHERE ${where}`).bind(companyId, cutoff, type).first<{ n: number }>();
-  const rows = await db.prepare(`SELECT id,event_type,user_id,user_name,actor_name,occurred_at FROM security_events WHERE ${where} ORDER BY occurred_at DESC, id DESC LIMIT ?4 OFFSET ?5`)
+  const total = await db.prepare(`SELECT COUNT(*) AS n FROM ${ALL_EVENTS} WHERE ${where}`).bind(companyId, cutoff, type).first<{ n: number }>();
+  const rows = await db.prepare(`SELECT id,event_type,user_id,user_name,actor_name,occurred_at FROM ${ALL_EVENTS} WHERE ${where} ORDER BY occurred_at DESC, id DESC LIMIT ?4 OFFSET ?5`)
     .bind(companyId, cutoff, type, request.pageSize, (request.page - 1) * request.pageSize).all<EventRow>();
   return {
     events: rows.results.map((row) => ({ id: row.id, type: row.event_type, userId: row.user_id, userName: row.user_name, actorName: row.actor_name, occurredAt: row.occurred_at })),
@@ -101,6 +107,7 @@ export async function listUserAccess(db: D1Database, companyId: string, request:
 export async function purgeSecurityLog(db: D1Database, now: Date = new Date()): Promise<{ events: number; orphanAccess: number }> {
   const cutoff = toDbTimestamp(monthsBefore(now, SECURITY_LOG_RETENTION_MONTHS));
   const events = await db.prepare("DELETE FROM security_events WHERE occurred_at<?1").bind(cutoff).run();
+  const accountEvents = await db.prepare("DELETE FROM security_account_events WHERE occurred_at<?1").bind(cutoff).run();
   const orphans = await db.prepare("DELETE FROM user_access WHERE user_id NOT IN (SELECT id FROM auth_users)").run();
-  return { events: Number(events.meta.changes ?? 0), orphanAccess: Number(orphans.meta.changes ?? 0) };
+  return { events: Number(events.meta.changes ?? 0) + Number(accountEvents.meta.changes ?? 0), orphanAccess: Number(orphans.meta.changes ?? 0) };
 }

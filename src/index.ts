@@ -9,6 +9,8 @@ import { listReviewFlags, resolveReviewFlag, supervisorRegion } from "./review-q
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, deriveReceiptCode, hasActivePdfContent, isPdfBytes, isUuid, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
 import { decideDegustation, degustationRequestExists, degustationUsage, findDegustationByReceipt, findDegustationBySubmission, insertDegustationRequest, listDegustationRequests, purgeDegustationPdf, readDegustationPdf } from "./degustation-storage";
 import { verifyTurnstile } from "./turnstile";
+import type { RecoveryEnv } from "./password-recovery";
+import { createPasswordRecoveryRoutes } from "./password-recovery-routes";
 import { allowLoginFromIp, clearLoginFailures, recordLoginFailure, type LoginScope, loginAttemptStatus } from "./login-throttle";
 import { guardLoginAttempt } from "./login-guard";
 import { batchWithSequenceRetry, classifyFormRecordInsertError, findFormRecordById, parseClientId, removeFormRecord, wasFormRecordRemoved } from "./form-record-storage";
@@ -89,7 +91,7 @@ import { FACT_HEADERS, arrivalInstant, closingInstants, dbInstants, marksColumn,
 import { classifyStart, justificationLengthOk, justificationRequiredMessage, START_JUSTIFICATION_MAX, START_REVIEW_REASONS } from "./route-order";
 import { normalizeEnvironment, normalizeVersion } from "./environment-info";
 
-type Bindings = { DB: D1Database; PHOTOS?: R2Bucket; APP_ENV?: string; APP_VERSION?: string; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; LOGIN_RATE_LIMIT?: RateLimit } & Record<string, unknown>;
+type Bindings = RecoveryEnv & { DB: D1Database; PHOTOS?: R2Bucket; APP_ENV?: string; APP_VERSION?: string; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; MASTER_BOOTSTRAP_SECRET?: string; LOGIN_RATE_LIMIT?: RateLimit } & Record<string, unknown>;
 type Role = "admin" | "admin_terceiro" | "supervisor" | "promotor" | "promotor_terceiro" | "diretoria";
 type UserRow = { id: string; company_id: string; company_name: string; username: string; email: string | null; role: Role; active: number; password_hash: string | null; must_change_password: number; temporary_password_expires_at: string | null; sync_only_until?: string | null; device_hash?: string | null; support_master_id?: string; support_session_id?: string; support_reason?: string };
 type MasterRow = { id: string; username: string; email: string; active: number; password_hash?: string | null; must_change_password?: number; temporary_password_expires_at?: string | null };
@@ -1029,14 +1031,20 @@ app.get("/users/:id/region-impact", async (c) => {
     WHERE r.company_id=?1 AND u.id=?2 AND rs.removed_at IS NULL ORDER BY r.route_date,p.name`, actor.company_id, c.req.param("id"));
   return c.json({ routeStops });
 });
+/** Troca de e-mail pede a senha de quem está trocando: a do Master numa sessão de suporte. */
+async function confirmActorPassword(c: AuthContext, actor: UserRow, password: unknown): Promise<Response | null> {
+  if (!actor.support_master_id) return confirmOwnPassword(c, "user", actor.username, actor.password_hash, password);
+  const master = await c.env.DB.prepare("SELECT username,password_hash FROM master_users WHERE id=?1").bind(actor.support_master_id).first<{ username: string; password_hash: string | null }>();
+  return confirmOwnPassword(c, "master", master?.username ?? "", master?.password_hash ?? null, password);
+}
 app.put("/users/:id/email", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
-  const body = await readJsonObject<{ email?: unknown }>(c.req);
+  const body = await readJsonObject<{ email?: unknown; password?: unknown }>(c.req);
   if (!body) return bad(c, "Corpo da requisição inválido");
   const db = operationDatabase(c);
-  const target = await db.prepare("SELECT id,role FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).first<{ id: string; role: Role }>();
+  const target = await db.prepare("SELECT id,username,email,role FROM users WHERE id=?1 AND company_id=?2").bind(c.req.param("id"), actor.company_id).first<{ id: string; username: string; email: string | null; role: Role }>();
   if (!target) return c.json({ error: "Usuário não encontrado" }, 404);
   const refusal = emailEditRefusal({ id: actor.id, role: actor.role, support: Boolean(actor.support_master_id) }, target);
   if (refusal) return bad(c, refusal, 403);
@@ -1045,8 +1053,13 @@ app.put("/users/:id/email", async (c) => {
   const email = normalizeEmail(body.email);
   if (email && !isValidEmail(email)) return bad(c, EMAIL_INVALID_MESSAGE);
   if (!email && emailRequiredFor(target.role)) return bad(c, EMAIL_REQUIRED_MESSAGE);
+  // Sem senha no pedido (tela aberta antes desta versão) não é tentativa errada: não conta no bloqueio.
+  if (typeof body.password !== "string" || !body.password) return bad(c, "Informe a sua senha para confirmar. Se o campo não aparece, recarregue a página.", 422);
+  const wrongPassword = await confirmActorPassword(c, actor, body.password);
+  if (wrongPassword) return wrongPassword;
   await db.prepare("UPDATE users SET email=?1 WHERE id=?2 AND company_id=?3").bind(email || null, target.id, actor.company_id).run();
   await syncAuthUser(c, db, target.id);
+  if ((target.email ?? "") !== email) await recordSecurityEvent(c.env.DB, { companyId: actor.company_id, userId: target.id, userName: target.username, type: "email_changed", actor: securityActor(actor) });
   return c.json({ ok: true, email: email || null });
 });
 app.patch("/users/:id", async (c) => {
@@ -2494,6 +2507,10 @@ app.route("/", createPasskeyRoutes<{ Bindings: Bindings; Variables: { companyDb?
       onChange: (c, actor, change) => writeMasterAudit(c, actor.id, `master.passkey.${change}`),
     },
   ],
+}));
+app.route("/", createPasswordRecoveryRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({
+  beforeAttempt: async (c) => (await allowLoginFromIp(c.env.LOGIN_RATE_LIMIT, c.req.header("CF-Connecting-IP"), "user") ? null : tooManyAttempts(c)),
+  companyDatabase, syncAuthUser, hashPassword: (password) => hashPassword(password), validNewPassword, personNameKey,
 }));
 app.route("/", createConsentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
 app.route("/", createLunchRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, roleIsPromoter, requireMaster, companyDatabase, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
