@@ -39,6 +39,8 @@ const shiftDay = (isoDate: string, days: number): string => new Date(Date.parse(
  * (nem no dia da Rota nem depois, sem contar anulada). A mais antiga primeiro, porque vence antes.
  */
 export function lateRouteStops(routes: readonly FieldRoute[], visits: readonly FieldVisit[], today: string, timeZone: string | undefined): FieldRoute[] {
+  // Antes de o pacote chegar não há "hoje", e calcular a partir de data vazia derrubava o app inteiro.
+  if (!today) return [];
   const oldest = shiftDay(today, -2);
   const completed = visits.filter((visit) => visit.status === "COMPLETED" && !visit.annulled_at);
   return routes
