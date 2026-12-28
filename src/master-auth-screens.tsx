@@ -1,19 +1,18 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { requestJson } from "./app-helpers";
 import brandMark from "../design/marca/primor-tecla.svg";
-import { UserRound } from "lucide-react";
+import { ScanFace, UserRound } from "lucide-react";
 import { PasswordField } from "./app-shared";
 import { LoginChallengeBox, useLoginChallenge } from "./login-challenge";
-import { SecondFactorStep } from "./second-factor-step";
-import { loginStep, type LoginPayload } from "./second-factor-flow";
+import { loginWithPasskey, passkeyErrorMessage, passkeySupported } from "./passkey-client";
 
-export type MasterUser = { id: string; username: string; email: string; mustChangePassword: boolean; mfaSetupRequired?: boolean };
+export type MasterUser = { id: string; username: string; email: string; mustChangePassword: boolean };
 
 export function MasterLoginScreen({
   onAuthenticated,
   onBack,
 }: {
-  onAuthenticated: (user: MasterUser, info?: { recoveryCodesRemaining?: number }) => void;
+  onAuthenticated: (user: MasterUser) => void;
   onBack: () => void;
 }) {
   const [initialized, setInitialized] = useState<boolean | null>(null);
@@ -25,7 +24,6 @@ export function MasterLoginScreen({
   const [showRecovery, setShowRecovery] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const challenge = useLoginChallenge("master_login");
   useEffect(() => {
     requestJson<{ initialized: boolean; bootstrapAvailable: boolean }>("/api/master/status")
@@ -36,6 +34,18 @@ export function MasterLoginScreen({
       .catch((e) => setError(e instanceof Error ? e.message : "Falha ao verificar o acesso Master"));
   }, []);
   const bootstrap = initialized === false && bootstrapAvailable;
+  async function enterWithPasskey() {
+    setBusy(true);
+    setError("");
+    try {
+      const { user } = await loginWithPasskey<{ user: MasterUser }>("/api/master/passkeys");
+      onAuthenticated(user);
+    } catch (e) {
+      setError(passkeyErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -48,14 +58,11 @@ export function MasterLoginScreen({
         setPassword("");
         setError("Primeiro Master criado. Entre uma vez com seu nome e a senha temporaria; depois crie sua senha pessoal.");
       } else {
-        const result = await requestJson<LoginPayload<MasterUser>>(
+        const { user } = await requestJson<{ user: MasterUser }>(
           "/api/master/login",
           { method: "POST", headers: challenge.headers(), body: JSON.stringify({ username, password }) },
         );
-        const step = loginStep(result);
-        if (step.kind === "challenge") setChallengeToken(step.token);
-        else if (step.kind === "user") onAuthenticated(step.user);
-        else setError("Resposta inesperada do servidor. Tente entrar de novo.");
+        onAuthenticated(user);
       }
     } catch (e) {
       challenge.refused(e);
@@ -64,18 +71,6 @@ export function MasterLoginScreen({
       setBusy(false);
     }
   }
-  if (challengeToken)
-    return (
-      <SecondFactorStep<MasterUser>
-        challengeToken={challengeToken}
-        endpoint="/api/master/login/mfa"
-        onAuthenticated={onAuthenticated}
-        onBack={() => {
-          setChallengeToken(null);
-          setPassword("");
-        }}
-      />
-    );
   return (
     <main className="auth-shell">
       <section className="auth-card">
@@ -126,6 +121,12 @@ export function MasterLoginScreen({
             {busy ? "Aguarde..." : bootstrap ? "Criar primeiro Master" : "Entrar na Central"}
           </button>
         </form>
+        {!bootstrap && passkeySupported() ? (
+          <button className="ghost-button full-width passkey-enter" type="button" disabled={busy} onClick={() => void enterWithPasskey()}>
+            <ScanFace size={20} aria-hidden="true" />
+            Entrar com rosto ou digital
+          </button>
+        ) : null}
         {!bootstrap && initialized !== false ? (
           <button className="link-button master-login-link" type="button" onClick={() => setShowRecovery(!showRecovery)}>
             Esqueci a senha

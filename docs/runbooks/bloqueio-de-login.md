@@ -1,6 +1,6 @@
 # Bloqueio por tentativas, Turnstile e limite por IP no login
 
-Ticket 03 de `acesso-e-termo`. Vale para o login das pessoas (`POST /api/login`, mais o segundo passo `POST /api/login/mfa`) e para o login do Master (`POST /api/master/login`).
+Ticket 03 de `acesso-e-termo`. Vale para o login das pessoas (`POST /api/login`) e para o login do Master (`POST /api/master/login`).
 
 ## Como funciona
 
@@ -41,7 +41,7 @@ Turnstile fora do ar (a Cloudflare não responde) tem o mesmo efeito para quem j
 - No Worker: binding Rate Limiting `LOGIN_RATE_LIMIT` (`cloudflare.config.ts`), 30 tentativas por minuto por IP, contadas separadas para pessoas (`user-login:<ip>`) e Master (`master-login:<ip>`). O `namespace` (`2001` homologação, `2002` produção) é um número da conta Cloudflare, um por ambiente.
 - É uma camada a mais: sem o binding ou se ele falhar, o login segue e o bloqueio por nome continua sendo o freio.
 - Cuidado: muitos Promotores atrás do mesmo IP (rede de operadora, Wi-Fi de loja) dividem esse limite. 30 por minuto foi escolhido para não atrapalhar o uso normal; se aparecer `429` em uso legítimo, suba o `limit` (a Cloudflare aceita período de 10 ou 60 segundos).
-- **Regra equivalente na zona** (WAF, Rate limiting rules): só pode ser ligada com a conta e o domínio do Grupo (ticket 18). Quando existir: regra em `/api/login`, `/api/login/mfa` e `/api/master/login`, método POST, contando por IP, ação Bloquear por 1 minuto. Registrar aqui o limite escolhido quando ligar.
+- **Regra equivalente na zona** (WAF, Rate limiting rules): só pode ser ligada com a conta e o domínio do Grupo (ticket 18). Quando existir: regra em `/api/login`, `/api/master/login` e nas rotas de entrada por rosto, método POST, contando por IP, ação Bloquear por 1 minuto. Registrar aqui o limite escolhido quando ligar.
 
 ## Quando alguém reclama que não consegue entrar
 
@@ -55,4 +55,4 @@ Turnstile fora do ar (a Cloudflare não responde) tem o mesmo efeito para quem j
 - Quem sabe o nome de uma pessoa consegue bloqueá-la por 15 minutos errando a senha de propósito (efeito inevitável de qualquer bloqueio por conta). A mitigação é o limite por IP e a redefinição de senha pelo Admin. O Turnstile a partir do 3º erro encarece o ataque.
 - A janela é fixa: começa no primeiro erro e dura 15 minutos.
 - Não há alerta automático de contas bloqueadas. O bloqueio de uma pessoa da Empresa aparece no registro de segurança do Admin (`registro-de-seguranca.md`); o do Master não, porque o Master não pertence a uma Empresa.
-- O Master pede o código do autenticador depois da senha (ticket 06); código errado dele conta neste mesmo bloqueio.
+- A entrada por rosto ou digital passa só pelo limite por IP: não há senha para adivinhar, e uma conta bloqueada por senha errada continua entrando por ela.

@@ -113,3 +113,18 @@ describe("versão do app (fila-offline/04)", () => {
     expect(isAppOutdated()).toBe(false);
   });
 });
+
+describe("entrada por rosto recusada", () => {
+  const refuse = () => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Não foi possível entrar por aqui." }), { status: 401, headers: { "content-type": "application/json" } })));
+  const messageFor = async (url: string) => (await requestJson(url, { method: "POST", body: "{}" }).catch((error: unknown) => error as ApiError) as ApiError).message;
+
+  it("o 401 da entrada mostra o texto do servidor, não o de sessão vencida", async () => {
+    refuse();
+    expect(await messageFor("/api/passkeys/login")).toBe("Não foi possível entrar por aqui.");
+  });
+
+  it("já dentro do sistema, o 401 da janela do rosto continua sendo sessão vencida", async () => {
+    refuse();
+    expect(await messageFor("/api/passkeys/options")).toContain("sessão expirou");
+  });
+});

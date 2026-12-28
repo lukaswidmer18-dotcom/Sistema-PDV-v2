@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAppHarness, hashPasswordForTest, totpForTest, type AppHarness } from "./app-harness";
+import { createAppHarness, hashPasswordForTest, type AppHarness } from "./app-harness";
 
 /**
  * Ticket 03 de acesso-e-termo: 5 erros em 15 minutos bloqueiam por 15 minutos; a partir do 3º erro o login exige Turnstile;
@@ -244,51 +243,6 @@ describe("redefinir a senha e desativar o usuário", () => {
   });
 });
 
-describe("código do autenticador errado conta no mesmo bloqueio", () => {
-  async function adminWithAuthenticator(username: string) {
-    h.addUser({ role: "admin", username });
-    const entered = await login(username, PASSWORD);
-    const setup = await h.completeSecondFactorSetup(sessionOf(entered)!);
-    return setup.secret;
-  }
-  async function challenge(username: string, headers?: Record<string, string>) {
-    const response = await login(username, PASSWORD, headers);
-    expect(response.status, response.text).toBe(200);
-    return response.json.mfa.challengeToken as string;
-  }
-  const wrongCode = (token: string) => h.request("/api/login/mfa", { method: "POST", body: { challengeToken: token, code: "000000" } });
-
-  it("5 códigos errados bloqueiam a conta: nem a senha certa abre um novo desafio", async () => {
-    await adminWithAuthenticator("Ana Admin");
-    const token = await challenge("Ana Admin");
-    for (let attempt = 0; attempt < 5; attempt += 1) expect((await wrongCode(token)).status).toBe(401);
-    expect(rows()[0].failures).toBe(5);
-    expect(rows()[0].locked_until).not.toBeNull();
-    const blocked = await login("Ana Admin", PASSWORD, withToken());
-    expect(blocked.status).toBe(401);
-    expect(blocked.json).toEqual(GENERIC);
-  });
-
-  it("código certo depois de erros zera o contador", async () => {
-    const secret = await adminWithAuthenticator("Ana Admin");
-    const token = await challenge("Ana Admin");
-    await wrongCode(token);
-    await wrongCode(token);
-    expect(rows()[0].failures).toBe(2);
-    const ok = await h.request("/api/login/mfa", { method: "POST", body: { challengeToken: token, code: totpForTest(secret, 1) } });
-    expect(ok.status, ok.text).toBe(200);
-    expect(rows()).toHaveLength(0);
-  });
-
-  it("a senha certa sozinha não zera o contador de quem ainda precisa do código", async () => {
-    await adminWithAuthenticator("Ana Admin");
-    const token = await challenge("Ana Admin");
-    await wrongCode(token);
-    await challenge("Ana Admin");
-    expect(rows()[0].failures).toBe(1);
-  });
-});
-
 describe("limite por IP", () => {
   const limiter = (success: boolean) => ({ limit: vi.fn(async () => ({ success })) });
 
@@ -305,10 +259,10 @@ describe("limite por IP", () => {
     expect(rows()).toHaveLength(0);
   });
 
-  it("vale para o segundo passo do login e para o login do Master, cada um com a própria chave", async () => {
+  it("vale para o login das pessoas e para o do Master, cada um com a própria chave", async () => {
     const blocked = limiter(false);
     h.env.LOGIN_RATE_LIMIT = blocked;
-    expect((await h.request("/api/login/mfa", { method: "POST", body: { challengeToken: "x".repeat(40), code: "123456" }, headers: { "CF-Connecting-IP": "198.51.100.9" } })).status).toBe(429);
+    expect((await login("Sara Supervisora", PASSWORD, { "CF-Connecting-IP": "198.51.100.9" })).status).toBe(429);
     expect((await h.request("/api/master/login", { method: "POST", body: { username: "Master Teste", password: "x" }, headers: { "CF-Connecting-IP": "198.51.100.9" } })).status).toBe(429);
     expect(blocked.limit.mock.calls.map((call) => (call as unknown as [{ key: string }])[0].key)).toEqual(["user-login:198.51.100.9", "master-login:198.51.100.9"]);
   });
@@ -327,7 +281,6 @@ describe("limite por IP", () => {
 describe("login do Master", () => {
   const MASTER_RESPONSE = { error: "Nome ou senha invalidos" };
   beforeEach(() => {
-    h.env.MASTER_MFA_ENCRYPTION_KEY = randomBytes(32).toString("base64");
     h.control.sqlite.prepare("INSERT INTO master_users(id,username,username_key,email,password_hash) VALUES ('m1','Marta Master','marta master','m@example.com',?)").run(hashPasswordForTest(PASSWORD));
   });
   const masterLogin = (username: string, password: string, headers?: Record<string, string>) => h.request("/api/master/login", { method: "POST", body: { username, password }, headers });

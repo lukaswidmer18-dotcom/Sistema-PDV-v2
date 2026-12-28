@@ -224,7 +224,7 @@ describe("planResults (o que cada resposta faz com a fila)", () => {
     expect(result.stop).toMatchObject({ reason: "session", message: expect.stringContaining("sessão") });
   });
 
-  it.each(["device_sync_only", "device_not_authorized", "password_change_required", "mfa_setup_required"])("%s pausa a fila com o motivo do servidor", (code) => {
+  it.each(["device_sync_only", "device_not_authorized", "password_change_required"])("%s pausa a fila com o motivo do servidor", (code) => {
     const a = make();
     const result = plan([a], [{ id: a.id, outcome: "retry_later", code, message: "Peça a Liberação deste Aparelho." }]);
     expect(result.changes).toEqual([]);
@@ -292,7 +292,7 @@ describe("readResults (a resposta do lote vem do servidor, não se confia no for
 
 describe("DEVICE_CODES", () => {
   it("lista os códigos que pausam a fila, os mesmos que o servidor devolve", () => {
-    expect([...DEVICE_CODES].sort()).toEqual(["device_not_authorized", "device_sync_only", "mfa_setup_required", "password_change_required"]);
+    expect([...DEVICE_CODES].sort()).toEqual(["device_not_authorized", "device_sync_only", "password_change_required"]);
   });
 });
 

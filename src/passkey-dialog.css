@@ -1,0 +1,17 @@
+/* Janela "Rosto ou digital". O fundo e o cartão vêm de `.modal-backdrop` e `.modal-card`. */
+.passkey-backdrop { z-index: 30; }
+.passkey-card { max-height: 90vh; overflow: auto; color: var(--pdv-ink); text-align: left; }
+.passkey-card form { display: grid; gap: 12px; margin-top: 16px; }
+.passkey-card label { display: grid; gap: 6px; font-size: .84rem; font-weight: 800; }
+/* O mesmo campo de senha da tela de entrada; 16px evita o zoom automático do celular. */
+.passkey-card .auth-input-wrap input { width: 100%; min-height: var(--pdv-touch-min); padding: 0 42px 0 40px; border: 1.5px solid var(--pdv-edge-strong); border-radius: var(--pdv-r-sm); color: var(--pdv-ink); background: var(--pdv-card); font-size: 16px; }
+.passkey-card .auth-input-wrap input:focus-visible { border-color: var(--pdv-primary); outline: 3px solid var(--pdv-primary); outline-offset: 1px; }
+.passkey-list { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.passkey-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-sm); }
+.passkey-list span { display: grid; min-width: 0; }
+.passkey-list small { color: var(--pdv-ink-soft); }
+.passkey-list .ghost-button { min-height: var(--pdv-touch-min); flex-shrink: 0; }
+.passkey-notice { margin: 0; font-weight: 600; }
+.passkey-open { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--pdv-touch-min); }
+/* No rodapé do menu e no topo do celular o botão fica junto do "Sair", que já empurra os dois para a direita. */
+.sidebar-footer .passkey-open, .master-sidebar-foot .passkey-open { margin-left: 0; padding: 0; }

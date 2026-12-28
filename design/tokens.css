@@ -21,8 +21,6 @@
 
   /* Cores — base */
   --pdv-bg: #F5F5F2;          /* Alpine: app, painel e portal */
-  --pdv-qr-ink: #151515;      /* QR Code: escuro sobre claro também no tema escuro, senão a câmera não lê */
-  --pdv-qr-paper: #FFFFFF;
   --pdv-card: #FFFFFF;        /* cartões, campos, trilhos, barras, menus */
   --pdv-ink: #151515;         /* Carbon: texto principal (16,7:1 sobre o Alpine) */
   --pdv-ink-soft: #62676D;    /* texto secundário (5,2:1 sobre o Alpine, 5,7:1 sobre branco) */

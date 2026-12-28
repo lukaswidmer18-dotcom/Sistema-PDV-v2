@@ -18,10 +18,11 @@
     "versoes": "node scripts/versoes.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "hono": "^5.0.3",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.94.0",
-    "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

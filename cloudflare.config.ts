@@ -61,8 +61,7 @@ export default defineConfig(({ mode }) => {
         ...(isStaging ? { AI: bindings.ai() } : {}),
         // Teste dos agentes na máquina local pela Groq (docs/runbooks/agente-planejador.md): a chave vem de `.dev.vars` e nunca é publicada.
         // Só com dado fictício (ticket 19). Sem estas duas linhas publicadas, produção e homologação ignoram a chave.
-        // USER_MFA_ENCRYPTION_KEY: sem ela o Admin não entra; na máquina local o script dos dados fictícios gera uma.
-        ...(isLocalDev ? { AGENT_TEST_PROVIDER: bindings.text("groq"), GROQ_API_KEY: bindings.secret(), USER_MFA_ENCRYPTION_KEY: bindings.secret() } : {}),
+        ...(isLocalDev ? { AGENT_TEST_PROVIDER: bindings.text("groq"), GROQ_API_KEY: bindings.secret() } : {}),
         ...Object.fromEntries(tenantDatabases.map(({ binding, id, name }) => [binding, bindings.d1({ id, name })])),
       },
       ...(isStaging ? { triggers: [stagingScheduledJobs] } : {}),

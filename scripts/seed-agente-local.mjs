@@ -1,14 +1,14 @@
 /**
  * Dados fictícios no banco LOCAL para conversar com o Planejador de Rotas na própria máquina (docs/runbooks/agente-planejador.md).
  * Toda chamada leva `--local`: não há como escrever em produção nem na homologação por aqui. Pode rodar de novo: não duplica,
- * acrescenta Rotas e Visitas dos dias que faltam, gera outra senha e zera o autenticador do Admin fictício.
+ * acrescenta Rotas e Visitas dos dias que faltam, gera outra senha e zera o rosto cadastrado do Admin fictício.
  * Os nomes João, Maria, Campinas e Mercado Alfa são os do conjunto de avaliação; há também cadastro incompleto de propósito.
  * Uso: node scripts/seed-agente-local.mjs [--manter-acesso]
- * Com --manter-acesso só completa os dados: senha, autenticador e sessão do Admin ficam como estão (pode rodar com o app aberto).
+ * Com --manter-acesso só completa os dados: senha, rosto cadastrado e sessão do Admin ficam como estão (pode rodar com o app aberto).
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomInt, webcrypto } from "node:crypto";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,16 +60,6 @@ async function hashPassword(password) {
   const key = await webcrypto.subtle.importKey("raw", Buffer.from(password, "utf8"), "PBKDF2", false, ["deriveBits"]);
   const derived = await webcrypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256" }, key, 256);
   return `pbkdf2$${ITERATIONS}$${salt.toString("base64")}$${Buffer.from(derived).toString("base64")}`;
-}
-
-/** Sem esta chave o login de Admin fecha. Só acrescenta a `.dev.vars` se faltar: trocar a chave invalida o autenticador cadastrado. */
-function ensureLoginKey() {
-  const path = resolve(root, ".dev.vars");
-  const current = existsSync(path) ? readFileSync(path, "utf8") : "";
-  // Linha vazia (copiada do .env.example) não vale; o BOM de alguns editores esconderia a primeira linha.
-  if (/^USER_MFA_ENCRYPTION_KEY=[ \t]*\S/m.test(current.replace(/^\uFEFF/, ""))) return;
-  const separator = current && !current.endsWith("\n") ? "\n" : "";
-  appendFileSync(path, `${separator}USER_MFA_ENCRYPTION_KEY=${randomBytes(32).toString("base64")}\n`);
 }
 
 function cf(args) {
@@ -153,7 +143,6 @@ try {
   const password = Array.from({ length: 12 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
   const hash = await hashPassword(password);
 
-  ensureLoginKey();
   console.log("Criando o esquema nos bancos locais...");
   for (const database of [control, company]) cf(["d1", "migrations", "apply", database, "--dir", "db/migrations"]);
   console.log("Gravando dados fictícios...");
@@ -165,13 +154,11 @@ try {
     ["INSERT INTO companies (id,name,customer_id) VALUES (?1,?2,?3) ON CONFLICT DO NOTHING", COMPANY_ID, COMPANY_NAME, CUSTOMER_ID],
     ["UPDATE companies SET d1_binding_name=?1,d1_provisioned=1 WHERE id=?2", BINDING, COMPANY_ID],
     userStatement("auth_users", ADMIN, hash),
-    // Quem perdeu o autenticador roda o script de novo e cadastra outro.
-    ...(KEEP_ACCESS ? [] : ["user_second_factor", "user_recovery_codes", "login_challenges", "sessions"].map((table) => [`DELETE FROM ${table} WHERE user_id=?1`, ADMIN.id])),
+    ...(KEEP_ACCESS ? [] : [["DELETE FROM sessions WHERE user_id=?1", ADMIN.id], ["DELETE FROM passkeys WHERE scope='user' AND owner_id=?1", ADMIN.id]]),
   ]);
   if (KEEP_ACCESS) console.log("\nPronto. Dados completados; o acesso do Admin não mudou.");
   else {
     console.log(`\nPronto. Rode "npm run dev" e entre com:\n  nome:  ${ADMIN.username}\n  senha: ${password}\n`);
-    console.log("No primeiro acesso o app pede para cadastrar um autenticador (verificação em duas etapas).");
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
