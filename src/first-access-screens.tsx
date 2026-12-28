@@ -12,6 +12,7 @@ import { activateNotices, NOTICE_MESSAGES } from "./notices";
 import { browserStorage } from "./promoter-drafts";
 import { useConsentTerm } from "./use-consent-term";
 import "./first-access-screens.css";
+import { AuthScene } from "./auth-scene";
 
 /** Mostra se o aparelho está com rede; a sequência de primeiro acesso exige internet. */
 export function useOnline(): boolean {
@@ -33,6 +34,7 @@ export function useOnline(): boolean {
 export function StepShell({ position, total, eyebrow, title, children }: { position?: number; total?: number; eyebrow: string; title: string; children: ReactNode }) {
   return (
     <main className="auth-shell first-access">
+      <AuthScene />
       <section className="auth-card" aria-labelledby="first-access-title">
         <div className="auth-mark">
           <img className="brand-mark" src={brandMark} alt="" />
