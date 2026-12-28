@@ -57,6 +57,11 @@ Revê os itens 1, 8 e 9 do ticket [Autenticação e sessão](24-autenticacao-e-s
 1. Qual domínio registrar (ticket 18). O mesmo domínio destrava a [Passkey](33-passkey.md).
 2. O provedor de envio.
 
+## Andamento
+
+- **Parte 1 feita em 28/12/2026** (regra em `src/user-email.ts`). O primeiro Admin criado pelo Master já gravava o e-mail no usuário; agora ele é obrigatório. A edição é `PUT /api/users/:id/email`, na tela Usuários; a própria pessoa edita o seu. Como na senha, **o e-mail de uma Diretoria já criada só o dono do produto altera** (pelo painel não dá; a revisão de código pegou isso), e o suporte do Master não altera o da conta que está usando. A troca de e-mail ainda não entra no registro de segurança: decidir isso, e se ela pede a senha, antes de ligar a parte 2.
+- Partes 2 e 3 não começaram.
+
 ## Assumido neste registro (o dono do produto muda se discordar)
 
 - Admin Terceiro segue a regra do Admin, e Promotor Terceiro a do Promotor.

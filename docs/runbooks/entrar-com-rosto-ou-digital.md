@@ -49,7 +49,7 @@ Tabelas: `passkeys` (chave pública, contador, nome do aparelho, datas) e `passk
 
 ## Limites conhecidos
 
-- Não conferido em aparelho real. Os testes assinam como um autenticador assinaria (`tests/fake-authenticator.ts`). No iPhone com o app na tela de início há relato de falha com passkey, sem fonte oficial (`docs/research/2026-12-autenticacao-em-workers.md`, seção 4): testar antes de contar com isso.
+- Em aparelho real, conferido só em um iPhone, no navegador, com conta Master (28/12/2026, produção: cadastro e entrada funcionaram). Faltam Android e o app do Promotor. Os testes assinam como um autenticador assinaria (`tests/fake-authenticator.ts`). No iPhone com o app na tela de início há relato de falha com passkey, sem fonte oficial (`docs/research/2026-12-autenticacao-em-workers.md`, seção 4): testar antes de contar com isso.
 - A entrada precisa de rede.
 - O registro de segurança da Empresa não tem evento de cadastro ou remoção de rosto.
 - A sessão continua em 8 horas fixas.

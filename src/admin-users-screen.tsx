@@ -1,6 +1,6 @@
 import { type Region, type Role, roleIsPromoter, roleLabels, type User } from "./app-types";
-import { useSystemConfirm } from "./system-dialog";
-import { type FormEvent, useEffect, useState } from "react";
+import { SystemDialog, type SystemDialogRequest, useSystemConfirm } from "./system-dialog";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { requestJson } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { Plus } from "lucide-react";
@@ -8,6 +8,7 @@ import { ListPager, ListSearch } from "./list-pager";
 import { usePagedList } from "./use-paged-list";
 import { PromoterTransportFields } from "./promoter-transport-fields";
 import { draftToBody, emptyTransportDraft, type TransportDraft } from "./promoter-transport-draft";
+import { emailEditRefusal, emailRequiredFor } from "./user-email";
 
 export function UsersScreen({ user }: { user: User }) {
   const { confirm, dialog } = useSystemConfirm();
@@ -32,6 +33,9 @@ export function UsersScreen({ user }: { user: User }) {
   const [credential, setCredential] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [emailDialog, setEmailDialog] = useState<SystemDialogRequest | null>(null);
+  // Referência estável: a janela zera o que foi digitado quando ela muda.
+  const closeEmailDialog = useCallback(() => setEmailDialog(null), []);
   useEffect(() => {
     requestJson<{ regions: Region[] }>("/api/regions")
       .then((regionData) => {
@@ -75,6 +79,19 @@ export function UsersScreen({ user }: { user: User }) {
     } finally {
       setBusy(false);
     }
+  }
+  function editEmail(row: UserRow) {
+    setEmailDialog({
+      title: `E-mail de ${row.username}`,
+      description: "Serve para recuperar o acesso: confira se é mesmo da pessoa.",
+      fields: [{ name: "email", label: "E-mail", type: "email", required: emailRequiredFor(row.role) }],
+      initialValues: { email: row.email ?? "" },
+      confirmLabel: "Salvar",
+      onSubmit: async (values) => {
+        await requestJson(`/api/users/${row.id}/email`, { method: "PUT", body: JSON.stringify({ email: values.email ?? "" }) });
+        list.reload();
+      },
+    });
   }
   async function resetPassword(row: UserRow) {
     const accepted = await confirm({
@@ -143,7 +160,7 @@ export function UsersScreen({ user }: { user: User }) {
         </label>
         <label>
           E-mail
-          <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" placeholder="opcional" />
+          <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required={emailRequiredFor(role)} placeholder={emailRequiredFor(role) ? "obrigatório" : "opcional"} />
         </label>
         <label>
           Perfil
@@ -205,7 +222,19 @@ export function UsersScreen({ user }: { user: User }) {
             {rows.map((row) => (
               <tr key={row.id}>
                 <td>{row.username}</td>
-                <td>{row.email ?? "Não cadastrado"}</td>
+                <td>
+                  <span className="email-cell">
+                    <span>{row.email ?? "Não cadastrado"}</span>
+                    {!row.email && row.active && emailRequiredFor(row.role) ? (
+                      <span className="status-chip" title="Sem e-mail, esta pessoa não vai conseguir recuperar a senha sozinha">Falta o e-mail</span>
+                    ) : null}
+                    {emailEditRefusal(user, row) === null ? (
+                      <button className="link-button" type="button" disabled={busy} aria-label={`${row.email ? "Alterar" : "Informar"} e-mail de ${row.username}`} onClick={() => editEmail(row)}>
+                        {row.email ? "Alterar" : "Informar"}
+                      </button>
+                    ) : null}
+                  </span>
+                </td>
                 <td>
                   <span className="status-chip">{roleLabels[row.role]}</span>
                 </td>
@@ -264,6 +293,7 @@ export function UsersScreen({ user }: { user: User }) {
       </div>
       <ListPager label="Páginas de usuários" page={list.page} hasMore={list.hasMore} loading={list.loading} onPage={list.goToPage} />
       {dialog}
+      <SystemDialog request={emailDialog} onCancel={closeEmailDialog} />
     </section>
   );
 }
