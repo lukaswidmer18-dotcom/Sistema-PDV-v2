@@ -1,5 +1,7 @@
 import "./styles.css";
 import "./motion.css";
+import "./consistency.css";
+import { installTableLabels } from "./table-labels";
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { roleIsPromoter, type User } from "./app-types";
 import { forgetPromoter, offlinePromoterSession, rememberPromoter } from "./offline-session";
@@ -220,6 +222,7 @@ function Root() {
 
 // Observa a troca de versão do app desde o carregamento: o service worker novo pode assumir com a pessoa ainda no login.
 startUpdateWatch();
+installTableLabels(document.body);
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Root />

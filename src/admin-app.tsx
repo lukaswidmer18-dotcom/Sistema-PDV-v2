@@ -148,6 +148,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
               <button
                 className="nav-group-title"
                 type="button"
+                aria-expanded={Boolean(openGroups[group])}
                 onClick={() => setOpenGroups({ ...openGroups, [group]: !openGroups[group] })}
               >
                 {group}

@@ -1,0 +1,82 @@
+/*
+ * Uma regra só para título, campo, botão secundário, desabilitado e tabela (design/DESIGN.md, regras 4, 7 e 11). Entra depois
+ * de styles.css e motion.css. Os seletores partem do casco da tela (`.main-content`, `.master-content`, `.modal-card`, `.promoter-shell`,
+ * `.auth-card`) para valer também sobre o CSS das telas carregadas sob demanda. Nada aqui alcança o dossiê da Visita.
+ */
+
+/* Título de tela: 24 px. Título de bloco: 20 px. */
+/* `:root` na frente: o CSS das telas sob demanda chega depois e venceria no empate. */
+:root :is(.main-content, .master-content) h1 { margin: 0 0 var(--pdv-s2); font-size: var(--pdv-fs-2xl); line-height: 1.15; letter-spacing: -.02em; }
+:is(.main-content, .master-content) h2 { font-size: var(--pdv-fs-xl); letter-spacing: -.02em; }
+/* `PanelHeading` que abre a tela. Em cartão de bloco ele continua com 20 px. */
+.main-content > .panel-heading h2,
+.main-content :is(.data-panel .panel-heading, .performance-page > .panel-heading) h2 { font-size: var(--pdv-fs-2xl); }
+:is(.main-content, .master-content) h1 > svg { flex: none; width: 38px; height: 38px; padding: 8px; border-radius: var(--pdv-r-lg); color: var(--pdv-primary-ink); background: var(--pdv-primary); }
+:is(.main-content, .master-content) :is(.page-heading-icon, .route-page-icon, .overdue-icon, .route-planner-icon) { width: 38px; height: 38px; }
+:is(.main-content, .master-content) .lede { font-size: var(--pdv-fs-row); }
+:is(.main-content, .master-content) .page-heading { align-items: center; padding: 0 0 var(--pdv-s6); }
+:is(.main-content, .master-content) .page-heading .primary-button { flex: none; white-space: nowrap; }
+
+/* A Central Master não tem folga no topo do casco: o cabeçalho traz a dela. */
+.master-content .page-heading { padding-top: var(--pdv-s6); }
+
+/* O cabeçalho da tela não é um cartão: sem contorno e sem sombra. */
+.main-content :is(.route-page-header, .overdue-header, .route-planner-header, .seclog-header) { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+
+/* Campos: o mesmo contorno em todos. */
+:root :is(.main-content, .master-content, .promoter-shell) :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea),
+.modal-card :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea) {
+  min-height: var(--pdv-touch-min); padding-inline: var(--pdv-s3); border: 2px solid var(--pdv-line); border-radius: var(--pdv-r-md);
+  color: var(--pdv-ink); background-color: var(--pdv-card); font: inherit; font-size: var(--pdv-fs-row);
+}
+:is(.main-content, .master-content) textarea, .modal-card textarea { padding-block: var(--pdv-s2); }
+.modal-card textarea { min-height: 120px; }
+:is(.main-content, .master-content) :is(input, select, textarea):disabled { border-color: var(--pdv-disabled-ink); color: var(--pdv-disabled-ink); background-color: var(--pdv-disabled-bg); }
+
+/* Visita em andamento: o aviso de registros ainda bloqueados não precisa de um cartão alto e vazio. */
+.promoter-shell .panel[aria-label="Registros da visita"] { min-height: 0; }
+
+/* Telas de acesso: só o contorno; o respiro dos ícones continua o delas. */
+:root .auth-card input:not([type="checkbox"], [type="radio"]) { border: 2px solid var(--pdv-line); }
+
+/* Botão secundário em repouso: contorno e sombra cheios, para não parecer desligado. O toque continua em styles.css. */
+:is(.main-content, .master-content, .modal-card, .promoter-shell, .auth-card) :is(.ghost-button, .square-button):not(:disabled):not(:active) { border: 2px solid var(--pdv-line); box-shadow: var(--pdv-sh-sm) var(--pdv-sh-sm) 0 var(--pdv-shadow); }
+
+/* Desabilitado: tracejado, sem sombra, cinza. */
+:is(.main-content, .master-content, .modal-card, .promoter-shell, .auth-card) :is(.primary-button, .ghost-button, .square-button, .form-fields-save, .photo-checklist-publish, .photo-checklist-done):disabled {
+  border: 2px dashed var(--pdv-disabled-ink); color: var(--pdv-disabled-ink); background: var(--pdv-disabled-bg); box-shadow: none; opacity: 1; cursor: not-allowed;
+}
+
+/* Tabelas: cabeçalho escuro e números alinhados. */
+:is(.main-content, .master-content) table thead th { color: var(--pdv-th-ink); background: var(--pdv-th-bg); }
+:is(.main-content, .master-content) table td { font-variant-numeric: tabular-nums; }
+
+/* Indicadores do topo na mesma pilha dos indicadores do mês: ícone, rótulo, número, nota. */
+.main-content .metrics > .metric-card-button { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: flex-start; justify-content: flex-start; gap: var(--pdv-s2); min-height: 0; }
+.main-content .metric-card strong { font-size: var(--pdv-fs-3xl); line-height: 1; }
+.main-content .metric-card :is(p, small, .metric-label) { margin: 0; }
+
+/* Rotas: a chave "Admin terceiro" é uma linha, não um bloco. */
+.main-content .route-control-card[aria-label="Quem monta Rotas"] { flex-wrap: wrap; align-items: center; min-height: 0; }
+.main-content .route-control-card[aria-label="Quem monta Rotas"] .check-row { display: flex; align-items: center; gap: var(--pdv-s2); white-space: nowrap; }
+.main-content .route-control-card[aria-label="Quem monta Rotas"] > :not(.check-row) { flex: 1 1 320px; margin: 0; }
+
+/* Planejador: a lista de visitas antes do prazo rola em vez de empurrar a tela inteira. */
+.main-content .route-planner-missing ul { max-height: 320px; overflow: auto; }
+
+/* Planejador: a coluna encolhe com a tela; o resto quebra linha e só a tabela larga faz rolar na horizontal. */
+.main-content .route-planner-page { grid-template-columns: minmax(0, 1fr); }
+.main-content .route-planner-panel { position: relative; min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+.main-content .route-planner-result { position: relative; min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+
+@media (max-width: 680px) {
+  :is(.main-content, .master-content) .page-heading { padding-top: var(--pdv-s5); }
+  :is(.main-content, .master-content) .page-heading .primary-button { margin-top: var(--pdv-s4); }
+  .main-content .route-control-card[aria-label="Quem monta Rotas"] .check-row { white-space: normal; }
+  :is(.main-content, .master-content, .promoter-shell) :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { font-size: 16px; }
+}
+
+/* PDVs em atraso, Planejador e Auditoria: o mesmo cartão do restante do painel. */
+.main-content :is(.overdue-total, .overdue-class-card, .overdue-panel, .overdue-filters, .route-planner-panel, .seclog-panel) {
+  border: var(--pdv-bw) solid var(--pdv-line); border-radius: var(--pdv-r-xl); box-shadow: var(--pdv-sh-md) var(--pdv-sh-md) 0 var(--pdv-shadow);
+}
