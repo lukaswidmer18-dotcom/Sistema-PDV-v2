@@ -238,6 +238,7 @@
 
     { "pattern": "src/app-helpers.ts", "reason": "Formatação de datas e valores para a tela." },
     { "pattern": "src/back-stack.ts", "reason": "Camadas do botão Voltar: comportamento de tela (tem teste próprio, mas é interface)." },
+    { "pattern": "src/table-labels.ts", "reason": "Nome da coluna em cada célula da tabela no celular: só apresentação (tem teste próprio, mas é interface)." },
     { "pattern": "src/checklist-editor-model.ts", "reason": "Modelo da tela de edição do Checklist." },
     { "pattern": "src/gps-screen-model.ts", "reason": "Modelo da tela de GPS." },
     { "pattern": "src/gps-map-config.ts", "reason": "Configuração do mapa na tela." },

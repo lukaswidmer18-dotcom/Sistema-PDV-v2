@@ -427,11 +427,8 @@ body { font-family: var(--pdv-font), Geist, ui-sans-serif, system-ui, sans-serif
   .table-wrap tr { display: grid; gap: 8px; margin: 12px 0; padding: 14px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-lg); background: var(--pdv-card); box-shadow: 0 5px 16px rgb(21 21 21 / 7%); }
   .table-wrap td { display: flex; justify-content: space-between; gap: 14px; padding: 0; border: 0; }
   .table-wrap td::before { color: var(--pdv-ink-soft); font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
-  .table-wrap td:nth-child(1)::before { content: "Registro"; }
-  .table-wrap td:nth-child(2)::before { content: "Detalhe"; }
-  .table-wrap td:nth-child(3)::before { content: "Informação"; }
-  .table-wrap td:nth-child(4)::before { content: "Status"; }
-  .table-wrap td:nth-child(5)::before { content: "Ação"; }
+  /* O nome da coluna vem de `data-label` (table-labels.ts); nunca pela posição, que muda de tabela para tabela. */
+  .table-wrap td[data-label]::before { content: attr(data-label); }
   .modal-backdrop { align-items: end; padding: 12px; }
   .modal-card { width: 100%; max-height: 90vh; overflow: auto; }
 }
