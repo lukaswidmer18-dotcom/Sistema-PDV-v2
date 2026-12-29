@@ -16,3 +16,5 @@
 - [ ] Desfazer duas vezes seguidas é seguro: a segunda recusa, sem alterar nada.
 - [ ] Só o Admin desfaz; Admin terceiro segue a decisão pendente do dono do produto; Admin de outra Empresa recebe "não encontrado".
 - [ ] Testes pela API cobrem, para cada tipo de cadastro, criado sem uso, criado com uso, atualizado e depois editado, lote que não é o último, lote com mais de 7 dias e desfazer repetido.
+
+**A conferir (anotado pelo ticket 09, 29/12/2026):** o desfazer restaura a Classe anterior do PDV como qualquer outro campo atualizado pela planilha.

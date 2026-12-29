@@ -80,7 +80,7 @@ O arquivo é lido **no navegador do Admin**; só a grade de texto vai ao servido
 
 - **Desfazer por lote** (ticket 27, item 12): não implementado. Por isso o lote não guarda valores anteriores. O Time Travel do D1 segue como emergência técnica, fora da tela.
 - **Geocodificação** de PDV que só traz endereço (fila de 1 por segundo, "aguardando coordenada"): não implementada. A conferência avisa quantos PDVs novos ficam sem coordenada; o Admin digita latitude e longitude na tela de PDVs.
-- **Classe do PDV**: a coluna é aceita e validada (A, B ou C), mas **não é gravada**, porque o cadastro de PDV ainda não tem o campo. Aviso na conferência.
+- **Classe do PDV**: a coluna grava A, B ou C (maiúscula ou minúscula). Célula vazia cria o PDV com C e nunca muda a Classe de um PDV que já existe. A conferência lista quem muda de Classe antes de gravar, e o histórico do lote guarda quantos mudaram. Valor fora de A, B e C é erro só daquela linha.
 - **Baixar o cadastro atual** no layout do modelo para editar e reimportar: não implementado.
 - **Gravação em pedaços com andamento** e fila assíncrona: não há (ver Limites).
 - Promotor Terceiro, Supervisor, Admin e Diretoria não entram por planilha (a planilha cria só `promotor`).

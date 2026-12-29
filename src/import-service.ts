@@ -3,7 +3,7 @@
  * estado atual do banco e grava tudo numa única `batch()` do D1 (atômica), junto com o registro do lote.
  */
 import { IMPORT_LIMITS, IMPORT_SPECS, exampleRowLines, extractRows, mapHeaders, type ImportGrid, type ImportKind } from "./import-domain";
-import { PlanLog, chunk, type ImportCounts, type ImportIssue, type Plan, type PlanActor, type RouteImpact } from "./import-plan";
+import { PlanLog, chunk, emptyPlan, type ClassChange, type ImportCounts, type ImportIssue, type Plan, type PlanActor, type RouteImpact } from "./import-plan";
 import { planProducts, planRegions } from "./import-plan-catalog";
 import { planProductPdvs } from "./import-plan-links";
 import { planPdvs } from "./import-plan-pdvs";
@@ -25,7 +25,7 @@ export type ImportInput = { kind: ImportKind; fileName: string; grid: ImportGrid
 export type PreviewResult = {
   kind: ImportKind; fileName: string; canCommit: boolean; fileErrors: string[]; fileWarnings: string[]; counts: ImportCounts;
   issues: ImportIssue[]; issuesTruncated: boolean; rowErrors: Array<{ line: number; message: string }>;
-  routeImpact: RouteImpact[]; extra: Record<string, number>;
+  routeImpact: RouteImpact[]; classChanges: ClassChange[]; extra: Record<string, number>;
 };
 
 export type Credential = { line: number; name: string; username: string; temporaryPassword: string };
@@ -53,7 +53,7 @@ async function analyze(scope: ImportScope, input: ImportInput): Promise<Analysis
   if (exampleLines.length) fileWarnings.push(`${exampleLines.length === 1 ? `A linha ${exampleLines[0]} é` : `As linhas ${exampleLines.join(", ")} são`} o exemplo do modelo e ${exampleLines.length === 1 ? "foi ignorada" : "foram ignoradas"}`);
   if (!fileErrors.length && !rows.length) fileErrors.push("O arquivo não tem linhas de dados");
   const log = new PlanLog();
-  let plan: Plan = { statements: [], fileWarnings: [], impact: [], promoters: [], extra: {} };
+  let plan: Plan = emptyPlan();
   if (!fileErrors.length) {
     plan = await PLANNERS[kind]({ db: scope.db, control: scope.control, companyId: scope.companyId, actor: scope.actor, rows, now: scope.now ?? new Date(), log });
     if (plan.promoters.length > IMPORT_LIMITS.maxPromoters) fileErrors.push(`Importe no máximo ${IMPORT_LIMITS.maxPromoters} Promotores por arquivo (cada senha provisória custa processamento). Divida em arquivos menores`);
@@ -65,7 +65,7 @@ async function analyze(scope: ImportScope, input: ImportInput): Promise<Analysis
   const result: PreviewResult = {
     kind, fileName, canCommit: !fileErrors.length && counts.create + counts.update > 0, fileErrors, fileWarnings: [...fileWarnings, ...plan.fileWarnings], counts,
     issues: issues.slice(0, IMPORT_LIMITS.maxIssuesReturned), issuesTruncated: issues.length > IMPORT_LIMITS.maxIssuesReturned, rowErrors: rowErrorsOf(issues),
-    routeImpact: plan.impact, extra: plan.extra,
+    routeImpact: plan.impact, classChanges: plan.classChanges.slice(0, IMPORT_LIMITS.maxIssuesReturned), extra: plan.extra,
   };
   return { result, plan };
 }
@@ -81,7 +81,7 @@ async function existingBatch(db: D1Database, companyId: string, batchId: string)
 
 function alreadyApplied(row: NonNullable<Awaited<ReturnType<typeof existingBatch>>>): CommitResult {
   return {
-    kind: row.kind, fileName: row.file_name, batchId: row.id, alreadyApplied: true, fileErrors: [], fileWarnings: [], issues: [], issuesTruncated: false, rowErrors: [], routeImpact: [], extra: {}, credentials: [], expiresInDays: IMPORT_LIMITS.provisionalPasswordDays,
+    kind: row.kind, fileName: row.file_name, batchId: row.id, alreadyApplied: true, fileErrors: [], fileWarnings: [], issues: [], issuesTruncated: false, rowErrors: [], routeImpact: [], classChanges: [], extra: {}, credentials: [], expiresInDays: IMPORT_LIMITS.provisionalPasswordDays,
     counts: { rows: row.row_count, create: row.created_count, update: row.updated_count, unchanged: row.unchanged_count, errorRows: row.error_count, warnings: row.warning_count },
   };
 }
@@ -139,9 +139,9 @@ export async function commitImport(scope: ImportScope, input: ImportInput, optio
   const now = scope.now ?? new Date();
   const { statements: userStatements, users } = await promoterStatements(db, scope, plan, deps, now);
   const { counts } = result;
-  const batchRow = db.prepare(`INSERT INTO import_batches (id,company_id,kind,file_name,created_by,created_by_name,support_master_id,row_count,created_count,updated_count,unchanged_count,error_count,warning_count)
-    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`)
-    .bind(options.batchId, companyId, input.kind, input.fileName.slice(0, 200), actor.id, actor.name.slice(0, 120), actor.supportMasterId, counts.rows, counts.create, counts.update, counts.unchanged, counts.errorRows, counts.warnings);
+  const batchRow = db.prepare(`INSERT INTO import_batches (id,company_id,kind,file_name,created_by,created_by_name,support_master_id,row_count,created_count,updated_count,unchanged_count,error_count,warning_count,note)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)`)
+    .bind(options.batchId, companyId, input.kind, input.fileName.slice(0, 200), actor.id, actor.name.slice(0, 120), actor.supportMasterId, counts.rows, counts.create, counts.update, counts.unchanged, counts.errorRows, counts.warnings, plan.batchNote ?? null);
   try {
     await db.batch([...plan.statements, ...userStatements, batchRow]);
   } catch (error) {

@@ -16,3 +16,12 @@
 - [ ] Só o Admin importa; Supervisor, Promotor e Diretoria recebem recusa; um Admin de outra Empresa não vê nem altera PDV da Empresa dona do lote.
 - [ ] Testes pela API (mesmo padrão dos testes de importação existentes, com `createAppHarness`) cobrem: criar com Classe, criar sem Classe (vale C), atualizar a Classe, célula vazia que preserva a Classe, minúscula aceita, valor inválido derrubando só a linha, "Sem mudança" ao reenviar o mesmo arquivo, e o PDV importado aparecendo no relatório "PDVs em atraso" com o intervalo da Classe nova.
 - [ ] O desfazer da importação (ticket `07-desfazer-importacao`) restaura a Classe anterior como qualquer outro campo atualizado; se o 07 ainda não estiver pronto, isso fica anotado nele como critério a conferir, sem bloquear este ticket.
+
+## Implementação (29/12/2026)
+
+Branch `feat/classe-do-pdv-pela-planilha`, sem migration.
+
+- **Conferência:** além das contagens, lista os PDVs que mudam de Classe (linha, nome, Classe atual e nova), até 300.
+- **Histórico:** o resumo do lote ("2 PDVs mudaram de Classe") fica na coluna `note` de `import_batches`, que já existia.
+- **Testes:** `tests/import-pdv-class.test.ts`.
+- **Conferido no navegador (local):** a Conferência, a gravação e o resumo no histórico, com PDVs fictícios.

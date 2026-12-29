@@ -12,6 +12,9 @@ export type ImportCounts = { rows: number; create: number; update: number; uncha
 /** Paradas de Rota de hoje em diante que a importação mexeria (ticket 27, item 10): exigem confirmação explícita. */
 export type RouteImpact = { line: number; pdvName: string; routeStopCount: number };
 
+/** PDV existente cuja Classe a planilha muda: aparece na conferência antes de gravar. */
+export type ClassChange = { line: number; pdvName: string; from: string; to: string };
+
 export type PendingPromoter = { line: number; name: string; username: string; usernameKey: string; regionId: string };
 
 export type PlanActor = { id: string; name: string; supportMasterId: string | null };
@@ -22,12 +25,15 @@ export type Plan = {
   statements: D1PreparedStatement[];
   fileWarnings: string[];
   impact: RouteImpact[];
+  classChanges: ClassChange[];
+  /** Resumo guardado junto do lote no histórico, quando as contagens não bastam. */
+  batchNote?: string;
   promoters: PendingPromoter[];
   /** Números por tipo que não cabem em `ImportCounts` (por exemplo, Rotas criadas e substituídas). */
   extra: Record<string, number>;
 };
 
-export const emptyPlan = (): Plan => ({ statements: [], fileWarnings: [], impact: [], promoters: [], extra: {} });
+export const emptyPlan = (): Plan => ({ statements: [], fileWarnings: [], impact: [], classChanges: [], promoters: [], extra: {} });
 
 export class PlanLog {
   readonly issues: ImportIssue[] = [];

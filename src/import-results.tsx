@@ -16,6 +16,12 @@ export function PreviewPanel({ preview, grid }: { preview: PreviewResult; grid: 
     {preview.fileWarnings.map((message) => <p className="import-note" key={message}><AlertTriangle size={16} aria-hidden="true" />{message}</p>)}
     {preview.fileErrors.length ? null : <CountCards counts={preview.counts} />}
     {preview.extra.routesCreated !== undefined ? <p className="import-note">Rotas: {preview.extra.routesCreated} nova(s), {preview.extra.routesReplaced} com a lista substituída, {preview.extra.routesUnchanged} sem mudança.</p> : null}
+    {preview.classChanges.length ? <>
+      <p className="import-note">{preview.extra.classChanged} PDV(s) mudam de Classe{preview.extra.classChanged > preview.classChanges.length ? ` (mostrando os ${preview.classChanges.length} primeiros)` : ""}. A Classe define o intervalo de Visita.</p>
+      <div className="import-table-wrap"><table><thead><tr><th>Linha</th><th>PDV</th><th>Classe atual</th><th>Classe nova</th></tr></thead><tbody>
+        {preview.classChanges.map((change) => <tr key={change.line}><td>{change.line}</td><td>{change.pdvName}</td><td>{change.from}</td><td>{change.to}</td></tr>)}
+      </tbody></table></div>
+    </> : null}
     {preview.issues.length ? <div className="import-table-wrap"><table><thead><tr><th>Linha</th><th>Coluna</th><th>Valor lido</th><th>O que fazer</th></tr></thead><tbody>
       {preview.issues.map((issue, index) => <tr key={`${issue.line}-${index}`} className={issue.severity === "error" ? "is-error" : "is-warning"}><td>{issue.line}</td><td>{issue.column ?? "Rota"}</td><td>{issue.value ?? "—"}</td><td><span className="import-tag">{issue.severity === "error" ? "Erro" : "Aviso"}</span> {issue.message}</td></tr>)}
     </tbody></table></div> : null}

@@ -4,7 +4,7 @@ Decisões de origem: ticket 13 (rodadas 1 e 2), ticket 20 (relatório) e ticket 
 
 ## O que existe
 
-- **Classe A, B ou C** em cada PDV, dada pelo Admin no cadastro e na lista de PDVs. PDV sem Classe vale C (padrão da coluna `pdvs.pdv_class`). Só o Admin muda.
+- **Classe A, B ou C** em cada PDV, dada pelo Admin no cadastro, na lista de PDVs ou pela planilha de PDVs. PDV sem Classe vale C (padrão da coluna `pdvs.pdv_class`). Só o Admin muda.
 - **Frequência de visita**: intervalo máximo, em dias corridos, entre Visitas completas. Padrão **A 7, B 14, C 30**, ajustável por Empresa na seção "Frequência de visita por Classe" da tela **PDVs em atraso** (só o Admin salva; o Supervisor lê). Sem ajuste, não há linha em `frequency_settings` e valem os padrões do código (`DEFAULT_FREQUENCY` em `src/visit-frequency.ts`). Valores aceitos: inteiros de 1 a 365.
 - **Relatório "PDVs em atraso"** (menu Indicadores): lista os PDVs ativos em atraso, do mais atrasado ao menos atrasado, com filtros de Região, Classe e Promotor (Admin) e paginação de 50.
 - **Sugestão de PDVs na montagem da Rota**: ao montar uma Rota (Rotas > Nova rota), o Admin vê "PDVs sugeridos" e adiciona com um clique. Só sugestão: nada é gravado, a ordem continua manual.
@@ -51,4 +51,4 @@ Decisões de origem: ticket 13 (rodadas 1 e 2), ticket 20 (relatório) e ticket 
 - **Filtro de Promotor** no relatório: o ticket não define. Está implementado como "PDVs cuja última Visita completa foi dele ou que estão em Rota dele de hoje em diante".
 - **Diretoria**: recebe só contagens por Classe da Empresa. A quebra por Região (com a regra de agrupar Região com menos de 3 Promotores) ficou de fora.
 - **Supervisor** vê apenas a Região dele. Se mandar `promoterId` de Promotor de outra Região, a API responde 404 (revisão de segurança de 12/12/2026).
-- **Importação por planilha** da Classe (ticket 27) não existe ainda; a Classe se dá na tela de PDVs.
+- A Classe também vem pela planilha de PDVs (`docs/runbooks/carga-inicial-por-planilha.md`), para classificar muitos PDVs de uma vez.
