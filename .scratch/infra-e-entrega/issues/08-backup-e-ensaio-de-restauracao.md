@@ -16,3 +16,12 @@ A restauração volta dado; reverter só o código é outro caminho (`wrangler r
 - [ ] O ensaio de restauração foi executado na homologação com uma Empresa fictícia (apagar linhas de propósito, restaurar, conferir) e o resultado, o tempo e o que deu errado estão registrados no ticket
 - [ ] O backup não rodar na semana esperada é detectável: a execução grava "última execução" para o `/saude` do ticket 11 poder alertar
 - [ ] Os limites do plano (subrequisições do Cron, tamanho do banco exportável) foram conferidos e o que não couber está escrito como risco no ticket
+
+## Implementação parcial (29/12/2026)
+
+Branch `feat/marcador-do-time-travel`.
+
+- **Feito:** `scripts/migrate-d1.mjs` anota o marcador de todos os bancos antes de migrar, em toda publicação; falha em qualquer um interrompe sem migrar. Testes em `tests/migrate-d1-lib.test.ts`. Runbook `docs/runbooks/backup-e-restauracao.md` (marcador e reverter código).
+- **Conferido:** a coleta nos três bancos da homologação, só leitura. **Não conferido:** a execução dentro do GitHub Actions, que acontece na primeira publicação depois do merge.
+- **Parado no R2:** o backup semanal, a regra de 90 dias, a "última execução" e o caminho de restauração pelo backup dependem de habilitar o R2 na conta (ticket 18). Cron em produção também segue desligado (`docs/runbooks/rotinas-agendadas.md`).
+- **Falta:** o ensaio de restauração na homologação.
