@@ -56,7 +56,7 @@ A publicação é automática, então a migration chega a todos os bancos de pro
 - Migration deve ser **compatível com o código antigo**: só adicionar (coluna, tabela, índice). Contrair (remover ou renomear) só **30 dias depois**, em PR à parte.
 - `npm run check:migrations` (roda no CI) barra, a partir da migration 0049, `DROP TABLE/COLUMN`, `DELETE FROM`, `RENAME` e `TRUNCATE` sem uma linha `-- destructive-ok: <motivo>` no arquivo. O marcador é a assinatura de quem decidiu apagar; revise esse PR com atenção redobrada.
 - `scripts/migrate-d1.mjs` migra o banco de controle e depois cada Empresa, em sequência, e **para no primeiro erro**: o Worker daquele ambiente não é publicado e `production` nem começa. Bancos anteriores ficam com a migration aplicada (não há transação entre bancos). Corrija com um novo PR; migration já aplicada não roda de novo.
-- O script imprime o horário (UTC) de cada aplicação. Para recuperar dados de um banco, o D1 tem restauração por ponto no tempo: `npm exec cf -- d1 time-travel --help`.
+- Antes de migrar, o script anota o marcador do Time Travel de todos os bancos no log e no *Summary* da execução; sem todos, nada é migrado. Para recuperar dados: `backup-e-restauracao.md`.
 
 ## Desfazer uma versão ruim
 
