@@ -4,11 +4,12 @@ import { emptyPlan, insertStatements, loadRegionsByKey, rejectRepeatedKeys, sele
 import { roundCoordinate } from "./pdv-coordinates";
 import { revisionStatements } from "./route-revisions";
 import { localDateInTimeZone, validateCoordinates } from "./visit-domain";
+import { parsePdvClass } from "./visit-frequency";
 
 const MAX_CLIFOR = 60;
 const MAX_TEXT = 160;
 
-type PdvRow = { id: string; clifor: string; name: string; region_id: string | null; address: string; neighborhood: string; city: string; state: string; latitude: number | null; longitude: number | null; active: number };
+type PdvRow = { id: string; clifor: string; name: string; region_id: string | null; address: string; neighborhood: string; city: string; state: string; latitude: number | null; longitude: number | null; active: number; pdv_class: string };
 type FutureStop = { stop_id: string; route_id: string; pdv_id: string; route_date: string; time_zone: string };
 
 type ParsedCoordinates = { latitude: number; longitude: number } | null | "invalid";
@@ -36,7 +37,7 @@ async function futureStops(db: D1Database, companyId: string, pdvIds: readonly s
 export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInput): Promise<Plan> {
   const plan = emptyPlan();
   const regions = await loadRegionsByKey(db, companyId, textKey);
-  const existingRows = await db.prepare("SELECT id,clifor,name,region_id,address,neighborhood,city,state,latitude,longitude,active FROM pdvs WHERE company_id=?1 ORDER BY created_at,id").bind(companyId).all<PdvRow>();
+  const existingRows = await db.prepare("SELECT id,clifor,name,region_id,address,neighborhood,city,state,latitude,longitude,active,pdv_class FROM pdvs WHERE company_id=?1 ORDER BY created_at,id").bind(companyId).all<PdvRow>();
   const existing = new Map<string, PdvRow>();
   for (const pdv of existingRows.results) if (!existing.has(codeKey(pdv.clifor))) existing.set(codeKey(pdv.clifor), pdv);
   const repeated = rejectRepeatedKeys(rows, (row) => codeKey(row.cells.clifor), "Clifor", "Clifor", log);
@@ -45,7 +46,6 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
   const reactivated: string[] = [];
   let withoutRegion = 0;
   let withoutCoordinates = 0;
-  let classIgnored = false;
 
   for (const row of rows) {
     if (repeated.has(row.line)) continue;
@@ -61,9 +61,12 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
       if (!found.active) { fail("Região", `Região "${regiao}" está inativa`, regiao); continue; }
       region = found;
     }
+    // Célula vazia: PDV novo vale C e PDV existente mantém a Classe.
+    let pdvClass: string | null = null;
     if (classe) {
-      if (!["A", "B", "C"].includes(classe.toUpperCase())) { fail("Classe", "Classe inválida: use A, B ou C", classe); continue; }
-      classIgnored = true;
+      const parsed = parsePdvClass(classe);
+      if (!parsed.ok) { fail("Classe", parsed.error, classe); continue; }
+      pdvClass = parsed.value;
     }
     const state = uf.toUpperCase();
     if (uf && !BRAZIL_STATES.includes(state)) { fail("UF", "UF inválida: use a sigla de um dos 27 estados, como SP", uf); continue; }
@@ -78,7 +81,7 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
       if (!nome) { fail("Nome", "Informe o Nome para criar o PDV"); continue; }
       if (!region) { log.warn(row.line, "Região", "PDV sem Região: só o Admin vai vê-lo até receber uma"); withoutRegion += 1; }
       if (!coordinates) withoutCoordinates += 1;
-      creates.push([crypto.randomUUID(), companyId, nome, clifor, region?.id ?? null, endereco, bairro, municipio, state, coordinates?.latitude ?? null, coordinates?.longitude ?? null, status.value ?? 1]);
+      creates.push([crypto.randomUUID(), companyId, nome, clifor, region?.id ?? null, endereco, bairro, municipio, state, coordinates?.latitude ?? null, coordinates?.longitude ?? null, status.value ?? 1, pdvClass ?? "C"]);
       log.mark(row.line, "create");
       continue;
     }
@@ -91,6 +94,10 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
     if (uf && state !== current.state) changes.push(["state", state]);
     if (coordinates && (coordinates.latitude !== current.latitude || coordinates.longitude !== current.longitude)) changes.push(["latitude", coordinates.latitude], ["longitude", coordinates.longitude]);
     if (status.value !== null && status.value !== current.active) changes.push(["active", status.value]);
+    if (pdvClass && pdvClass !== current.pdv_class) {
+      changes.push(["pdv_class", pdvClass]);
+      plan.classChanges.push({ line: row.line, pdvName: current.name, from: current.pdv_class, to: pdvClass });
+    }
     if (!changes.length) { log.mark(row.line, "unchanged"); continue; }
     const moves = Boolean(current.region_id && region && region.id !== current.region_id);
     const deactivates = status.value === 0 && current.active === 1;
@@ -123,7 +130,7 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
     // As paradas saem antes de a Região mudar: o gatilho de integridade exige Promotor e PDV na mesma Região.
     plan.statements.unshift(...removals);
   }
-  plan.statements.push(...insertStatements(db, "pdvs", ["id", "company_id", "name", "clifor", "region_id", "address", "neighborhood", "city", "state", "latitude", "longitude", "active"], creates));
+  plan.statements.push(...insertStatements(db, "pdvs", ["id", "company_id", "name", "clifor", "region_id", "address", "neighborhood", "city", "state", "latitude", "longitude", "active", "pdv_class"], creates));
   // Uma revisão por Rota: a primeira origem registrada vale (troca de Região antes de desativação antes de reativação).
   const revised = new Set<string>();
   for (const source of ["region_transfer", "pdv_deactivated", "pdv_reactivated"] as const) {
@@ -133,6 +140,10 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
   }
   if (withoutRegion) plan.fileWarnings.push(`${withoutRegion} PDV(s) novo(s) ficam sem Região: só o Admin os vê até receberem uma.`);
   if (withoutCoordinates) plan.fileWarnings.push(`${withoutCoordinates} PDV(s) novo(s) ficam sem coordenada, e sem coordenada não há sinal de distância na Visita. A geocodificação por endereço ainda não existe: digite latitude e longitude na tela de PDVs.`);
-  if (classIgnored) plan.fileWarnings.push("A coluna Classe foi lida e conferida, mas ainda não é gravada: o cadastro de PDV não tem o campo Classe.");
+  const classChanged = plan.classChanges.length;
+  if (classChanged) {
+    plan.extra.classChanged = classChanged;
+    plan.batchNote = classChanged === 1 ? "1 PDV mudou de Classe" : `${classChanged} PDVs mudaram de Classe`;
+  }
   return plan;
 }

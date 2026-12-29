@@ -95,7 +95,7 @@ export function ImportScreen() {
       <div className="import-panel-head"><div><p className="eyebrow">Histórico</p><h2>Importações</h2></div></div>
       {history === null ? <p className="import-note">Carregando…</p> : history.length === 0 ? <p className="import-note">Nenhuma importação gravada ainda.</p> :
         <div className="import-table-wrap"><table><thead><tr><th>Quando</th><th>Planilha</th><th>Arquivo</th><th>Por</th><th>Novos</th><th>Atualizados</th><th>Sem mudança</th><th>Erros</th></tr></thead><tbody>
-          {history.map((batch) => <tr key={batch.id}><td>{formatWhen(batch.createdAt)}</td><td>{batch.kindLabel}</td><td>{batch.fileName}</td><td>{batch.createdByName}{batch.support ? " (suporte)" : ""}</td><td>{batch.counts.create}</td><td>{batch.counts.update}</td><td>{batch.counts.unchanged}</td><td>{batch.counts.errorRows}</td></tr>)}
+          {history.map((batch) => <tr key={batch.id}><td>{formatWhen(batch.createdAt)}</td><td>{batch.kindLabel}</td><td>{batch.fileName}{batch.note ? <><br /><small>{batch.note}</small></> : null}</td><td>{batch.createdByName}{batch.support ? " (suporte)" : ""}</td><td>{batch.counts.create}</td><td>{batch.counts.update}</td><td>{batch.counts.unchanged}</td><td>{batch.counts.errorRows}</td></tr>)}
         </tbody></table></div>}
     </section>
   </section>;

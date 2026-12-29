@@ -214,7 +214,7 @@ describe("PDVs", () => {
       { clifor: "000123", name: "Mercado A", state: "SP", latitude: -23.55052, longitude: -46.63331, has_region: 1, active: 1 },
       { clifor: "777", name: "Mercado B", state: "", latitude: null, longitude: null, has_region: 0, active: 1 }]);
     expect(response.json.issues).toEqual([expect.objectContaining({ line: 3, column: "Região", severity: "warning" })]);
-    expect(response.json.fileWarnings.join(" ")).toMatch(/sem Região.*sem coordenada.*Classe/s);
+    expect(response.json.fileWarnings.join(" ")).toMatch(/sem Região.*sem coordenada/s);
   });
 
   it("referência a Região inexistente ou inativa é erro e a importação nunca cria a Região", async () => {

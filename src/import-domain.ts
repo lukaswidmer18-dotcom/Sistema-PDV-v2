@@ -57,7 +57,7 @@ export const IMPORT_SPECS: Readonly<Record<ImportKind, ImportSpec>> = {
       { key: "clifor", label: "Clifor", required: true, aliases: ["codigo clifor", "codigo do pdv"], example: "000123", hint: "Texto: zeros à esquerda importam.", textColumn: true },
       { key: "nome", label: "Nome", required: true, aliases: ["pdv", "loja"], example: "Mercado Exemplo Centro", hint: "Obrigatório para criar." },
       { key: "regiao", label: "Região", required: false, aliases: ["nome da regiao"], example: "Região Exemplo Norte", hint: "Nome de uma Região já importada. Sem Região, só o Admin vê o PDV.", sameAs: { kind: "regions", label: "Nome" } },
-      { key: "classe", label: "Classe", required: false, aliases: [], example: "B", hint: "A, B ou C. Ainda não é gravada (o cadastro não tem Classe)." },
+      { key: "classe", label: "Classe", required: false, aliases: [], example: "B", hint: "A, B ou C. Vazio: PDV novo nasce com C e PDV existente mantém a Classe." },
       { key: "endereco", label: "Endereço", required: false, aliases: [], example: "Rua Exemplo, 100", hint: "Opcional." },
       { key: "bairro", label: "Bairro", required: false, aliases: [], example: "Centro", hint: "Opcional." },
       { key: "municipio", label: "Município", required: false, aliases: ["cidade"], example: "Cidade Exemplo", hint: "Opcional." },
