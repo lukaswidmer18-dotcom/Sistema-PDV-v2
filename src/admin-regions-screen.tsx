@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { type Region } from "./app-types";
 import { requestJson } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
+import { ExportButtons } from "./export-buttons";
 import { Plus } from "lucide-react";
 
 export function RegionsScreen() {
@@ -57,6 +58,7 @@ export function RegionsScreen() {
         </button>
       </form>
       <ErrorNotice error={error} />
+      <ExportButtons report="regions" query="" disabled={!rows.length} />
       <div className="table-wrap">
         <table>
           <thead>

@@ -117,9 +117,9 @@ async function loadProportion(db: D1Database, scope: ContentScope, filters: Stoc
 /** Junta, em cada linha da lista, os Produtos e a observação da Visita (no máximo uma página de Visitas por consulta). */
 async function attachProducts(db: D1Database, records: { sql: string; values: unknown[] }, rows: readonly StockoutRow[]): Promise<StockoutRow[]> {
   if (!rows.length) return [];
-  const marks = rows.map((_, index) => `?${records.values.length + index + 1}`).join(",");
-  const found = await db.prepare(`WITH rec AS (${records.sql}) SELECT visitId,product,observation FROM rec WHERE visitId IN (${marks}) ORDER BY product COLLATE NOCASE`)
-    .bind(...records.values, ...rows.map((row) => row.visitId)).all<{ visitId: string; product: string; observation: string }>();
+  const found = await db.prepare(`WITH rec AS (${records.sql}) SELECT visitId,product,observation FROM rec WHERE visitId IN (SELECT value FROM json_each(?${records.values.length + 1})) ORDER BY product COLLATE NOCASE`)
+    // Os ids vão num JSON só: o D1 limita os parâmetros por consulta, e a exportação traz milhares de linhas.
+    .bind(...records.values, JSON.stringify(rows.map((row) => row.visitId))).all<{ visitId: string; product: string; observation: string }>();
   const byVisit = new Map<string, Array<{ product: string; observation: string }>>();
   for (const entry of found.results) byVisit.set(entry.visitId, [...(byVisit.get(entry.visitId) ?? []), entry]);
   return rows.map((row) => {
@@ -128,7 +128,8 @@ async function attachProducts(db: D1Database, records: { sql: string; values: un
   });
 }
 
-export async function loadStockoutReport(db: D1Database, scope: ContentScope, filters: StockoutFilters, now: Date = new Date()): Promise<StockoutReport> {
+export async function loadStockoutReport(db: D1Database, scope: ContentScope, filters: StockoutFilters, /** A exportação pede tudo de uma vez. */
+  now: Date = new Date(), pageSize: number = CONTENT_PAGE_SIZE): Promise<StockoutReport> {
   const records = recordsSql(scope, filters);
   const direction = filters.dir === "desc" ? "DESC" : "ASC";
   const order = `${ORDER_COLUMNS[filters.view][filters.sort]} ${direction},id`;
@@ -137,15 +138,15 @@ export async function loadStockoutReport(db: D1Database, scope: ContentScope, fi
     db.prepare(`WITH rec AS (${records.sql}) SELECT COUNT(*) AS records,COUNT(DISTINCT visitId) AS visits,COUNT(DISTINCT pdvId) AS pdvs,COUNT(DISTINCT productId) AS products FROM rec`)
       .bind(...records.values).first<StockoutTotals>(),
     db.prepare(`WITH rec AS (${records.sql}) SELECT * FROM (${AGGREGATES[filters.view]}) ORDER BY ${order} LIMIT ?${limitIndex} OFFSET ?${limitIndex + 1}`)
-      .bind(...records.values, CONTENT_PAGE_SIZE + 1, (filters.page - 1) * CONTENT_PAGE_SIZE).all<StockoutRow>(),
+      .bind(...records.values, pageSize + 1, (filters.page - 1) * pageSize).all<StockoutRow>(),
     loadProportion(db, scope, filters),
   ]);
-  const page = rows.results.slice(0, CONTENT_PAGE_SIZE);
+  const page = rows.results.slice(0, pageSize);
   return {
     generatedAt: now.toISOString(),
     from: filters.from, to: filters.to, situation: filters.situation, view: filters.view, sort: filters.sort, dir: filters.dir,
-    page: filters.page, pageSize: CONTENT_PAGE_SIZE,
-    hasMore: rows.results.length > CONTENT_PAGE_SIZE,
+    page: filters.page, pageSize: pageSize,
+    hasMore: rows.results.length > pageSize,
     totals: {
       records: Number(totals?.records ?? 0), visits: Number(totals?.visits ?? 0),
       pdvs: Number(totals?.pdvs ?? 0), products: Number(totals?.products ?? 0),

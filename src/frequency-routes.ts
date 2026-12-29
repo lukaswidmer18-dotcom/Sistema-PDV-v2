@@ -47,6 +47,39 @@ function publicPdv(pdv: FrequencyPdv) {
   };
 }
 
+export type OverdueFiltersResult =
+  | { ok: true; filters: FrequencyFilters; situation: "overdue" | "all" }
+  | { ok: false; status: 400 | 403 | 404; error: string };
+
+/** Filtros de "PDVs em atraso", para a tela e para a exportação. `ownRegion` é a Região do Supervisor; null para o Admin. */
+export async function resolveOverdueFilters(db: D1Database, companyId: string, ownRegion: string | null, read: (name: string) => string | undefined, now: Date): Promise<OverdueFiltersResult> {
+  const no = (status: 400 | 403 | 404, error: string) => ({ ok: false as const, status, error });
+  const filters: FrequencyFilters = {};
+  const regionParam = (read("regionId") ?? "").trim();
+  if (regionParam.length > ID_MAX) return no(400, "Região inválida");
+  if (ownRegion) {
+    if (regionParam && regionParam !== ownRegion) return no(403, "Sem permissão para essa Região");
+    filters.regionId = ownRegion;
+  } else if (regionParam) filters.regionId = regionParam;
+  const classParam = (read("pdvClass") ?? "").trim().toUpperCase();
+  if (classParam) {
+    if (!(PDV_CLASSES as readonly string[]).includes(classParam)) return no(400, "Classe inválida: use A, B ou C");
+    filters.pdvClass = classParam as PdvClass;
+  }
+  const situation = read("situation") ?? "overdue";
+  if (situation !== "overdue" && situation !== "all") return no(400, "Situação inválida");
+  const promoterParam = (read("promoterId") ?? "").trim();
+  if (promoterParam) {
+    if (promoterParam.length > ID_MAX) return no(400, "Promotor inválido");
+    const promoter = await db.prepare(`SELECT u.id,r.time_zone FROM users u LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id
+      WHERE u.id=?1 AND u.company_id=?2 AND u.role IN ('promotor','promotor_terceiro') AND (?3 IS NULL OR u.region_id=?3)`).bind(promoterParam, companyId, ownRegion).first<{ id: string; time_zone: string | null }>();
+    if (!promoter) return no(404, "Promotor não encontrado");
+    filters.promoterId = promoter.id;
+    filters.promoterToday = (promoter.time_zone ? localDateInTimeZone(now, promoter.time_zone) : null) ?? now.toISOString().slice(0, 10);
+  }
+  return { ok: true, filters, situation };
+}
+
 export function createFrequencyRoutes<E extends FrequencyEnv>(deps: FrequencyRouteDeps<E>): Hono<E> {
   const routes = new Hono<E>();
   const isAdmin = (role: string) => (deps.roleIsAdmin as (role: string) => boolean)(role);
@@ -83,33 +116,16 @@ export function createFrequencyRoutes<E extends FrequencyEnv>(deps: FrequencyRou
     const supervisor = actor.role === "supervisor";
     if (!isAdmin(actor.role) && !supervisor) return fail(c, 403, "Sem permissão");
     const db = deps.operationDatabase(c);
-    const filters: FrequencyFilters = {};
-    const regionParam = (c.req.query("regionId") ?? "").trim();
-    if (regionParam.length > ID_MAX) return fail(c, 400, "Região inválida");
+    let ownRegion: string | null = null;
     if (supervisor) {
-      const own = await supervisorRegion(db, actor);
-      if (!own) return fail(c, 403, "Supervisor sem Região ativa");
-      if (regionParam && regionParam !== own) return fail(c, 403, "Sem permissão para essa Região");
-      filters.regionId = own;
-    } else if (regionParam) filters.regionId = regionParam;
-    const classParam = (c.req.query("pdvClass") ?? "").trim().toUpperCase();
-    if (classParam) {
-      if (!(PDV_CLASSES as readonly string[]).includes(classParam)) return fail(c, 400, "Classe inválida: use A, B ou C");
-      filters.pdvClass = classParam as PdvClass;
+      ownRegion = await supervisorRegion(db, actor);
+      if (!ownRegion) return fail(c, 403, "Supervisor sem Região ativa");
     }
-    const situation = c.req.query("situation") ?? "overdue";
-    if (situation !== "overdue" && situation !== "all") return fail(c, 400, "Situação inválida");
+    const resolved = await resolveOverdueFilters(db, actor.company_id, ownRegion, (name) => c.req.query(name), nowOf());
+    if (!resolved.ok) return fail(c, resolved.status, resolved.error);
+    const { filters, situation } = resolved;
     const page = Number(c.req.query("page") ?? "1");
     if (!Number.isInteger(page) || page < 1 || page > 1000) return fail(c, 400, "Página inválida");
-    const promoterParam = (c.req.query("promoterId") ?? "").trim();
-    if (promoterParam) {
-      if (promoterParam.length > ID_MAX) return fail(c, 400, "Promotor inválido");
-      const promoter = await db.prepare(`SELECT u.id,r.time_zone FROM users u LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id
-        WHERE u.id=?1 AND u.company_id=?2 AND u.role IN ('promotor','promotor_terceiro') AND (?3 IS NULL OR u.region_id=?3)`).bind(promoterParam, actor.company_id, filters.regionId && supervisor ? filters.regionId : null).first<{ id: string; time_zone: string | null }>();
-      if (!promoter) return fail(c, 404, "Promotor não encontrado");
-      filters.promoterId = promoter.id;
-      filters.promoterToday = (promoter.time_zone ? localDateInTimeZone(nowOf(), promoter.time_zone) : null) ?? nowOf().toISOString().slice(0, 10);
-    }
     const { settings } = await loadFrequencySettings(db, actor.company_id);
     const pdvs = await evaluateActivePdvs(db, actor.company_id, settings, filters, { now: nowOf() });
     const counts = countByClass(pdvs);

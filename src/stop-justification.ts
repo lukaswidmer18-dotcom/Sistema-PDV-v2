@@ -79,14 +79,14 @@ export async function listOwnJustifications(db: D1Database, actor: { id: string;
   return rows.results.map(toJustification);
 }
 
-export async function listJustifications(db: D1Database, companyId: string, filter: { regionId?: string; state?: JustificationState }): Promise<JustificationEntry[]> {
+export async function listJustifications(db: D1Database, companyId: string, filter: { regionId?: string; state?: JustificationState; limit?: number }): Promise<JustificationEntry[]> {
   const rows = await db.prepare(`SELECT j.id,j.pdv_id,j.route_date,j.text,j.state,j.created_at,j.decided_at,j.decision_note,j.promoter_id,j.region_id,
       u.username AS promoter_name,p.name AS pdv_name,p.clifor,d.username AS decided_by_name
     FROM stop_justifications j JOIN users u ON u.id=j.promoter_id AND u.company_id=j.company_id
     JOIN pdvs p ON p.id=j.pdv_id AND p.company_id=j.company_id LEFT JOIN users d ON d.id=j.decided_by AND d.company_id=j.company_id
     WHERE j.company_id=?1 AND (?2 IS NULL OR j.region_id=?2) AND (?3 IS NULL OR j.state=?3)
-    ORDER BY CASE j.state WHEN 'PENDING' THEN 0 ELSE 1 END,j.route_date DESC,j.created_at DESC LIMIT 200`)
-    .bind(companyId, filter.regionId ?? null, filter.state ?? null)
+    ORDER BY CASE j.state WHEN 'PENDING' THEN 0 ELSE 1 END,j.route_date DESC,j.created_at DESC LIMIT ?4`)
+    .bind(companyId, filter.regionId ?? null, filter.state ?? null, filter.limit ?? 200)
     .all<Row & { promoter_id: string; region_id: string | null; promoter_name: string; pdv_name: string; clifor: string; decided_by_name: string | null }>();
   return rows.results.map((row) => ({
     ...toJustification(row), promoterId: row.promoter_id, promoterName: row.promoter_name, regionId: row.region_id,

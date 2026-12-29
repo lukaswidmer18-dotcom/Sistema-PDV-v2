@@ -4,6 +4,7 @@ import { VisitDetailSwap, type VisitDetailTarget } from "./visit-detail-panel";
 import { dataUntilText } from "./content-report-domain";
 import { VALIDITY_WARNING_DAYS } from "./execution-score";
 import { ContentChips, ContentFilterForm, ContentPagination, ContentReportTable, type ContentOptions } from "./content-report-parts";
+import { ExportButtons } from "./export-buttons";
 import {
   VALIDITY_EXPIRY_LABELS, VALIDITY_SORTS, VALIDITY_SPEC, parseValidityFilters, validitySearchParams,
   type ValidityExpiry, type ValidityFilters, type ValidityView, type ValiditySituation,
@@ -69,6 +70,7 @@ export function ContentValidityTab({ options }: { options: ContentOptions }) {
           <small className="content-until">{dataUntilText(report.generatedAt)}</small>
         </p>
       ) : null}
+      <ExportButtons report="validity" query={state.query} disabled={loading || !report?.rows.length} />
       <div className="table-wrap">
         {report || loading ? (
           <ContentReportTable

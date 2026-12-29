@@ -5,6 +5,7 @@ import { requestJson } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { Plus } from "lucide-react";
 import { ListPager, ListSearch } from "./list-pager";
+import { ExportButtons } from "./export-buttons";
 import { usePagedList } from "./use-paged-list";
 import { PromoterTransportFields } from "./promoter-transport-fields";
 import { draftToBody, emptyTransportDraft, type TransportDraft } from "./promoter-transport-draft";
@@ -200,6 +201,7 @@ export function UsersScreen({ user }: { user: User }) {
       </form>
       <ErrorNotice error={error || list.error} />
       <ListSearch label="Buscar usuário (nome ou e-mail)" value={list.search} onChange={list.setSearch} />
+      <ExportButtons report="users" query={new URLSearchParams({ q: list.appliedSearch }).toString()} disabled={!rows.length} />
       {credential ? (
         <div className="credential-box compact-credential">
           <strong>Senha provisória — copie agora</strong>

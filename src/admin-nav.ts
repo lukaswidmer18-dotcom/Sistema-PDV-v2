@@ -49,7 +49,7 @@ export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; grou
   { label: "Auditoria", icon: ShieldCheck, group: "Segurança" },
 ];
 
-const DIRECTORATE_SCREENS: readonly Screen[] = ["Resumo", "Desempenho", "PDVs em atraso", "Auditoria"];
+const DIRECTORATE_SCREENS: readonly Screen[] = ["Resumo", "Desempenho", "PDVs em atraso"];
 const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Pendências", "Visitas", "Revisão", "Justificativas", "Desempenho", "PDVs em atraso", "Conteúdo"];
 
 /** Itens do menu de cada perfil. A Diretoria não tem Conteúdo; o Supervisor tem, só nas Regiões dele (o servidor limita os dados). */

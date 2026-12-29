@@ -4,6 +4,7 @@ import { formatCurrency, requestJson } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { CheckCircle2, Plus } from "lucide-react";
 import { ListPager, ListSearch } from "./list-pager";
+import { ExportButtons } from "./export-buttons";
 import { usePagedList } from "./use-paged-list";
 
 export function ProductsScreen({ onCreated }: { onCreated?: () => void } = {}) {
@@ -57,6 +58,7 @@ export function ProductsScreen({ onCreated }: { onCreated?: () => void } = {}) {
       </form>
       <ErrorNotice error={error || list.error} />
       <ListSearch label="Buscar produto (nome, marca ou código)" value={list.search} onChange={list.setSearch} />
+      <ExportButtons report="products" query={new URLSearchParams({ q: list.appliedSearch }).toString()} disabled={!rows.length} />
       <div className="table-wrap">
         <table>
           <thead>

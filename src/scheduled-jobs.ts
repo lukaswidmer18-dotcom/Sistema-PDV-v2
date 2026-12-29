@@ -10,6 +10,7 @@
  * e nenhuma coordenada é lida nem editada. As rotinas nunca mexem em instantes já gravados.
  */
 import { purgeExpiredLocationData } from "./gps-access";
+import { purgeExportLog } from "./export-log";
 import { purgeDegustationPdf } from "./degustation-storage";
 import { RETENTION_MONTHS, forgottenAfter, monthsBefore, normalizeDbTimestamp, toDbTimestamp, utcDate } from "./scheduled-time";
 import { localDateInTimeZone } from "./visit-domain";
@@ -160,10 +161,10 @@ export async function closeForgottenJourneys(db: D1Database, companyId: string, 
   return { closed, remaining: due.length - batch.length, skipped };
 }
 
-/** Retenção de 12 meses das coordenadas e do registro de acesso (reaproveita `purgeExpiredLocationData`, lote limitado por tabela). */
+/** Retenção de 12 meses das coordenadas, do registro de acesso e do registro de exportações (reaproveita `purgeExpiredLocationData`, lote limitado por tabela). */
 export async function purgeLocations(db: D1Database, companyId: string, batch?: number) {
   const result = await purgeExpiredLocationData(db, companyId, batch);
-  return { ...result };
+  return { ...result, exportLog: await purgeExportLog(db, companyId, batch) };
 }
 
 /** Descarta o anexo PDF das Degustações já decididas cuja data do evento passou de 12 meses. Pendente nunca entra (consulta e função recusam). */

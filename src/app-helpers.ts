@@ -21,13 +21,14 @@ export function today() {
   return `${year}-${month}-${day}`;
 }
 
+/** Um formatador só: criar um por chamada trava a exportação de milhares de linhas. */
+const DATE_TIME = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+
 export function formatDate(value: string | null) {
-  return value
-    ? new Date(value.replace(" ", "T") + (value.length === 19 ? "Z" : "")).toLocaleString("pt-BR", {
-        dateStyle: "short",
-        timeStyle: "short",
-      })
-    : "—";
+  if (!value) return "—";
+  const date = new Date(value.replace(" ", "T") + (value.length === 19 ? "Z" : ""));
+  // `format` lança em data inválida; `toLocaleString` escrevia "Invalid Date".
+  return Number.isNaN(date.getTime()) ? "Invalid Date" : DATE_TIME.format(date);
 }
 
 export function formatCurrency(value: number | null) {

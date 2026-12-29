@@ -13,3 +13,12 @@
 - [ ] A lista nunca mostra coordenada, apenas o fato do acesso.
 - [ ] Admin da Empresa A não vê registros da Empresa B (teste de API).
 - [ ] O texto da tela informa a retenção de 12 meses e que a limpeza não roda em consulta de leitura.
+
+## Implementação (29/12/2026)
+
+Branch `feat/exportacoes-e-auditoria`, junto do ticket 08.
+
+- **Onde fica:** a tela "Auditoria" (menu Segurança) ganhou as abas "Acesso à posição" e "Exportações", ao lado de "Eventos" e "Acessos".
+- **API:** `GET /api/audit/location-access`, `/api/audit/exports` (50 por página, filtros por período e pessoa) e `/api/audit/people`. Só o Admin (inclusive o Admin Terceiro, que conta como Admin).
+- **Menu da Diretoria:** o item "Auditoria" saiu; a Diretoria não vê a área.
+- **Retenção:** a rotina agendada que apaga posições antigas também apaga os registros de exportação com mais de 12 meses.

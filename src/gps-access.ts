@@ -50,14 +50,16 @@ export async function recordLocationAccess(
 export async function listLocationAccess(
   db: D1Database,
   companyId: string,
-  paging: { page: number; pageSize: number },
+  paging: { page: number; pageSize: number; since?: string | null; until?: string | null; userId?: string | null },
 ): Promise<{ items: AccessLogItem[]; hasMore: boolean }> {
   const rows = await db.prepare(`SELECT a.id,a.accessed_at,a.viewer_id,vu.username AS viewer_name,a.subject_id,su.username AS subject_name,a.context
     FROM location_access_log a
     LEFT JOIN users vu ON vu.id=a.viewer_id AND vu.company_id=a.company_id
     LEFT JOIN users su ON su.id=a.subject_id AND su.company_id=a.company_id
-    WHERE a.company_id=?1 ORDER BY a.accessed_at DESC,a.id LIMIT ?2 OFFSET ?3`)
-    .bind(companyId, paging.pageSize + 1, (paging.page - 1) * paging.pageSize).all<AccessLogItem>();
+    WHERE a.company_id=?1 AND (?4 IS NULL OR a.accessed_at>=datetime(?4)) AND (?5 IS NULL OR a.accessed_at<datetime(?5))
+      AND (?6 IS NULL OR a.viewer_id=?6 OR a.subject_id=?6)
+    ORDER BY a.accessed_at DESC,a.id LIMIT ?2 OFFSET ?3`)
+    .bind(companyId, paging.pageSize + 1, (paging.page - 1) * paging.pageSize, paging.since ?? null, paging.until ?? null, paging.userId ?? null).all<AccessLogItem>();
   return { items: rows.results.slice(0, paging.pageSize), hasMore: rows.results.length > paging.pageSize };
 }
 

@@ -1,12 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
 import { requestJson } from "./api-client";
 import { roleLabels, type Role } from "./app-types";
 import { actorLabel, EVENT_HELP, EVENT_LABELS, EVENT_TYPES, eventTone, formatDbDateTime, pageCount, surfaceLabel } from "./security-log-model";
 import type { AccessPage, EventPage } from "./security-log";
+import { ExportsPanel, PositionAccessPanel } from "./audit-tabs";
 import "./security-log-screen.css";
 
-type Tab = "events" | "access";
+type Tab = "events" | "access" | "position" | "exports";
+
+const TABS: ReadonlyArray<{ key: Tab; label: string; panel: () => ReactNode }> = [
+  { key: "events", label: "Eventos", panel: () => <EventsPanel /> },
+  { key: "access", label: "Acessos", panel: () => <AccessPanel /> },
+  { key: "position", label: "Acesso à posição", panel: () => <PositionAccessPanel /> },
+  { key: "exports", label: "Exportações", panel: () => <ExportsPanel /> },
+];
 
 function Pager({ page, total, pageSize, onPage, busy }: { page: number; total: number; pageSize: number; onPage: (page: number) => void; busy: boolean }) {
   const pages = pageCount(total, pageSize);
@@ -126,14 +134,13 @@ export function SecurityLogScreen() {
         <div>
           <p className="eyebrow">Segurança</p>
           <h1>Auditoria</h1>
-          <p>Bloqueios, redefinições de senha, desativações e entradas com senha provisória da sua Empresa.</p>
+          <p>Eventos de segurança, acessos, consultas de posição e exportações da sua Empresa.</p>
         </div>
       </header>
       <div className="seclog-tabs" role="group" aria-label="Seção da Auditoria">
-        <button type="button" aria-pressed={tab === "events"} onClick={() => setTab("events")}>Eventos</button>
-        <button type="button" aria-pressed={tab === "access"} onClick={() => setTab("access")}>Acessos</button>
+        {TABS.map((item) => <button key={item.key} type="button" aria-pressed={tab === item.key} onClick={() => setTab(item.key)}>{item.label}</button>)}
       </div>
-      {tab === "events" ? <EventsPanel /> : <AccessPanel />}
+      {TABS.find((item) => item.key === tab)?.panel()}
     </div>
   );
 }

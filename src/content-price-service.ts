@@ -128,7 +128,8 @@ function recordRow({ observedCents: _observed, suggestedCents: _suggested, ...ro
   };
 }
 
-export async function loadPriceReport(db: D1Database, scope: ContentScope, filters: PriceFilters, now: Date = new Date()): Promise<PriceReport> {
+export async function loadPriceReport(db: D1Database, scope: ContentScope, filters: PriceFilters, /** A exportação pede tudo de uma vez. */
+  now: Date = new Date(), pageSize: number = CONTENT_PAGE_SIZE): Promise<PriceReport> {
   const { sql: records, values } = recordsCte(scope, filters, await loadBounds(db, scope.companyId));
   let outer = "";
   if (filters.price !== "all") { values.push(filters.price); outer = `WHERE band=?${values.length}`; }
@@ -141,14 +142,14 @@ export async function loadPriceReport(db: D1Database, scope: ContentScope, filte
     db.prepare(`${records} SELECT COUNT(*) AS records,${COUNT("'within'")} AS within,${COUNT("'above'")} AS above,${COUNT("'below'")} AS below,${COUNT("'none'")} AS none,
       COUNT(DISTINCT pdvId) AS pdvs,COUNT(DISTINCT productId) AS products FROM rec ${outer}`).bind(...values).first<PriceTotals>(),
     db.prepare(`${records} SELECT * FROM (${aggregate}) ORDER BY ${emptyLast}${column} ${direction},id LIMIT ?${limitIndex} OFFSET ?${limitIndex + 1}`)
-      .bind(...values, CONTENT_PAGE_SIZE + 1, (filters.page - 1) * CONTENT_PAGE_SIZE).all<PriceRow>(),
+      .bind(...values, pageSize + 1, (filters.page - 1) * pageSize).all<PriceRow>(),
   ]);
-  const page = rows.results.slice(0, CONTENT_PAGE_SIZE);
+  const page = rows.results.slice(0, pageSize);
   return {
     generatedAt: now.toISOString(),
     from: filters.from, to: filters.to, situation: filters.situation, price: filters.price, view: filters.view, sort: filters.sort, dir: filters.dir,
-    page: filters.page, pageSize: CONTENT_PAGE_SIZE,
-    hasMore: rows.results.length > CONTENT_PAGE_SIZE,
+    page: filters.page, pageSize: pageSize,
+    hasMore: rows.results.length > pageSize,
     totals: {
       records: Number(totals?.records ?? 0), within: Number(totals?.within ?? 0), above: Number(totals?.above ?? 0),
       below: Number(totals?.below ?? 0), none: Number(totals?.none ?? 0), pdvs: Number(totals?.pdvs ?? 0), products: Number(totals?.products ?? 0),

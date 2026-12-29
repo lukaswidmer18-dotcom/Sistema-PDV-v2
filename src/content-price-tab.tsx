@@ -4,6 +4,7 @@ import { ErrorNotice } from "./app-shared";
 import { VisitDetailSwap, type VisitDetailTarget } from "./visit-detail-panel";
 import { dataUntilText } from "./content-report-domain";
 import { ContentChips, ContentFilterForm, ContentPagination, ContentReportTable, type ContentOptions } from "./content-report-parts";
+import { ExportButtons } from "./export-buttons";
 import {
   PRICE_BAND_LABELS, PRICE_SORTS, PRICE_SPEC, parsePriceFilters, priceSearchParams,
   type PriceBand, type PriceChoice, type PriceFilters, type PriceView,
@@ -78,6 +79,7 @@ export function ContentPriceTab({ options }: { options: ContentOptions }) {
           <small className="content-until">{dataUntilText(report.generatedAt)}</small>
         </p>
       ) : null}
+      <ExportButtons report="prices" query={state.query} disabled={loading || !report?.rows.length} />
       <div className="table-wrap">
         {report || loading ? (
           <ContentReportTable

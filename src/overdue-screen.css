@@ -20,7 +20,7 @@
 .overdue-filters label, .overdue-settings label { display: grid; gap: 6px; color: var(--pdv-ink); font-size: .74rem; font-weight: 800; }
 .overdue-filters select, .overdue-settings input { min-height: 44px; min-width: 150px; padding: 0 12px; border: 1px solid var(--pdv-line); border-radius: var(--pdv-r-md); color: var(--pdv-ink); background: var(--pdv-card); font: inherit; font-weight: 600; }
 .overdue-panel { display: grid; gap: 14px; padding: 22px; }
-.overdue-panel-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
+.overdue-panel-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
 .overdue-panel-head h2 { margin: 0; }
 .overdue-panel-head small { color: var(--pdv-ink-soft); }
 .overdue-settings { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }

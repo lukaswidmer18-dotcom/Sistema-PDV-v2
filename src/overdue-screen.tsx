@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlarmClock } from "lucide-react";
 import { requestJson } from "./api-client";
+import { ExportButtons } from "./export-buttons";
 import "./overdue-screen.css";
 
 type PdvClass = "A" | "B" | "C";
@@ -76,6 +77,8 @@ export function OverdueScreen({ aggregateOnly, canEdit }: { aggregateOnly: boole
   const [promoters, setPromoters] = useState<Option[]>([]);
   const [filters, setFilters] = useState({ regionId: "", pdvClass: "", promoterId: "" });
   const [page, setPage] = useState(1);
+  /** Filtros da lista que está na tela (não os que ainda estão no formulário): é o que a exportação leva. */
+  const [shownQuery, setShownQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -86,6 +89,7 @@ export function OverdueScreen({ aggregateOnly, canEdit }: { aggregateOnly: boole
       const query = new URLSearchParams({ page: String(nextPage) });
       for (const [key, value] of Object.entries(nextFilters)) if (value) query.set(key, value);
       setReport(await requestJson<OverdueReport>(`/api/frequency/overdue?${query}`));
+      setShownQuery(query.toString());
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório"); }
     finally { setLoading(false); }
   }
@@ -118,7 +122,7 @@ export function OverdueScreen({ aggregateOnly, canEdit }: { aggregateOnly: boole
       <div className="overdue-totals"><article className="overdue-total"><span>PDVs em atraso</span><strong>{overdue}</strong><small>{percent(overdue, active)} dos {active} PDVs ativos</small></article></div>
       <ClassCards counts={counts} />
     </> : null}
-    {aggregateOnly ? <p className="overdue-help">A Diretoria vê só os números por Classe, sem lista de PDVs.</p> : <>
+    {aggregateOnly ? <><p className="overdue-help">A Diretoria vê só os números por Classe, sem lista de PDVs.</p>{summary ? <ExportButtons report="overdue_classes" query="" /> : null}</> : <>
       <form className="overdue-filters" onSubmit={apply} aria-label="Filtros do relatório">
         {canEdit ? <label>Região<select value={filters.regionId} onChange={(event) => setFilters({ ...filters, regionId: event.target.value })}><option value="">Todas</option>{regions.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}</select></label> : null}
         <label>Classe<select value={filters.pdvClass} onChange={(event) => setFilters({ ...filters, pdvClass: event.target.value })}><option value="">Todas</option>{CLASSES.map((pdvClass) => <option key={pdvClass} value={pdvClass}>Classe {pdvClass}</option>)}</select></label>
@@ -127,7 +131,7 @@ export function OverdueScreen({ aggregateOnly, canEdit }: { aggregateOnly: boole
       </form>
       {canEdit ? <p className="overdue-help">O filtro de Promotor mostra os PDVs que ele visitou por último ou que estão nas Rotas dele de hoje em diante.</p> : null}
       <section className="overdue-panel" aria-live="polite">
-        <div className="overdue-panel-head"><div><p className="eyebrow">Do mais atrasado ao menos atrasado</p><h2>Lista de PDVs</h2></div>{report ? <small>{report.total} {report.total === 1 ? "PDV" : "PDVs"}</small> : null}</div>
+        <div className="overdue-panel-head"><div><p className="eyebrow">Do mais atrasado ao menos atrasado</p><h2>Lista de PDVs</h2></div>{report ? <><small>{report.total} {report.total === 1 ? "PDV" : "PDVs"}</small><ExportButtons report="overdue" query={shownQuery} disabled={loading || !report.total} /></> : null}</div>
         {report && report.items.length ? <OverdueTable items={report.items} /> : null}
         {report && !report.items.length ? <p className="overdue-empty">{report.activeTotal ? "Nenhum PDV em atraso com estes filtros. Bom sinal." : "Nenhum PDV ativo com estes filtros."}</p> : null}
         {report && pages > 1 ? <div className="overdue-pager"><button className="ghost-button compact-button" type="button" disabled={page <= 1 || loading} onClick={() => goTo(page - 1)}>Anterior</button><span>Página {page} de {pages}</span><button className="ghost-button compact-button" type="button" disabled={page >= pages || loading} onClick={() => goTo(page + 1)}>Próxima</button></div> : null}

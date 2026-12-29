@@ -16,13 +16,14 @@ export async function supervisorRegion(db: D1Database, userId: string, companyId
  * Pendência BOTH decidida pelo Supervisor continua na lista "Revisadas" do Admin, com quem decidiu (`reviewer_role`).
  * Decisão feita numa sessão de suporte aparece como "Suporte Primor", não como o primeiro Admin.
  */
-export async function listReviewFlags(db: D1Database, options: { companyId: string; viewer: ReviewViewer; state: ReviewState; page: number; regionId?: string }) {
+export async function listReviewFlags(db: D1Database, options: { companyId: string; viewer: ReviewViewer; state: ReviewState; page: number; regionId?: string; pageSize?: number }) {
+  const size = options.pageSize ?? REVIEW_PAGE_SIZE;
   const resolved = options.state === "resolved";
   const values: unknown[] = [options.companyId, resolved ? 0 : 1];
   const audience = options.viewer === "SUPERVISOR" ? "AND f.audience IN ('SUPERVISOR','BOTH')" : "AND f.audience IN ('ADMIN','BOTH')";
   let region = "";
   if (options.regionId) { values.push(options.regionId); region = `AND COALESCE(j.region_id,u.region_id)=?${values.length}`; }
-  values.push((options.page - 1) * REVIEW_PAGE_SIZE);
+  values.push((options.page - 1) * size);
   const order = resolved ? "f.resolved_at DESC,f.id DESC" : "f.created_at DESC,f.id DESC";
   const rows = await db.prepare(`SELECT f.id,f.reason,f.audience,f.created_at,f.active,f.resolved_at,f.resolution_note,
     v.id AS visit_id,v.status AS visit_status,v.incomplete_reason,v.sequence_justification,
@@ -35,8 +36,8 @@ export async function listReviewFlags(db: D1Database, options: { companyId: stri
     LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
     LEFT JOIN users reviewer ON reviewer.id=f.resolved_by AND reviewer.company_id=f.company_id
     WHERE f.company_id=?1 AND f.active=?2 ${audience} ${region}
-    ORDER BY ${order} LIMIT ${REVIEW_PAGE_SIZE + 1} OFFSET ?${values.length}`).bind(...values).all();
-  return { items: rows.results.slice(0, REVIEW_PAGE_SIZE), page: options.page, hasMore: rows.results.length > REVIEW_PAGE_SIZE };
+    ORDER BY ${order} LIMIT ${Math.trunc(size) + 1} OFFSET ?${values.length}`).bind(...values).all();
+  return { items: rows.results.slice(0, size), page: options.page, hasMore: rows.results.length > size };
 }
 
 export type ResolveOutcome = { ok: true } | { ok: false; status: 403 | 404 | 409; error: string };

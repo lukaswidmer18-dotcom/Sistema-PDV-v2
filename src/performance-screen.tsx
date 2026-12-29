@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { BarChart3, CalendarDays, CheckCircle2, Package, Route, Star } from "lucide-react";
 import { requestJson } from "./api-client";
+import { ExportButtons } from "./export-buttons";
 import "./performance-screen.css";
 
 type Figures={planned:number;covered:number;completed:number;incomplete:number;notAttended:number;boxes:number;coverage:number|null;score?:number|null;scoredVisits?:number};
@@ -47,6 +48,8 @@ export function PerformanceScreen({aggregateOnly}:{aggregateOnly:boolean}){
     {label:"Caixas abertas",value:summary?.totals.boxes??0,detail:"Nas visitas concluídas",icon:Package},
     {label:"Promotores na operação",value:summary?.totals.promoters??0,detail:"Com rota ou visita no período",icon:BarChart3},
   ];
+  /** Período que está na tela (não o que ainda está no formulário): é o que a exportação leva. */
+  const shownQuery=summary?`from=${summary.from}&to=${summary.to}`:"";
   const regionRows=[...(summary?.regions??[]),...(summary?.otherRegions?[{...summary.otherRegions,id:"others",name:`Outras Regiões (${summary.otherRegions.regionCount})`}]:[])];
   return <section className="performance-page">
     <header className="performance-header"><div><p className="eyebrow">Indicadores</p><h1><BarChart3 aria-hidden="true"/> Desempenho</h1><p>Acompanhe cobertura de rotas, visitas e caixas registradas no período.</p></div></header>
@@ -58,14 +61,14 @@ export function PerformanceScreen({aggregateOnly}:{aggregateOnly:boolean}){
         {summary.daily.length?<div className="performance-days">{summary.daily.map((day)=><div className="performance-day" key={day.day}><span>{shortDate(day.day)}</span><div className="performance-bar-track"><span style={{width:`${Math.max(day.completed>0?5:0,day.completed/maxDaily*100)}%`}}/></div><strong>{day.completed}</strong></div>)}</div>:null}
         {!hasVisits?<p className="performance-empty">Ainda não há Visitas concluídas neste período.</p>:null}
       </section>
-      {aggregateOnly?<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Regiões</p><h2>Desempenho por Região</h2></div></div>
+      {aggregateOnly?<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Regiões</p><h2>Desempenho por Região</h2></div><ExportButtons report="performance_regions" query={shownQuery} disabled={loading}/></div>
         {regionRows.length?<div className="performance-table-wrap"><table><thead><tr><th>Região</th><th>Nota média</th><th>Cobertura</th><th>Visitas</th><th>Caixas</th><th>Incompletas</th></tr></thead><tbody>{regionRows.map((row)=><tr key={row.id}><td><strong>{row.name}</strong></td><td>{scoreLabel(row.score)}</td><td><CoverageCell row={row}/></td><td>{row.completed}</td><td>{row.boxes}</td><td>{row.incomplete}</td></tr>)}</tbody></table></div>:<p className="performance-empty">Nenhuma Região com Promotores suficientes para aparecer sozinha. Os números entram no total da Empresa.</p>}
-      </section>:<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Equipe</p><h2>Desempenho por Promotor</h2></div></div>
+      </section>:<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Equipe</p><h2>Desempenho por Promotor</h2></div><ExportButtons report="performance" query={shownQuery} disabled={loading||!summary.promoters.length}/></div>
         {summary.promoters.length?<div className="performance-table-wrap"><table><thead><tr><th>Posição</th><th>Promotor</th><th>Ranking</th><th>Nota média</th><th>Cobertura</th><th>Visitas</th><th>Caixas</th><th>Incompletas</th></tr></thead><tbody>{summary.promoters.map((row)=><tr key={row.id}><td>{row.position?<strong>{row.position}º</strong>:<small title={row.noPositionReason??undefined}>Sem posição</small>}</td><td><strong>{row.name}</strong>{row.position?null:<small> {row.noPositionReason}</small>}</td><td>{row.rankScore===null||row.rankScore===undefined?"—":row.rankScore.toLocaleString("pt-BR",{maximumFractionDigits:1})}</td><td>{scoreLabel(row.score)}</td><td><CoverageCell row={row}/></td><td>{row.completed}</td><td>{row.boxes}</td><td>{row.incomplete}</td></tr>)}</tbody></table></div>:<p className="performance-empty">Nenhum Promotor com rota ou visita no período.</p>}
       </section>}
-      {!aggregateOnly?<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Execução Perfeita</p><h2>Nota média por PDV e por Região</h2></div></div>
+      {!aggregateOnly?<section className="performance-panel"><div className="performance-panel-head"><div><p className="eyebrow">Execução Perfeita</p><h2>Nota média por PDV e por Região</h2></div><ExportButtons report="score_pdvs" query={shownQuery} disabled={loading||!summary.scoreByPdv?.length}/></div>
         {summary.scoreByPdv?.length?<div className="performance-table-wrap"><table><thead><tr><th>PDV</th><th>Nota média</th><th>Visitas com nota</th></tr></thead><tbody>{summary.scoreByPdv.map((row)=><tr key={row.id}><td><strong>{row.name}</strong>{row.clifor?<small> {row.clifor}</small>:null}</td><td>{scoreLabel(row.score)}</td><td>{row.scoredVisits}</td></tr>)}</tbody></table></div>:<p className="performance-empty">Nenhuma Visita completa com nota neste período.</p>}
-        {summary.scoreByRegion&&summary.scoreByRegion.length>1?<div className="performance-table-wrap"><table><thead><tr><th>Região</th><th>Nota média</th><th>Visitas com nota</th></tr></thead><tbody>{summary.scoreByRegion.map((row)=><tr key={row.id}><td><strong>{row.name}</strong></td><td>{scoreLabel(row.score)}</td><td>{row.scoredVisits}</td></tr>)}</tbody></table></div>:null}
+        {summary.scoreByRegion&&summary.scoreByRegion.length>1?<><ExportButtons report="score_regions" query={shownQuery} disabled={loading}/><div className="performance-table-wrap"><table><thead><tr><th>Região</th><th>Nota média</th><th>Visitas com nota</th></tr></thead><tbody>{summary.scoreByRegion.map((row)=><tr key={row.id}><td><strong>{row.name}</strong></td><td>{scoreLabel(row.score)}</td><td>{row.scoredVisits}</td></tr>)}</tbody></table></div></>:null}
       </section>:null}
       <p className="performance-note">Cobertura = paradas da Rota com Visita concluída ÷ paradas planejadas já encerradas. O dia da Rota fecha às 03:00 do dia seguinte, no fuso da Região; paradas de hoje e futuras só entram depois disso. Sem paradas encerradas, a cobertura aparece como "Sem dado". Visitas fora da Rota entram na contagem de Visitas, mas não na cobertura. Ranking dos Promotores = 50% Nota média + 50% Cobertura (0 a 100); empate divide a posição; sem Rota fechada no período o Promotor fica sem posição, em vez de 0; Promotor com Rota fechada e nenhuma Visita com nota entra com Nota média 0 na conta. Nota média = média simples das notas (0 a 100) das Visitas completas do período; Visita incompleta, anulada ou sem Pilar aplicável fica sem nota, o que é diferente de zero.</p>
     </>:null}

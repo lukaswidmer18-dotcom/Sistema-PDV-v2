@@ -3,6 +3,7 @@ import { ErrorNotice } from "./app-shared";
 import { VisitDetailSwap, type VisitDetailTarget } from "./visit-detail-panel";
 import { dataUntilText } from "./content-report-domain";
 import { ContentChips, ContentFilterForm, ContentPagination, ContentReportTable, type ContentOptions } from "./content-report-parts";
+import { ExportButtons } from "./export-buttons";
 import {
   STOCKOUT_SORTS, STOCKOUT_SPEC, parseStockoutFilters, stockoutSearchParams,
   type StockoutFilters, type StockoutGroups, type StockoutView,
@@ -96,6 +97,7 @@ export function ContentStockoutTab({ options }: { options: ContentOptions }) {
           <small className="content-until">{dataUntilText(report.generatedAt)}</small>
         </p>
       ) : null}
+      <ExportButtons report="stockouts" query={state.query} disabled={loading || !report?.rows.length} />
       <div className="table-wrap">
         {report || loading ? (
           <ContentReportTable

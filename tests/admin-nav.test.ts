@@ -31,6 +31,6 @@ describe("menu do painel por perfil", () => {
   });
 
   it("Diretoria não vê Conteúdo, Visitas nem Revisão", () => {
-    expect(labels("diretoria")).toEqual(["Resumo", "Desempenho", "PDVs em atraso", "Auditoria"]);
+    expect(labels("diretoria")).toEqual(["Resumo", "Desempenho", "PDVs em atraso"]);
   });
 });

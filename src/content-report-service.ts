@@ -86,7 +86,8 @@ export type BoxesReport = {
   rows: BoxesRow[];
 };
 
-export async function loadBoxesReport(db: D1Database, scope: ContentScope, filters: ContentFilters, now: Date = new Date()): Promise<BoxesReport> {
+export async function loadBoxesReport(db: D1Database, scope: ContentScope, filters: ContentFilters, /** A exportação pede tudo de uma vez. */
+  now: Date = new Date(), pageSize: number = CONTENT_PAGE_SIZE): Promise<BoxesReport> {
   const { where, values } = visitsClause(scope, filters);
   const select = SELECTS[filters.view];
   const direction = filters.dir === "desc" ? "DESC" : "ASC";
@@ -96,16 +97,16 @@ export async function loadBoxesReport(db: D1Database, scope: ContentScope, filte
     db.prepare(`SELECT COUNT(*) AS visits,COALESCE(SUM(v.boxes_generated),0) AS boxes,COUNT(DISTINCT v.promoter_id) AS promoters,COUNT(DISTINCT v.pdv_id) AS pdvs ${FROM} WHERE ${where}`)
       .bind(...values).first<BoxesTotals>(),
     db.prepare(`SELECT * FROM (SELECT ${select.columns} ${FROM} WHERE ${where} ${select.group}) ORDER BY ${order} LIMIT ?${limitIndex} OFFSET ?${limitIndex + 1}`)
-      .bind(...values, CONTENT_PAGE_SIZE + 1, (filters.page - 1) * CONTENT_PAGE_SIZE).all<BoxesRow>(),
+      .bind(...values, pageSize + 1, (filters.page - 1) * pageSize).all<BoxesRow>(),
   ]);
   return {
     generatedAt: now.toISOString(),
     from: filters.from, to: filters.to, situation: filters.situation, view: filters.view, sort: filters.sort, dir: filters.dir,
-    page: filters.page, pageSize: CONTENT_PAGE_SIZE,
-    hasMore: rows.results.length > CONTENT_PAGE_SIZE,
+    page: filters.page, pageSize: pageSize,
+    hasMore: rows.results.length > pageSize,
     totals: { boxes: Number(totals?.boxes ?? 0), visits: Number(totals?.visits ?? 0), promoters: Number(totals?.promoters ?? 0), pdvs: Number(totals?.pdvs ?? 0) },
     columns: BOXES_COLUMNS[filters.view],
-    rows: rows.results.slice(0, CONTENT_PAGE_SIZE),
+    rows: rows.results.slice(0, pageSize),
   };
 }
 

@@ -97,5 +97,8 @@ export function useContentReport<F extends ContentFilters<string>, R>(config: Co
     setFilters((previous) => ({ ...previous, page }));
   }
 
-  return { today, filters, draft, setDraft, error, setError, report, loading, reload, change, applyShortcut, submit, sortBy, switchView, goToPage };
+  /** Os filtros da consulta em tela, para a exportação levar exatamente o mesmo recorte. */
+  const query = new URLSearchParams({ from: filters.from, to: filters.to, ...Object.fromEntries(search) }).toString();
+
+  return { today, query, filters, draft, setDraft, error, setError, report, loading, reload, change, applyShortcut, submit, sortBy, switchView, goToPage };
 }
