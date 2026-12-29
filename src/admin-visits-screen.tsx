@@ -4,6 +4,7 @@ import { formatDate, requestJson, sequenceMarkLabel, visitStatusLabel } from "./
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { AdminLunchPanel } from "./admin-lunch-panel";
 import { VisitDetailSwap } from "./visit-detail-panel";
+import { ExportButtons } from "./export-buttons";
 import { VisitPhotoCountCell } from "./visit-photo-count-cell";
 import type { VisitPhotoCount } from "./visit-photo-counts";
 import { isMissedStop, missedStopReason, routeDayLabel, type MissedStopRow } from "./missed-stops-model";
@@ -83,7 +84,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
   return (
     <section className="panel data-panel">
       <VisitDetailSwap visit={selected} onClose={() => setSelected(null)} onChanged={() => setRevision((current) => current + 1)}>
-        <PanelHeading eyebrow="Operação de campo" title="Visitas" />
+        <PanelHeading eyebrow="Operação de campo" title="Visitas" action={<ExportButtons report="visits" query={query.slice(query.indexOf("?") + 1)} disabled={Boolean(problem) || loading || !rows.length} />} />
         <VisitFilterBar filters={filters} promoters={promoters} onChange={change} onClear={clear} />
         <ErrorNotice error={error} />
         <div className="table-wrap">

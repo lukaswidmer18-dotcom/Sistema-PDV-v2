@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import { isRealCalendarDate, isValidTimeZone, localDateInTimeZone, validateCoordinates, validateIncompleteReason, validatePriceCheck, validateStockout, validateValidity, validateVisitCompletion } from "./visit-domain";
 import { coreFields, extraAnswerTypes, formSections, type AnswerType, type FormField, type FormKind } from "./form-fields-model";
 import { missingRequiredCore, validateExtraAnswers } from "./form-fields-domain";
-import { companyLocalDate, loadPerformance } from "./performance-service";
+import { companyLocalDate, loadPerformance, performancePeriodProblem } from "./performance-service";
 import { listReviewFlags, resolveReviewFlag, supervisorRegion } from "./review-queue";
 import { DEGUSTATION_MAX_PDF_BYTES, checkDegustationCapacity, deriveReceiptCode, hasActivePdfContent, isPdfBytes, isUuid, normalizeReceiptCode, safePdfFilename, validateDecision, validateDegustationInput } from "./degustation-domain";
 import { decideDegustation, degustationRequestExists, degustationUsage, findDegustationByReceipt, findDegustationBySubmission, insertDegustationRequest, listDegustationRequests, purgeDegustationPdf, readDegustationPdf } from "./degustation-storage";
@@ -52,11 +52,13 @@ import { hideJourneyEventsInHistory, hideJourneyStartInLive } from "./gps-policy
 import { createPasskeyRoutes, PASSKEY_LOGIN_REFUSED } from "./passkey-routes";
 import { removeAllPasskeys } from "./passkeys";
 import { createSecurityLogRoutes } from "./security-log-routes";
-import { listSqlParts, pageOf, parseListPage } from "./list-page";
-import { parseVisitListFilters, visitFilterSql } from "./visit-list-filters";
+import { parseListPage } from "./list-page";
+import { parseVisitListFilters } from "./visit-list-filters";
+import { loadVisitList } from "./visit-list-service";
+import { loadPdvs, loadProducts, loadUsers } from "./cadastro-lists";
+import { createExportRoutes } from "./export-routes";
+import { createAuditRoutes } from "./audit-routes";
 import { loadVisitPhotoCounts } from "./visit-photo-counts";
-import { loadMissedStops } from "./missed-stops";
-import { mergeByDay, oldestDay } from "./missed-stops-model";
 import { recordSecurityEvent, touchUserAccess, type SecurityActor } from "./security-log";
 import { emailEditRefusal, EMAIL_INVALID_MESSAGE, EMAIL_REQUIRED_MESSAGE, emailRequiredFor, isValidEmail, normalizeEmail } from "./user-email";
 import { consentStateFor, hasAcceptedCurrentTerm, pendingPromoterIds } from "./consent-term";
@@ -67,7 +69,7 @@ import { createScoreRoutes } from "./score-routes";
 import { createContentRoutes } from "./content-routes";
 import { createPendingRoutes } from "./pending-routes";
 import { createOverviewRoutes } from "./overview-routes";
-import { createVisitDetailRoutes, SEQUENCE_MARK_SQL } from "./visit-detail-routes";
+import { createVisitDetailRoutes } from "./visit-detail-routes";
 import { createVisitForceCloseRoutes } from "./visit-force-close";
 import { createVisitDossierRoutes } from "./visit-dossier-routes";
 import { createVisitAnnulRoutes } from "./visit-annul";
@@ -968,9 +970,7 @@ app.get("/users", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const paging = parseListPage((name) => c.req.query(name));
   if (!paging.ok) return bad(c, paging.error);
-  const parts = listSqlParts(paging.request, ["u.username", "u.email"], 2);
-  const rows = await operationDatabase(c).prepare(`SELECT u.id,u.username,u.email,u.role,u.region_id,r.name AS region_name,u.active,u.created_at,c.name AS company_name FROM users u JOIN companies c ON c.id=u.company_id LEFT JOIN regions r ON r.id=u.region_id AND r.company_id=u.company_id WHERE u.company_id=?1${parts.where} ORDER BY u.username,u.id${parts.tail}`).bind(actor.company_id, ...parts.values).all<{ id: string; role: Role }>();
-  const { rows: users, ...meta } = pageOf(rows.results, paging.request);
+  const { rows: users, ...meta } = await loadUsers(operationDatabase(c), actor.company_id, paging.request);
   const pending = users.length ? await pendingPromoterIds(operationDatabase(c), actor.company_id, ["promotor", "promotor_terceiro"]) : new Set<string>();
   return c.json({ users: users.map((user) => ({ ...user, consent_pending: pending.has(user.id) })), ...meta });
 });
@@ -1141,9 +1141,7 @@ app.get("/pdvs", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const paging = parseListPage((name) => c.req.query(name));
   if (!paging.ok) return bad(c, paging.error);
-  const parts = listSqlParts(paging.request, ["p.name", "p.clifor", "p.city", "p.address"], 2);
-  const rows = await operationDatabase(c).prepare(`SELECT p.id,p.name,p.clifor,p.address,p.city,p.state,p.active,p.pdv_class,p.latitude,p.longitude,p.region_id,r.name AS region_name,r.time_zone AS region_time_zone FROM pdvs p LEFT JOIN regions r ON r.id=p.region_id AND r.company_id=p.company_id WHERE p.company_id=?1${parts.where} ORDER BY p.name,p.id${parts.tail}`).bind(actor.company_id, ...parts.values).all();
-  const { rows: pdvs, ...meta } = pageOf(rows.results, paging.request);
+  const { rows: pdvs, ...meta } = await loadPdvs(operationDatabase(c), actor.company_id, paging.request);
   return c.json({ pdvs, ...meta });
 });
 app.post("/pdvs", async (c) => {
@@ -1287,9 +1285,7 @@ app.get("/products", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const paging = parseListPage((name) => c.req.query(name));
   if (!paging.ok) return bad(c, paging.error);
-  const parts = listSqlParts(paging.request, ["name", "brand", "sku"], 2);
-  const rows = await operationDatabase(c).prepare(`SELECT id,name,brand,sku,suggested_price,active FROM products WHERE company_id=?1${parts.where} ORDER BY name,id${parts.tail}`).bind(actor.company_id, ...parts.values).all();
-  const { rows: products, ...meta } = pageOf(rows.results, paging.request);
+  const { rows: products, ...meta } = await loadProducts(operationDatabase(c), actor.company_id, paging.request);
   return c.json({ products, ...meta });
 });
 app.post("/products", async (c) => {
@@ -1608,6 +1604,13 @@ app.get("/gps/history", async (c) => {
   return c.json({ locations: rows, truncated: history.truncated, limit: filters.value.limit, from: filters.value.from, to: filters.value.to });
 });
 
+/** Usuários Master das sessões de suporte; ficam no banco de controle. */
+async function loadMasterNames(c: AuthContext, ids: readonly string[]): Promise<ReadonlyMap<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await c.env.DB.prepare(`SELECT id,username FROM master_users WHERE id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)).all<{ id: string; username: string }>();
+  return new Map(rows.results.map((row) => [row.id, row.username]));
+}
+
 app.get("/gps/access-log", async (c) => {
   const actor = await requireUser(c);
   if (!actor) return c.json({ error: "Não autenticado" }, 401);
@@ -1619,11 +1622,7 @@ app.get("/gps/access-log", async (c) => {
   const { items, hasMore } = await listLocationAccess(operationDatabase(c), actor.company_id, { page, pageSize });
   // Sessão de suporte: mostra o usuário do Master (base de controle) em vez do Admin cujo id a sessão usa.
   const masterIds = [...new Set(items.map((item) => parseAccessContext(item.context).supportMasterId).filter((id): id is string => Boolean(id)))];
-  const masters = new Map<string, string>();
-  if (masterIds.length) {
-    const rows = await c.env.DB.prepare(`SELECT id,username FROM master_users WHERE id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(masterIds)).all<{ id: string; username: string }>();
-    for (const row of rows.results) masters.set(row.id, row.username);
-  }
+  const masters = await loadMasterNames(c, masterIds);
   return c.json({
     items: items.map(({ context, ...item }) => {
       const parsed = parseAccessContext(context);
@@ -1723,47 +1722,13 @@ app.get("/visits", async (c) => {
   if (!filtering.ok) return bad(c, filtering.error);
   // Paradas sem Visita (pendencias-e-paineis, ticket 15): só no painel, paginado, e quando a Situação pedida as inclui.
   const withStops = page !== null && !own && c.req.query("missedStops") === "1" && ["", "NOT_ATTENDED"].includes(filtering.value.status);
-  const offset = page === null ? 0 : (page - 1) * pageSize;
-  const values: unknown[] = [actor.company_id];
-  if (own || supervisor) values.push(actor.id);
-  // No painel a Visita anulada só aparece no filtro "Anulada"; o Promotor continua vendo a dele.
-  const filterSql = visitFilterSql(filtering.value, values.length + 1, !own);
-  values.push(...filterSql.values);
-  let limitClause = "LIMIT 200";
-  if (page !== null) {
-    // Com paradas, a página só é cortada depois de intercalar: lê as Visitas desde o começo.
-    values.push(withStops ? offset + pageSize + 1 : pageSize + 1);
-    const limitIndex = values.length;
-    values.push(withStops ? 0 : offset);
-    limitClause = `LIMIT ?${limitIndex} OFFSET ?${values.length}`;
-  }
-  const locationColumns = showLocation ? ",v.start_latitude,v.start_longitude,v.start_accuracy,v.end_latitude,v.end_longitude,v.end_accuracy" : "";
-  const sql = `SELECT v.id,v.pdv_id,v.promoter_id,v.route_stop_id,v.local_date,v.annulled_at,v.annulment_reason,v.status,v.started_at,v.completed_at,v.boxes_generated,v.sequence_justification,v.incomplete_reason${locationColumns},u.username AS promoter_name,p.name AS pdv_name,p.clifor,
-      ${SEQUENCE_MARK_SQL}
-    FROM visits v JOIN users u ON u.id=v.promoter_id JOIN pdvs p ON p.id=v.pdv_id
-    LEFT JOIN journeys j ON j.id=v.journey_id AND j.company_id=v.company_id
-    WHERE v.company_id=?1 ${own ? "AND v.promoter_id=?2" : ""}
-      ${supervisor ? "AND COALESCE(j.region_id,u.region_id)=(SELECT region_id FROM users WHERE id=?2 AND company_id=?1)" : ""}
-      ${filterSql.sql}
-    ORDER BY v.started_at DESC ${limitClause}`;
-  const rows = await operationDatabase(c).prepare(sql).bind(...values).all();
-  let listed: Array<Record<string, unknown>> = rows.results;
-  if (withStops) {
-    const limit = offset + pageSize + 1;
-    // Lista de Visitas cheia: parada mais antiga que a última delas não cabe nesta página, então nem é lida.
-    const stops = await loadMissedStops(operationDatabase(c), { companyId: actor.company_id, supervisorId: supervisor ? actor.id : null,
-      filters: filtering.value, notBefore: listed.length === limit ? oldestDay(listed) : "", limit });
-    listed = mergeByDay(listed, stops).slice(offset);
-  }
-  const hasMore = page !== null && listed.length > pageSize;
-  const pageRows = page !== null ? listed.slice(0, pageSize) : listed;
-  const visits = showLocation ? pageRows : pageRows.map((row) => {
-    const { start_latitude, start_longitude, start_accuracy, end_latitude, end_longitude, end_accuracy, ...safeVisit } = row as Record<string, unknown>;
-    return safeVisit;
+  const { rows: visits, hasMore } = await loadVisitList(operationDatabase(c), {
+    companyId: actor.company_id, viewerId: actor.id, scope: own ? "own" : supervisor ? "region" : "company", filters: filtering.value,
+    window: page === null ? null : { offset: (page - 1) * pageSize, size: pageSize }, withStops, showLocation,
   });
   // A conta de fotos é só da lista do painel; parada sem Visita não tem foto.
   const counted = page !== null && !own
-    ? await loadVisitPhotoCounts(operationDatabase(c), actor.company_id, pageRows.map((row) => String(row.id)))
+    ? await loadVisitPhotoCounts(operationDatabase(c), actor.company_id, visits.map((row) => String(row.id)))
     : null;
   const listedVisits = counted ? visits.map((row) => ("status" in row && row.status === "NOT_ATTENDED" ? row : { ...row, photos: counted.get(String(row.id)) })) : visits;
   return c.json({ visits: listedVisits, ...(page === null ? {} : { page, pageSize, hasMore }) });
@@ -1791,8 +1756,8 @@ app.get("/performance", async (c) => {
   if(!actor)return c.json({error:"Não autenticado"},401);
   if(!roleIsAdmin(actor.role)&&actor.role!=="supervisor"&&actor.role!=="diretoria")return c.json({error:"Sem permissão"},403);
   const from=c.req.query("from")??"";const to=c.req.query("to")??"";
-  const days=(Date.parse(`${to}T00:00:00Z`)-Date.parse(`${from}T00:00:00Z`))/86_400_000;
-  if(!isRealCalendarDate(from)||!isRealCalendarDate(to)||!Number.isInteger(days)||days<0||days>30)return bad(c,"Escolha um período válido de até 31 dias");
+  const periodProblem=performancePeriodProblem(from,to);
+  if(periodProblem)return bad(c,periodProblem);
   let regionId:string|undefined;
   if(actor.role==="supervisor"){
     const row=await operationDatabase(c).prepare("SELECT region_id FROM users WHERE id=?1 AND company_id=?2 AND active=1")
@@ -2532,6 +2497,8 @@ app.route("/", createVisitDetailRoutes<{ Bindings: Bindings; Variables: { compan
 app.route("/", createVisitDossierRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitForceCloseRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createVisitAnnulRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
+app.route("/", createExportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, controlDatabase: (c) => c.env.DB }));
+app.route("/", createAuditRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin, masterNames: (c, ids) => loadMasterNames(c as unknown as AuthContext, ids) }));
 app.route("/", createContentRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createRouteBuilderPolicyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));
 app.route("/", createRoutePlannerSettingsRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase }));

@@ -4,6 +4,7 @@ import { requestJson } from "./api-client";
 import { VisitPhotosPanel } from "./visit-photos-panel";
 import "./review-screen.css";
 import { reviewReasonLabel } from "./review-reason-label";
+import { ExportButtons } from "./export-buttons";
 
 type ReviewItem={id:string;reason:string;audience:string;created_at:string;active:number;resolved_at:string|null;resolution_note:string|null;visit_id:string;visit_status:string;incomplete_reason:string|null;sequence_justification:string|null;promoter_name:string;pdv_name:string;clifor:string;reviewer_name:string|null;reviewer_role:string|null};
 const deciderLabel=(role:string|null)=>role==="supervisor"?"Decidida pelo Supervisor":null;
@@ -43,6 +44,7 @@ export function ReviewScreen(){
   function changeState(value:"pending"|"resolved"){setState(value);setPage(1);setEditing(null);setNotice("");}
   return <section className="review-page"><header className="review-header"><p className="eyebrow">Operação de campo</p><h1><AlertTriangle aria-hidden="true"/> Revisão</h1><p>Analise desvios de Rota e Visitas incompletas. Cada decisão fica vinculada ao responsável.</p></header>
     <div className="review-tabs" role="tablist" aria-label="Estado da revisão"><button type="button" role="tab" aria-selected={state==="pending"} className={state==="pending"?"active":""} onClick={()=>changeState("pending")}>Pendentes</button><button type="button" role="tab" aria-selected={state==="resolved"} className={state==="resolved"?"active":""} onClick={()=>changeState("resolved")}>Revisadas</button></div>
+    <ExportButtons report="review" query={`state=${state}`} disabled={loading||!items.length}/>
     {error?<p className="form-error" role="alert">{error}</p>:null}{notice?<p className="success-banner" role="status">{notice}</p>:null}
     {loading&&!items.length?<div className="review-skeleton" aria-label="Carregando pendências"><span/><span/><span/></div>:null}
     {!loading?<div className="review-list">{items.length?items.map((item)=><article className="review-card" key={item.id}><div className="review-card-top"><span className="review-kind"><AlertTriangle size={16}/>{reviewReasonLabel(item.reason)}</span><time>{dateTime(item.created_at)}</time></div><h2>{item.pdv_name}</h2><p className="review-meta">{item.promoter_name} · Clifor {item.clifor} · Visita {item.visit_status==="IN_PROGRESS"?"em andamento":item.visit_status==="INCOMPLETE"?"incompleta":item.visit_status==="COMPLETED"?"concluída":item.visit_status}</p>

@@ -14,7 +14,7 @@ function columnLetters(index: number): string {
   return letters;
 }
 
-export type SheetSpec = { name: string; rows: readonly (readonly string[])[]; textColumns?: readonly number[]; widths?: readonly number[] };
+export type SheetSpec = { name: string; rows: readonly (readonly (string | number)[])[]; textColumns?: readonly number[]; widths?: readonly number[] };
 
 function sheetXml(sheet: SheetSpec): string {
   const cols = sheet.widths || sheet.textColumns?.length
@@ -22,8 +22,10 @@ function sheetXml(sheet: SheetSpec): string {
     : "";
   const rows = sheet.rows.map((cells, rowIndex) => `<row r="${rowIndex + 1}">${cells.map((value, columnIndex) => value === ""
     ? ""
-    // Texto sempre como texto: `inlineStr` nunca vira número, data nem fórmula, mesmo que comece com "=".
-    : `<c r="${columnLetters(columnIndex)}${rowIndex + 1}" t="inlineStr"${rowIndex === 0 ? ' s="2"' : ""}><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`).join("")}</row>`).join("");
+    // Número só quando quem chama passa um número. Texto é sempre texto: `inlineStr` nunca vira número, data nem fórmula, mesmo que comece com "=".
+    : typeof value === "number" && Number.isFinite(value)
+    ? `<c r="${columnLetters(columnIndex)}${rowIndex + 1}"><v>${value}</v></c>`
+    : `<c r="${columnLetters(columnIndex)}${rowIndex + 1}" t="inlineStr"${rowIndex === 0 ? ' s="2"' : ""}><is><t xml:space="preserve">${escapeXml(String(value))}</t></is></c>`).join("")}</row>`).join("");
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${cols}<sheetData>${rows}</sheetData></worksheet>`;
 }
 

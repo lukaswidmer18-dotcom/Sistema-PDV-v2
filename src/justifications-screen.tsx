@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { MessageSquareText } from "lucide-react";
 import { requestJson } from "./api-client";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
+import { ExportButtons } from "./export-buttons";
 import type { JustificationEntry } from "./stop-justification";
 import { JUSTIFICATION_NOTE_MAX, JUSTIFICATION_STATES, justificationStateLabel, type JustificationState } from "./stop-justification-rules";
 import { errorMessage } from "./api-client";
@@ -64,6 +65,7 @@ export function JustificationsScreen() {
       />
       <p className="lede">Motivos que o Promotor deu para PDVs da Rota sem Visita concluída. Aprovada, a parada sai da Cobertura; reprovada ou pendente, continua contando como não visitada. A decisão não muda depois.</p>
       <ErrorNotice error={error} />
+      <ExportButtons report="justifications" query={`state=${state}`} disabled={loading || !items.length} />
       {!loading && items.length === 0 ? (
         <EmptyState title="Nenhuma Justificativa" description={state === "PENDING" ? "Não há Justificativa pendente." : `Não há Justificativa ${justificationStateLabel[state].toLowerCase()}.`} />
       ) : (

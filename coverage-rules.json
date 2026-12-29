@@ -66,6 +66,17 @@
     { "file": "src/visit-filters-model.ts", "area": "Visita e validadores" },
     { "file": "src/visit-detail-routes.ts", "area": "Visita e validadores" },
     { "file": "src/visit-dossier-routes.ts", "area": "Visita e validadores" },
+    { "file": "src/audit-routes.ts", "area": "Visita e validadores" },
+    { "file": "src/export-domain.ts", "area": "Visita e validadores" },
+    { "file": "src/export-file.ts", "area": "Visita e validadores" },
+    { "file": "src/export-log.ts", "area": "Visita e validadores" },
+    { "file": "src/export-content.ts", "area": "Visita e validadores" },
+    { "file": "src/export-lists.ts", "area": "Visita e validadores" },
+    { "file": "src/cadastro-lists.ts", "area": "Rotas de sessão, cadastros e Master" },
+    { "file": "src/export-panels.ts", "area": "Visita e validadores" },
+    { "file": "src/export-routes.ts", "area": "Visita e validadores" },
+    { "file": "src/export-visits.ts", "area": "Visita e validadores" },
+    { "file": "src/visit-list-service.ts", "area": "Visita e validadores" },
     { "file": "src/visit-dossier-model.ts", "area": "Visita e validadores" },
     { "file": "src/review-reason-label.ts", "area": "Visita e validadores" },
     { "file": "src/visit-force-close.ts", "area": "Visita e validadores" },
@@ -229,6 +240,7 @@
     { "file": "src/master-team-rules.ts", "area": "Equipe Master (dono da plataforma)" }
   ],
   "excluded": [
+    { "pattern": "src/download-file.ts", "reason": "Só entrega o arquivo ao navegador (DOM); não tem regra." },
     { "pattern": "src/use-*.ts", "reason": "Hooks de tela do React: o fluxo crítico (login, Jornada, Visita, sincronizar) é de responsabilidade do E2E do ticket 10, sem meta de porcentagem." },
 
     { "pattern": "src/app-types.ts", "reason": "Só tipos e rótulos compartilhados da interface." },

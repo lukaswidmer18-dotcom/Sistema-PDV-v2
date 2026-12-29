@@ -7,6 +7,7 @@ import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { CoordinatesField, PdvCoordinatesCell } from "./pdv-coordinates-field";
 import { Plus } from "lucide-react";
 import { ListPager, ListSearch } from "./list-pager";
+import { ExportButtons } from "./export-buttons";
 import { usePagedList } from "./use-paged-list";
 
 export function PdvsScreen() {
@@ -166,6 +167,7 @@ export function PdvsScreen() {
       </form>
       <ErrorNotice error={error || list.error} />
       <ListSearch label="Buscar PDV (nome, Clifor, cidade ou endereço)" value={list.search} onChange={list.setSearch} />
+      <ExportButtons report="pdvs" query={new URLSearchParams({ q: list.appliedSearch }).toString()} disabled={!rows.length} />
       <div className="table-wrap pdv-table">
         <table>
           <thead>

@@ -150,9 +150,8 @@ function extraText(json: string): string | number | null {
 async function attachExtras(db: D1Database, companyId: string, rows: readonly ValidityRow[], extras: ReadonlyArray<{ key: string }>): Promise<ValidityRow[]> {
   if (!extras.length || !rows.length) return [...rows];
   const eventIds = rows.map((row) => String(row.eventId));
-  const marks = eventIds.map((_, index) => `?${index + 2}`).join(",");
   const answers = await db.prepare(`SELECT event_id AS eventId,field_key AS key,answer_json AS json FROM visit_form_extra_answers
-    WHERE company_id=?1 AND form_kind='validity' AND event_id IN (${marks})`).bind(companyId, ...eventIds).all<{ eventId: string; key: string; json: string }>();
+    WHERE company_id=?1 AND form_kind='validity' AND event_id IN (SELECT value FROM json_each(?2))`).bind(companyId, JSON.stringify(eventIds)).all<{ eventId: string; key: string; json: string }>();
   const byEvent = new Map<string, Map<string, string | number | null>>();
   for (const answer of answers.results) {
     const current = byEvent.get(answer.eventId) ?? new Map<string, string | number | null>();
@@ -165,7 +164,8 @@ async function attachExtras(db: D1Database, companyId: string, rows: readonly Va
   }));
 }
 
-export async function loadValidityReport(db: D1Database, scope: ContentScope, filters: ValidityFilters, now: Date = new Date()): Promise<ValidityReport> {
+export async function loadValidityReport(db: D1Database, scope: ContentScope, filters: ValidityFilters, /** A exportação pede tudo de uma vez. */
+  now: Date = new Date(), pageSize: number = CONTENT_PAGE_SIZE): Promise<ValidityReport> {
   const { zones, fallback } = await localToday(db, scope.companyId, now);
   const { sql: records, values } = recordsSql(scope, filters, (bind) => situationSql(bind, zones, fallback));
   let outer = "";
@@ -178,18 +178,18 @@ export async function loadValidityReport(db: D1Database, scope: ContentScope, fi
     db.prepare(`WITH rec AS (${records}) SELECT COUNT(*) AS records,COALESCE(${QUANTITY("expired")},0) AS expired,COALESCE(${QUANTITY("soon")},0) AS soon,COALESCE(${QUANTITY("later")},0) AS later,
       ${AFFECTED("pdvId")} AS pdvs,${AFFECTED("productId")} AS products FROM rec ${outer}`).bind(...values).first<ValidityTotals>(),
     db.prepare(`WITH rec AS (${records}) SELECT * FROM (${aggregate}) ORDER BY ${order} LIMIT ?${limitIndex} OFFSET ?${limitIndex + 1}`)
-      .bind(...values, CONTENT_PAGE_SIZE + 1, (filters.page - 1) * CONTENT_PAGE_SIZE).all<ValidityRow>(),
+      .bind(...values, pageSize + 1, (filters.page - 1) * pageSize).all<ValidityRow>(),
     filters.view === "records" ? loadExtraColumns(db, scope.companyId) : Promise.resolve([]),
   ]);
-  const page = rows.results.slice(0, CONTENT_PAGE_SIZE);
+  const page = rows.results.slice(0, pageSize);
   const withExtras = filters.view === "records" ? await attachExtras(db, scope.companyId, page, extras) : page;
   // O identificador do evento só serve para juntar os campos extras; não sai na resposta.
   const output = withExtras.map(({ eventId: _eventId, ...row }) => row);
   return {
     generatedAt: now.toISOString(),
     from: filters.from, to: filters.to, situation: filters.situation, expiry: filters.expiry, view: filters.view, sort: filters.sort, dir: filters.dir,
-    page: filters.page, pageSize: CONTENT_PAGE_SIZE,
-    hasMore: rows.results.length > CONTENT_PAGE_SIZE,
+    page: filters.page, pageSize: pageSize,
+    hasMore: rows.results.length > pageSize,
     totals: {
       records: Number(totals?.records ?? 0), expired: Number(totals?.expired ?? 0), soon: Number(totals?.soon ?? 0), later: Number(totals?.later ?? 0),
       pdvs: Number(totals?.pdvs ?? 0), products: Number(totals?.products ?? 0),

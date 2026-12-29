@@ -4,6 +4,7 @@ import { errorMessage, requestJson } from "./api-client";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import type { Role, Screen } from "./app-types";
 import { dataUntilText } from "./content-report-domain";
+import { ExportButtons } from "./export-buttons";
 import { PENDING_DEFINITIONS, type PendingList, type PendingSummary, type PendingType } from "./pending-domain";
 import "./pending-screen.css";
 
@@ -103,6 +104,7 @@ export function PendingScreen({ role, initialType, allowed, onOpen, onTotal }: P
         <section className="panel pending-detail" ref={detail} aria-label={definition.label}>
           <header>
             <h3>{definition.label}</h3>
+            <ExportButtons report="pending" query={`type=${selected}`} disabled={!list?.items.length} />
             {definition.screen && allowed.includes(definition.screen) ? (
               <button className="primary-button" type="button" onClick={() => onOpen(definition.screen as Screen)}>Abrir {definition.screen}</button>
             ) : null}

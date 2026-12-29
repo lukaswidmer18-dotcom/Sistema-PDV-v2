@@ -1,5 +1,6 @@
 /** Chamadas e arquivos da tela "Importar planilhas": fala com /api/imports e monta os downloads. Sem estado de tela. */
 import { ApiError, requestJson } from "./api-client";
+import { downloadFile as download } from "./download-file";
 import { IMPORT_LIMITS, toCsv, type ImportGrid, type ImportKind } from "./import-domain";
 import { readImportFile } from "./import-file";
 import { ImportFileError } from "./import-csv";
@@ -26,17 +27,6 @@ export function describeImportError(error: unknown): string {
   if (error instanceof ImportFileError) return error.message;
   if (error instanceof ApiError || error instanceof Error) return error.message;
   return "Não foi possível concluir a importação";
-}
-
-function download(name: string, data: BlobPart, type: string): void {
-  const url = URL.createObjectURL(new Blob([data], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export const downloadTemplate = (kind: ImportKind) => download(templateFileName(kind), buildTemplate(kind) as BlobPart, XLSX_MIME);

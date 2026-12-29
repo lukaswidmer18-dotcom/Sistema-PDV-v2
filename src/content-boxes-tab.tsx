@@ -6,6 +6,7 @@ import {
   BOXES_SORTS, BOXES_SPEC, contentSearchParams, dataUntilText, parseContentFilters, type ContentFilters, type ContentView,
 } from "./content-report-domain";
 import { ContentChips, ContentFilterForm, ContentPagination, ContentReportTable, type ContentOptions } from "./content-report-parts";
+import { ExportButtons } from "./export-buttons";
 import { shownDate, useContentReport } from "./use-content-report";
 
 type Row = Record<string, string | number | null>;
@@ -53,6 +54,7 @@ export function ContentBoxesTab({ options }: { options: ContentOptions }) {
           <small className="content-until">{dataUntilText(report.generatedAt)}</small>
         </p>
       ) : null}
+      <ExportButtons report="boxes" query={state.query} disabled={loading || !report?.rows.length} />
       <div className="table-wrap">
         {report || loading ? (
           <ContentReportTable

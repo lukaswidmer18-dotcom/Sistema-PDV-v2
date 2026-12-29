@@ -1,6 +1,6 @@
 import { aggregatePerformanceQueries, performanceQueries } from "./performance-queries";
 import { figuresFromSums, loadRegionScoreSums, loadScoreSummary } from "./execution-score-queries";
-import { localDateInTimeZone } from "./visit-domain";
+import { isRealCalendarDate, localDateInTimeZone } from "./visit-domain";
 import { buildRanking } from "./ranking";
 import { groupedRegionIds, routeDayParams, summarizeAggregatePerformance, summarizePerformance, type DailyRow, type PlannedRow, type RegionPlannedRow, type RegionVisitRow, type VisitRow } from "./performance-domain";
 
@@ -9,6 +9,12 @@ import { groupedRegionIds, routeDayParams, summarizeAggregatePerformance, summar
  * não selecionam Promotor, então o servidor nem carrega linha individual para depois esconder.
  */
 export type PerformanceScope = { companyId: string; from: string; to: string } & ({ kind: "company" | "aggregate" } | { kind: "region"; regionId: string });
+
+/** Mensagem quando o período do Desempenho não vale (datas reais, até 31 dias); null quando vale. */
+export function performancePeriodProblem(from: string, to: string): string | null {
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+  return !isRealCalendarDate(from) || !isRealCalendarDate(to) || !Number.isInteger(days) || days < 0 || days > 30 ? "Escolha um período válido de até 31 dias" : null;
+}
 
 export async function routeDayCutoffsFor(db: D1Database, companyId: string, now: Date, regionId?: string) {
   const regions = await db.prepare("SELECT id,time_zone FROM regions WHERE company_id=?1").bind(companyId).all<{ id: string; time_zone: string }>();
