@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   BarChart3,
   Bot,
-  Compass,
   Scale,
   CheckCircle2,
   ClipboardList,
@@ -41,7 +40,6 @@ export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; grou
   { label: "Aparelhos", icon: Smartphone, group: "Cadastros" },
   { label: "Desempenho", icon: BarChart3, group: "Indicadores" },
   { label: "PDVs em atraso", icon: AlarmClock, group: "Indicadores" },
-  { label: "Planejador", icon: Compass, group: "Indicadores" },
   { label: "Pesos da Nota", icon: Scale, group: "Indicadores" },
   { label: "Conteúdo", icon: FileText, group: "Configuração" },
   { label: "Importar planilhas", icon: FileSpreadsheet, group: "Configuração" },
@@ -52,9 +50,18 @@ export const navItems: Array<{ label: Screen; icon: typeof LayoutDashboard; grou
 const DIRECTORATE_SCREENS: readonly Screen[] = ["Resumo", "Desempenho", "PDVs em atraso"];
 const SUPERVISOR_SCREENS: readonly Screen[] = ["Resumo", "Pendências", "Visitas", "Revisão", "Justificativas", "Desempenho", "PDVs em atraso", "Conteúdo"];
 
+/**
+ * O recorte do Conteúdo fica no endereço para o link reabrir a tela. Fora dela o endereço volta ao limpo (devolve o
+ * endereço novo, ou `null` se não há o que mudar): sem isso, recarregar o sistema reabria o Conteúdo.
+ */
+export function addressOutsideContent(screen: Screen, pathname: string, search: string): string | null {
+  if (screen === "Conteúdo" || new URLSearchParams(search).get("tela") !== "conteudo") return null;
+  return pathname;
+}
+
 /** Itens do menu de cada perfil. A Diretoria não tem Conteúdo; o Supervisor tem, só nas Regiões dele (o servidor limita os dados). */
 export function visibleNavItems(role: Role): typeof navItems {
   if (role === "diretoria") return navItems.filter((item) => DIRECTORATE_SCREENS.includes(item.label));
   if (role === "supervisor") return navItems.filter((item) => SUPERVISOR_SCREENS.includes(item.label));
-  return navItems.filter((item) => (item.label !== "GPS" || roleIsAdmin(role)) && ((item.label !== "Planejador" && item.label !== "Agentes") || role === "admin"));
+  return navItems.filter((item) => (item.label !== "GPS" || roleIsAdmin(role)) && (item.label !== "Agentes" || role === "admin"));
 }

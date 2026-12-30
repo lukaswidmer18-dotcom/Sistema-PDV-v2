@@ -71,3 +71,20 @@ describe("buildAliases", () => {
     expect(aliases.pdvCode("sumiu")).toBe("PDV");
   });
 });
+
+describe("sobrenome que também é palavra comum", () => {
+  const withCommon = buildAliases({ promoters: [{ id: "1", name: "Carlos Dias" }, { id: "2", name: "Ana Campos" }], pdvs: [] });
+
+  it("escrita em minúscula continua sendo a palavra", () => {
+    expect(withCommon.hide("visitar a cada 15 dias, em todos os campos")).toBe("visitar a cada 15 dias, em todos os campos");
+  });
+
+  it("com maiúscula, ou no nome completo, continua sendo a pessoa", () => {
+    expect(withCommon.hide("A rota do Dias")).toBe("A rota do PROMOTOR_1");
+    expect(withCommon.hide("a rota do carlos dias e da campos")).toBe("a rota do PROMOTOR_1 e da campos");
+  });
+
+  it("primeiro nome em minúscula continua escondido", () => {
+    expect(withCommon.hide("a ana só trabalha de manhã")).toBe("a PROMOTOR_2 só trabalha de manhã");
+  });
+});

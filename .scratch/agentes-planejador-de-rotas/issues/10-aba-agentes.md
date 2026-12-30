@@ -7,11 +7,11 @@
 **Status:** ready-for-human (falta ver em navegador, na homologação)
 
 - [x] Item "Agentes" no menu, só para o perfil `admin`.
-- [x] Catálogo com nome, o que o agente faz e o estado: disponível, desligado, indisponível neste ambiente ou limite do dia. Agente que não dá para usar aparece, com o motivo, e não abre.
+- [x] Catálogo com nome, o que o agente faz e o estado: disponível, desligado, indisponível neste ambiente ou limite do dia. Agente sem conversa aparece com o motivo (desde 30/12/2026 abre com as perguntas prontas).
 - [x] Conversa: exemplos de pergunta, campo de texto (Enter envia), mensagens, "pensando", fontes com data e hora de cada número, nota boa ou ruim e aviso de que é IA e pode errar.
 - [x] Central Master: ligar, desligar, limite diário e uso medido por Empresa.
 - [x] Movimento só nesta aba, registrado no `design/DESIGN.md`; "reduzir movimento" desliga tudo.
 - [ ] Ver o app de verdade em navegador, com o movimento. Conferido só o desenho parado (claro, escuro e celular) por captura de tela.
 - [x] Personagem do agente (ticket 32, decisão sobre personagens por função): a tecla do Primor com rosto, escolhida pelo dono do produto entre três opções em 25/12/2026. O desenho do Analista de dados entra junto com o agente.
-- [ ] Destino da tela **Planejador** do menu Indicadores (ficar como detalhe ou sair): decidir depois de usar a conversa.
-- [ ] A conversa não é guardada na tela: sair da aba começa outra. O registro de uso fica no banco.
+- [x] Destino da tela **Planejador** do menu Indicadores: decidido em 30/12/2026, sai do menu e vira perguntas do agente e perguntas prontas dentro da conversa (ticket 32, decisão 19).
+- [ ] A conversa não é guardada na tela: sair do agente começa outra. O que o Admin informa fica salvo. O registro de uso fica no banco.

@@ -72,7 +72,7 @@ export function UsersScreen({ user }: { user: User }) {
         try {
           await requestJson(`/api/route-planner/promoters/${encodeURIComponent(data.user.id)}/transport`, { method: "PUT", body: JSON.stringify(transport.body) });
         } catch (e) {
-          setError(`Usuário criado, mas o transporte não foi salvo (${e instanceof Error ? e.message : "erro"}). Cadastre em Indicadores > Planejador > Transporte dos Promotores.`);
+          setError(`Usuário criado, mas o transporte não foi salvo (${e instanceof Error ? e.message : "erro"}). Cadastre em Agentes > Planejador de Rotas > O que o agente já sabe.`);
         }
       }
     } catch (e) {

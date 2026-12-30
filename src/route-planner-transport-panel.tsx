@@ -55,7 +55,8 @@ export function RoutePlannerTransportPanel({ data, error, savingId, savedId, onS
   onSave: (promoterId: string, body: Record<string, unknown>) => void;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
-  useEffect(() => { if (savedId !== null) setEditingId(null); }, [savedId]);
+  // `savedId` é "<promotor>#<quando>": salvar um Promotor (pela pergunta do agente) não fecha a edição aberta de outro.
+  useEffect(() => { if (savedId !== null) setEditingId((current) => (current !== null && savedId.startsWith(`${current}#`) ? null : current)); }, [savedId]);
   const { totals } = data;
 
   return <section className="route-planner-panel" aria-labelledby="route-planner-transport-title">

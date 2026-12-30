@@ -22,7 +22,7 @@ const messages: ChatMessage[] = [
 ];
 
 const chat = (props: Partial<Parameters<typeof AgentChatView>[0]> = {}) => renderToString(createElement(AgentChatView, {
-  agent: planner, messages, draft: "", pending: false, error: "", onDraft: noop, onSend: noop, onRate: noop, onBack: noop, ...props,
+  agent: planner, messages, draft: "", pending: false, error: "", onDraft: noop, onSend: noop, onRate: noop, scope: null, onReady: noop, renderReady: () => null, ...props,
 }));
 
 describe("menu", () => {
@@ -43,11 +43,12 @@ describe("catálogo", () => {
     expect(html).not.toContain("disabled");
   });
 
-  it("agente indisponível aparece com o motivo, sem poder abrir", () => {
+  it("sem conversa, o agente aparece com o motivo e ainda abre as perguntas prontas", () => {
     const html = catalog({ ...planner, status: "off", reason: "Agente desligado para a sua Empresa." });
-    expect(plain(html)).toContain("Desligado");
+    expect(plain(html)).toContain("Conversa desligada");
     expect(plain(html)).toContain("Agente desligado para a sua Empresa.");
-    expect(html).toContain("disabled");
+    expect(plain(html)).toContain("Abrir perguntas prontas");
+    expect(html).not.toContain("disabled");
   });
 
   it("o personagem só se mexe no agente que dá para usar", () => {

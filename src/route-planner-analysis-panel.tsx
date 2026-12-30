@@ -13,10 +13,21 @@ export function findRouteIdOf(rows: readonly RouteRow[], promoterId: string): st
 
 const todayLocal = () => new Date().toLocaleDateString("sv-SE");
 
+interface RoutePlannerAnalysisPanelProps {
+  refreshKey?: number;
+  /** Promotor já escolhido em "Sobre quem?": só falta a data. Quem muda a escolha monta o painel de novo (`key`). */
+  promoterId?: string;
+  /** Rota já escolhida (pela varredura): mostra a análise sem formulário. */
+  routeId?: string;
+  onApplied?: () => void;
+}
+
 /** Visão "Rota" do Planejador (ticket 32, fichas 02 e 04): o Admin escolhe Promotor e data, vê km e combustível estimados e pode pedir uma ordem mais curta. */
-export function RoutePlannerAnalysisPanel({ refreshKey = 0 }: { refreshKey?: number }) {
+export function RoutePlannerAnalysisPanel({ refreshKey = 0, promoterId: chosenPromoter, routeId: chosenRoute, onApplied }: RoutePlannerAnalysisPanelProps) {
   const [promoters, setPromoters] = useState<PromoterOption[]>([]);
-  const [promoterId, setPromoterId] = useState("");
+  const [promoterId, setPromoterId] = useState(chosenPromoter ?? "");
+  /** Sem Promotor nem Rota escolhidos fora, o próprio painel pergunta o Promotor. */
+  const asksPromoter = !chosenPromoter && !chosenRoute;
   const [date, setDate] = useState(todayLocal);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -25,16 +36,17 @@ export function RoutePlannerAnalysisPanel({ refreshKey = 0 }: { refreshKey?: num
   const [applyState, setApplyState] = useState<OrderApplyState>("idle");
   const [suggesting, setSuggesting] = useState(false);
   /** Rota pedida e contador de releitura: a análise é sempre lida pelo efeito abaixo, que cancela a leitura anterior. */
-  const [routeId, setRouteId] = useState<string | null>(null);
+  const [routeId, setRouteId] = useState<string | null>(chosenRoute ?? null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    if (!asksPromoter) return;
     let active = true;
     requestJson<{ promoters: PromoterOption[] }>("/api/promoters")
       .then((response) => { if (active) setPromoters(response.promoters); })
       .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Não foi possível listar os Promotores"); });
     return () => { active = false; };
-  }, []);
+  }, [asksPromoter]);
 
   async function analyze(event: FormEvent) {
     event.preventDefault();
@@ -87,6 +99,7 @@ export function RoutePlannerAnalysisPanel({ refreshKey = 0 }: { refreshKey?: num
       await requestJson<{ ok: boolean; changed: boolean }>(`/api/routes/${encodeURIComponent(suggestion.route.id)}/stops`, { method: "PUT", body: JSON.stringify(applyRequestBody(suggestion)) });
       setApplyState("applied");
       setReload((count) => count + 1);
+      onApplied?.();
     } catch (cause) {
       setApplyState("confirming");
       setError(cause instanceof Error ? cause.message : "Não foi possível aplicar a ordem");
@@ -95,19 +108,19 @@ export function RoutePlannerAnalysisPanel({ refreshKey = 0 }: { refreshKey?: num
 
   return <section className="route-planner-panel" aria-labelledby="route-planner-analysis-title">
     <div><p className="eyebrow">Visão Rota</p><h2 id="route-planner-analysis-title">Analisar uma Rota</h2></div>
-    <p className="route-planner-help">Escolha o Promotor e o dia. O Planejador soma a distância perna a perna na ordem da Rota. Todo km e custo é estimativa (linha reta com margem de estrada), não a medição do GPS.</p>
-    <form className="route-planner-form" onSubmit={(event) => { void analyze(event); }}>
-      <label>Promotor
+    <p className="route-planner-help">{chosenRoute ? "" : asksPromoter ? "Escolha o Promotor e o dia. " : "Escolha o dia. "}O Planejador soma a distância perna a perna na ordem da Rota. Todo km e custo é estimativa (linha reta com margem de estrada), não a medição do GPS.</p>
+    {chosenRoute ? null : <form className="route-planner-form" onSubmit={(event) => { void analyze(event); }}>
+      {asksPromoter ? <label>Promotor
         <select value={promoterId} disabled={loading} onChange={(event) => setPromoterId(event.target.value)}>
           <option value="">Escolha...</option>
           {promoters.map((promoter) => <option key={promoter.id} value={promoter.id}>{promoter.username}</option>)}
         </select>
-      </label>
+      </label> : null}
       <label>Data
         <input type="date" value={date} disabled={loading} onChange={(event) => setDate(event.target.value)} />
       </label>
       <button className="primary-button" type="submit" disabled={loading}>{loading ? "Analisando..." : "Analisar Rota"}</button>
-    </form>
+    </form>}
     {error ? <p className="form-error" role="alert">{error}</p> : null}
     {analysis ? <RouteAnalysisView analysis={analysis} /> : null}
     {analysis && analysis.totalKm !== null

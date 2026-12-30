@@ -7,7 +7,7 @@ export type RoutePlannerSettingsResponse = RouteCostSettingsRecord & { canEdit: 
 const priceText = (cents: number) => formatFuelPrice(cents).replace("R$ ", "");
 const consumptionText = (tenths: number) => `${Math.floor(tenths / 10)},${tenths % 10}`;
 
-function formatWhen(updatedAt: string): string {
+export function formatWhen(updatedAt: string): string {
   const date = new Date(`${updatedAt.replace(" ", "T")}Z`);
   return Number.isNaN(date.getTime()) ? updatedAt : date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }

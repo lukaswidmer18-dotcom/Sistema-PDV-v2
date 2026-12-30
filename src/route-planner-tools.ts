@@ -172,7 +172,7 @@ const suggestOrder = (context: ToolContext, readPromoter: ReadPromoter): Run => 
       atual: { ordem: codes(order.current.order), km: order.current.km },
       sugerida: { ordem: codes(order.proposed.order), km: order.proposed.km },
       kmEconomizados: order.savedKm, podeAplicar: order.canApply, motivoNaoAplicar: order.applyBlockedReason,
-      aviso: "Nada foi aplicado na Rota. Diga isso na resposta: quem aplica é o Admin, na tela do Planejador.",
+      aviso: "Nada foi aplicado na Rota. Diga isso na resposta: quem aplica é o Admin, na pergunta pronta “Analisar uma Rota” do Planejador.",
     },
   };
 };

@@ -28,14 +28,14 @@ export class SummaryTooLargeError extends Error {
   constructor() { super("Período grande demais para esta Empresa: reduza o período ou filtre por Região ou Promotor"); }
 }
 
-type StopRow = {
+export type StopRow = {
   route_id: string; route_date: string; promoter_id: string; closed: number; pdv_id: string | null; name: string | null; pdv_class: string | null; latitude: number | null; longitude: number | null;
 };
 
 const oneDecimal = (meters: number) => Math.round(meters / 100) / 10;
 
 /** Rotas do período com a Revisão escolhida e as paradas dela, numa consulta só. Rota sem parada vem numa linha com PDV nulo. */
-async function loadRouteStops(db: D1Database, companyId: string, from: string, to: string, cutoffs: string, filters: SummaryFilters): Promise<StopRow[]> {
+export async function loadRouteStops(db: D1Database, companyId: string, from: string, to: string, cutoffs: string, filters: SummaryFilters): Promise<StopRow[]> {
   const params: unknown[] = [companyId, from, to, cutoffs];
   const add = (value: unknown) => { params.push(value); return `?${params.length}`; };
   const scope = [
@@ -63,12 +63,12 @@ async function loadRouteStops(db: D1Database, companyId: string, from: string, t
   return rows.results;
 }
 
-type RouteGroup = { routeDate: string; promoterId: string; closed: boolean; stops: AnalysisStop[]; classes: Map<string, PdvClass> };
+export type RouteGroup = { routeId: string; routeDate: string; promoterId: string; closed: boolean; stops: AnalysisStop[]; classes: Map<string, PdvClass> };
 
-function groupRoutes(rows: readonly StopRow[]): RouteGroup[] {
+export function groupRoutes(rows: readonly StopRow[]): RouteGroup[] {
   const groups = new Map<string, RouteGroup>();
   for (const row of rows) {
-    const group = groups.get(row.route_id) ?? { routeDate: row.route_date, promoterId: row.promoter_id, closed: row.closed === 1, stops: [], classes: new Map<string, PdvClass>() };
+    const group = groups.get(row.route_id) ?? { routeId: row.route_id, routeDate: row.route_date, promoterId: row.promoter_id, closed: row.closed === 1, stops: [], classes: new Map<string, PdvClass>() };
     if (row.pdv_id) {
       group.stops.push({ pdvId: row.pdv_id, name: row.name ?? "PDV", latitude: row.latitude, longitude: row.longitude });
       group.classes.set(row.pdv_id, normalizePdvClass(row.pdv_class));
