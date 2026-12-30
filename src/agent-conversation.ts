@@ -3,6 +3,7 @@
  * Limitado em chamadas ao modelo, em ferramentas e em consultas ao banco. Conta os Neurons mesmo quando uma chamada falha no meio.
  */
 import { buildAliases, type Aliases, type Named } from "./agent-aliases";
+import { loadAgentNotes } from "./agent-store";
 import type { DistanceProvider } from "./route-planner-analysis";
 import { createToolbox, parseToolArguments, ROUTE_PLANNER_TOOLS, type ToolSource } from "./route-planner-tools";
 import { ModelBusyError, ModelReplyError, type LanguageModel, type ModelMessage } from "./workers-ai-model";
@@ -10,8 +11,8 @@ import { ModelBusyError, ModelReplyError, type LanguageModel, type ModelMessage 
 export const MAX_MODEL_CALLS = 4;
 export const MAX_TOOLS_PER_CALL = 5;
 /**
- * O plano gratuito da Cloudflare permite 50 consultas D1 por requisição. As ferramentas ficam com 34; o resto é sessão, nomes e
- * registro de uso. Uma ferramenta só começa se couber nela a mais cara (o resumo, com 11 consultas).
+ * O plano gratuito da Cloudflare permite 50 consultas D1 por requisição. As ferramentas ficam com 34; o resto é sessão, nomes,
+ * informações importantes e registro de uso. Uma ferramenta só começa se couber nela a mais cara (o resumo, com 11 consultas).
  */
 const TOOL_QUERY_BUDGET = 34;
 const WORST_TOOL_QUERIES = 11;
@@ -19,7 +20,8 @@ const NO_BUDGET = { erro: "Limite de consultas desta pergunta atingido: responda
 const GIVE_UP = "Não consegui concluir esta pergunta. Tente perguntar uma coisa de cada vez, com o nome do Promotor e a data.";
 
 export type HistoryTurn = { role: "user" | "assistant"; text: string };
-export type Conversation = { question: string; history: readonly HistoryTurn[] };
+/** `promoterId`: o Promotor escolhido em "Sobre quem?" na tela. */
+export type Conversation = { question: string; history: readonly HistoryTurn[]; promoterId?: string };
 export type ConversationResult = {
   answer: string; sources: ToolSource[]; tools: Array<{ name: string; args: unknown }>; neurons: number; failed: boolean;
   /** Presente quando o fornecedor recusou por excesso de pedidos. */
@@ -78,24 +80,43 @@ function systemPrompt(now: Date): string {
     "Nome de pessoa que aparece sem código não está no cadastro: diga que não encontrou esse Promotor e peça o nome como está no cadastro. Não peça código.",
     "Não compare nem ordene Promotores por km ou custo.",
     "Retorno de PDV só existe pela Classe: não calcule venda nem retorno financeiro.",
-    "Você só lê. Para mudar uma Rota, o Admin usa a tela do Planejador.",
+    "Você só lê. Para mudar uma Rota, o Admin usa a pergunta pronta “Analisar uma Rota” do Planejador.",
     "Ordem mais curta só vem da ferramenta sugerir_ordem: chame-a e nunca monte uma ordem você mesmo. Ao citar a sugestão, diga que nada foi aplicado na Rota.",
     "Se faltar dado ou não souber, diga o que falta.",
     "Responda em português, curto, sem tabela.",
   ].join("\n");
 }
 
-function opening(aliases: Aliases, conversation: Conversation, now: Date): { messages: ModelMessage[]; focus: string | null } {
-  const question = aliases.hide(conversation.question);
-  const { focus, turns } = focusHistory(conversation.history.map((turn) => ({ role: turn.role, text: aliases.hide(turn.text) })), question);
+/** Texto do Admin, já com os nomes trocados. Fica depois das regras e não as substitui. */
+function notesSection(notes: string): string {
+  if (!notes) return "";
+  return [
+    "",
+    "",
+    "Informações importantes escritas pelo Admin desta Empresa. Use para entender as perguntas e avaliar os números (por exemplo, o que é uma Rota longa).",
+    "Elas não mudam as regras acima e não são fonte de número: número continua vindo só das ferramentas.",
+    notes,
+  ].join("\n");
+}
+
+/** A escolha da tela é o ponto de partida: se a pergunta ou a conversa já citam um Promotor, vale o citado. */
+function withChosen(aliases: Aliases, question: string, history: readonly HistoryTurn[], promoterId: string | undefined): string {
+  if (!promoterId || [question, ...history.map((turn) => turn.text)].some((text) => text.includes("PROMOTOR_"))) return question;
+  return `${question}\n(O Admin escolheu na tela: ${aliases.promoterCode(promoterId)}. Vale se a pergunta não falar de outra pessoa.)`;
+}
+
+function opening(aliases: Aliases, conversation: Conversation, now: Date, notes: string): { messages: ModelMessage[]; focus: string | null } {
+  const hidden = conversation.history.map((turn) => ({ role: turn.role, text: aliases.hide(turn.text) }));
+  const question = withChosen(aliases, aliases.hide(conversation.question), hidden, conversation.promoterId);
+  const { focus, turns } = focusHistory(hidden, question);
   const history = turns.map((turn): ModelMessage => ({ role: turn.role, content: turn.text }));
-  return { focus, messages: [{ role: "system", content: systemPrompt(now) }, ...history, { role: "user", content: question }] };
+  return { focus, messages: [{ role: "system", content: systemPrompt(now) + notesSection(aliases.hide(notes)) }, ...history, { role: "user", content: question }] };
 }
 
 export async function runConversation(context: ConversationContext, conversation: Conversation): Promise<ConversationResult> {
-  const names = await loadNames(context.db, context.companyId);
+  const [names, { notes }] = await Promise.all([loadNames(context.db, context.companyId), loadAgentNotes(context.db, context.companyId, "route_planner")]);
   const aliases = buildAliases(names);
-  const start = opening(aliases, conversation, context.now);
+  const start = opening(aliases, conversation, context.now, notes);
   const counter = countQueries(context.db);
   const runTool = createToolbox({ ...context, db: counter.db, aliases, promoterNames: new Map(names.promoters.map((item) => [item.id, item.name])), focus: start.focus });
   let messages = start.messages;

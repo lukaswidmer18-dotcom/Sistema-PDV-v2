@@ -35,7 +35,17 @@ Central Master da homologação, seção "Chaves por Empresa", coluna "Agentes d
 
 ## O que o Admin faz
 
-Menu **Agentes**, escolher "Planejador de Rotas", perguntar em texto livre. Embaixo de cada resposta aparece de onde veio cada número (o que foi consultado, "estimativa" ou "cadastro", data e hora). Essa lista é montada pelo sistema, não pelo modelo: confira por ela.
+Menu **Agentes**, escolher "Planejador de Rotas". É uma conversa só, sem abas:
+
+- **Sobre quem?** Antes de tudo o Admin escolhe um Promotor ou "Todos os Promotores (varredura geral)". As perguntas do agente, as perguntas prontas e a pergunta digitada seguem a escolha (na digitada, o modelo recebe só o código do Promotor, e citar outro nome vale mais que a escolha). Ao trocar a escolha, a conversa anterior continua na tela, mas não vai mais ao modelo, para o número de um não passar por número de outro.
+- **Perguntas do agente:** o sistema pergunta, uma por vez e sem IA, o que falta: como o Promotor escolhido se desloca, o preço e o consumo de reserva e as regras da Empresa. Com "Todos" ele não pergunta de uma pessoa só: o transporte que falta aparece na varredura e em "O que o agente já sabe". A resposta é gravada no cadastro. "Perguntar depois" vale só enquanto o agente está aberto.
+- **O que o agente já sabe:** tudo o que foi respondido, com edição.
+- **Perguntas prontas:** "Resumo dos últimos 30 dias" e "Analisar uma Rota", calculadas pelo sistema, sem IA. Funcionam sempre, depois da escolha. Com "Todos", a segunda vira **"Varrer as Rotas do dia"**: cada Rota com parada sem coordenada, parada fora do caminho, ordem mais curta e transporte que falta, quem está sem Rota e, à parte, quem tem Dia sem Rota marcado. Em ordem alfabética, sem km total por Promotor (ADR 0007).
+- **Pergunta livre:** só onde a conversa está disponível. Desligada, sem modelo ou no limite do dia, o campo dá lugar ao motivo.
+
+**Informações importantes:** texto de até 2.000 caracteres que o Admin escreve uma vez por Empresa ("Rota acima de 120 km por dia é alta") e que o modelo lê em toda conversa (tabela `company_agent_notes`, migration `0061`). Guarda quem alterou e quando. O agente nunca grava nesse texto.
+
+Na conversa, embaixo de cada resposta aparece de onde veio cada número (o que foi consultado, "estimativa" ou "cadastro", data e hora). Essa lista é montada pelo sistema, não pelo modelo: confira por ela.
 
 ## O que o agente lê e o que ele não faz
 
@@ -47,7 +57,7 @@ Para caber no limite de 50 consultas ao banco por requisição do plano gratuito
 
 ## Dados que vão ao modelo
 
-Nomes de Promotor e PDV são trocados por códigos (`PROMOTOR_1`, `PDV_3`) antes de sair, e voltam na resposta. Coordenadas e ids não são enviados. São reconhecidos o nome completo, qualquer pedaço do nome de um Promotor e pedaços de duas palavras ou mais do nome de um PDV; pedaço que serve a mais de um vai como código ambíguo e o agente pede o nome completo. **Limite conhecido:** apelido fora do cadastro, erro de digitação e uma palavra solta do nome de um PDV vão como foram digitados. O nome de Região vai como está.
+Nomes de Promotor e PDV são trocados por códigos (`PROMOTOR_1`, `PDV_3`) antes de sair, e voltam na resposta. Coordenadas e ids não são enviados. São reconhecidos o nome completo, qualquer pedaço do nome de um Promotor e pedaços de duas palavras ou mais do nome de um PDV; pedaço que serve a mais de um vai como código ambíguo e o agente pede o nome completo. Sobrenome que também é palavra comum (Branco, Campos, Dias, Luz, Monte, Paz, Porto, Serra, Vale), sozinho e escrito em minúscula, não é trocado, para "a cada 15 dias" não virar código. **Limite conhecido:** apelido fora do cadastro, erro de digitação e uma palavra solta do nome de um PDV vão como foram digitados. O nome de Região vai como está. As informações importantes vão junto com cada pergunta, com a mesma troca de nomes e o mesmo limite conhecido: não escreva dado pessoal ali.
 
 ## Modelo, custo e limite
 

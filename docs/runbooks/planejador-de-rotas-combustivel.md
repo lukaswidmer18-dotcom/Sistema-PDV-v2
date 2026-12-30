@@ -4,14 +4,14 @@ Primeira fatia do Planejador de Rotas (ticket 32; spec `.scratch/agentes-planeja
 
 ## O que o Admin faz
 
-- No menu **Indicadores**, tela **Planejador**, o Admin cadastra o **preço do litro** (em reais, por exemplo `6,19`) e o **consumo médio** (km por litro, por exemplo `11,5`).
+- Em **Agentes > Planejador de Rotas**, respondendo à pergunta do agente ou em **O que o agente já sabe**, o Admin cadastra o **preço do litro** (em reais, por exemplo `6,19`) e o **consumo médio** (km por litro, por exemplo `11,5`).
 - Desde a ficha 08 (24/12/2026), estes dois valores são o **padrão da Empresa**: só valem para o Promotor que ainda não tem transporte cadastrado. Quem tem transporte usa o consumo e o preço dele (seção "Transporte do Promotor", abaixo). A decisão de 23/12/2026 (um consumo por Empresa) foi trocada.
 - A tela mostra quem alterou e quando. Sem padrão e sem transporte do Promotor, o custo não é calculado e a tela avisa.
 - **Só combustível.** Não há campo de salário, hora ou custo de pessoal (ADR 0007; tickets 02, 16 e 20).
 
 ## Quem pode
 
-- Só o perfil `admin`. Admin terceiro, Supervisor, Diretoria e Promotor recebem 403 e não veem o item no menu.
+- Só o perfil `admin`. Admin terceiro, Supervisor, Diretoria e Promotor recebem 403 e não veem o item **Agentes** no menu.
 - **Não depende de chave do Master**: a análise por código do Planejador é liberada a todo Admin (decisão de 23/12/2026). A chave do Master vale só para a conversa com o agente, em fatia posterior.
 
 ## API
@@ -31,7 +31,7 @@ Primeira fatia do Planejador de Rotas (ticket 32; spec `.scratch/agentes-planeja
 
 ## Código
 
-`src/route-cost-settings.ts` (validação, conversão de texto, leitura e gravação), `src/route-planner-settings-routes.ts` (rotas), `src/route-planner-settings-panel.tsx` e `src/route-planner-screen.tsx` (tela). Testes: `tests/route-cost-settings.test.ts`, `tests/route-planner-settings-api.test.ts`, `tests/route-planner-settings-panel.test.ts`, `tests/admin-nav.test.ts`.
+`src/route-cost-settings.ts` (validação, conversão de texto, leitura e gravação), `src/route-planner-settings-routes.ts` (rotas), `src/route-planner-settings-panel.tsx`, `src/agent-workspace.tsx` (o agente aberto), `src/agent-knowledge.tsx` e `src/agent-question-card.tsx` (perguntas e o que já foi respondido). Testes: `tests/route-cost-settings.test.ts`, `tests/route-planner-settings-api.test.ts`, `tests/route-planner-settings-panel.test.ts`, `tests/admin-nav.test.ts`.
 
 ## Análise de uma Rota (ficha 02)
 
@@ -79,7 +79,7 @@ Migrations `0054_promoter_transport.sql` e `0055_promoter_transport_not_applicab
 | `transporte_publico` | valor da passagem (R$ 0,01 a R$ 100,00) | **uma passagem por trecho** entre paradas consecutivas (3 PDVs são 2 passagens), com ou sem coordenada |
 | `nao_se_aplica` | nada | **sem custo**, sem usar o padrão da Empresa e sem contar como pendência; o km da Rota continua aparecendo |
 
-- **Onde o Admin cadastra:** na criação do Promotor (Cadastros > Usuários; os campos são opcionais e só aparecem para o Admin) ou depois em Indicadores > Planejador > **Transporte dos Promotores** (lista dos Promotores ativos, com Cadastrar e Editar). Se o transporte falhar ao salvar na criação, o usuário já existe e a tela diz onde completar.
+- **Onde o Admin cadastra:** na criação do Promotor (Cadastros > Usuários; os campos são opcionais e só aparecem para o Admin) ou depois em Agentes > Planejador de Rotas > O que o agente já sabe > **Transporte dos Promotores** (lista dos Promotores ativos, com Cadastrar e Editar). Se o transporte falhar ao salvar na criação, o usuário já existe e a tela diz onde completar.
 - **Promotor sem transporte** (todos os atuais, no começo): usa o padrão da Empresa (`route_cost_settings`), se houver, e a análise diz "não cadastrado, usando o padrão da Empresa". Sem padrão, mostra o km e "transporte do Promotor não cadastrado". Regra confirmada pelo dono do produto em 24/12/2026. Para tirar um Promotor dessa reserva sem lhe dar custo, use "Não se aplica".
 - **Resumo do período:** o combustível soma por grupo de (preço, consumo): quando todos usam o padrão, o resultado é o mesmo de antes. A passagem vem separada (`fare`: custo, pernas, Rotas). `withoutCost` e `costNotice` dizem quantos Promotores (não Rotas) ficaram sem custo, por falta de cadastro, por andarem a pé ou por estarem como "não se aplica". A resposta só traz totais: nenhum nome, id ou posição de Promotor (ADR 0007).
 - **O que fica de fora:** a ida de casa ao primeiro PDV (não existe esse dado). Combustível e "a pé" dependem da distância: Rota sem km calculável (PDVs sem coordenada) fica sem custo. A passagem não depende de coordenada, então sai mesmo assim. A sugestão de ordem mais curta continua só em km: o número de pernas não muda, então a passagem também não.

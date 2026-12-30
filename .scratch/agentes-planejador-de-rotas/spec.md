@@ -19,6 +19,10 @@ A entrega tem duas camadas, nesta ordem:
 
 A distância vem de uma interface própria, o **provedor de matriz**. O degrau zero é a **estimativa própria**: distância em linha reta entre PDVs vezes um fator de circuidade. Provedor real (OpenRouteService com cache no D1) é uma fatia posterior, bloqueada pela resposta da HeiGIT (ticket 32, decisão 14).
 
+### Revisão de 30/12/2026
+
+A tela **Planejador** sai do menu Indicadores. O agente, na aba Agentes, é uma conversa só: começa perguntando sobre quem o Admin quer ver (um Promotor ou todos; "todos" abre a varredura das Rotas do dia, em ordem alfabética e sem km total por Promotor), o sistema pergunta o que falta e guarda as respostas com edição, e o resumo do período e a análise de Rota (camada 1) são perguntas prontas, calculadas por código, disponíveis mesmo sem modelo. Onde esta especificação diz "tela do Planejador", vale o agente.
+
 ### Revisão de 24/12/2026
 
 O dono do produto corrigiu dois pontos do que foi entregue até a ficha 04:

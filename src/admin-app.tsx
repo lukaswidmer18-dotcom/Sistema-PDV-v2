@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { roleIsAdmin, roleLabels, type Screen, type User } from "./app-types";
-import { visibleNavItems } from "./admin-nav";
+import { addressOutsideContent, visibleNavItems } from "./admin-nav";
 import { EmptyState, PanelHeading, ScreenSkeleton } from "./app-shared";
 import { SummaryScreen } from "./admin-summary-screen";
 import { UsersScreen } from "./admin-users-screen";
@@ -33,7 +33,6 @@ const PendingScreen = lazy(() => import("./pending-screen").then((module) => ({ 
 const ContentScreen = lazy(() => import("./content-screen").then((module) => ({ default: module.ContentScreen })));
 
 const OverdueScreen = lazy(() => import("./overdue-screen").then((module) => ({ default: module.OverdueScreen })));
-const RoutePlannerScreen = lazy(() => import("./route-planner-screen").then((module) => ({ default: module.RoutePlannerScreen })));
 const AgentsScreen = lazy(() => import("./agents-screen").then((module) => ({ default: module.AgentsScreen })));
 
 const JustificationsScreen = lazy(() => import("./justifications-screen").then((module) => ({ default: module.JustificationsScreen })));
@@ -48,6 +47,11 @@ const GpsScreen = lazy(() => import("./gps-screen").then((module) => ({ default:
 const ImportScreen = lazy(() => import("./import-screen").then((module) => ({ default: module.ImportScreen })));
 
 const SecurityLogScreen = lazy(() => import("./security-log-screen").then((module) => ({ default: module.SecurityLogScreen })));
+
+function leaveContentAddress(screen: Screen) {
+  const address = addressOutsideContent(screen, window.location.pathname, window.location.search);
+  if (address) window.history.replaceState(window.history.state, "", address);
+}
 
 export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void }) {
   const allowed = visibleNavItems(user.role);
@@ -77,6 +81,12 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
   useEffect(() => {
     if (screen !== "Pendências") setPendingType(null);
   }, [screen]);
+  useEffect(() => leaveContentAddress(screen), [screen]);
+  /** Sair também limpa o endereço: a próxima entrada começa no Resumo, não no recorte de quem saiu. */
+  const logout = () => {
+    leaveContentAddress("Resumo");
+    onLogout();
+  };
   function render() {
     if (screen === "Resumo")
       return user.role === "diretoria" ? (
@@ -109,7 +119,6 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
     if (screen === "Desempenho") return <PerformanceScreen aggregateOnly={user.role === "diretoria"} />;
     if (screen === "Pesos da Nota" && roleIsAdmin(user.role)) return <ScoreWeightsScreen />;
     if (screen === "PDVs em atraso") return <OverdueScreen aggregateOnly={user.role === "diretoria"} canEdit={roleIsAdmin(user.role)} />;
-    if (screen === "Planejador" && user.role === "admin") return <RoutePlannerScreen />;
     if (screen === "Agentes" && user.role === "admin") return <AgentsScreen />;
     if (screen === "Conteúdo" && user.role !== "diretoria") return <ContentScreen />;
     if (screen === "Revisão") return <ReviewScreen />;
@@ -193,7 +202,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
           <span className="status-dot online" />
           Sessão ativa
           {user.support ? null : <PasskeyButton />}
-          <button className="logout-button" onClick={onLogout}>
+          <button className="logout-button" onClick={logout}>
             Sair do sistema
           </button>
         </div>
@@ -224,7 +233,7 @@ export function AdminApp({ user, onLogout }: { user: User; onLogout: () => void 
           </a>
           <span className="mobile-user">{user.username}</span>
           {user.support ? null : <PasskeyButton label="Rosto" />}
-          <button className="logout-button" onClick={onLogout}>
+          <button className="logout-button" onClick={logout}>
             Sair
           </button>
         </header>

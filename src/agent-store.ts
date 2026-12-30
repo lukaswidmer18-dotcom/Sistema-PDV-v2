@@ -1,7 +1,7 @@
 /**
- * Chave do agente por Empresa e registro de uso (migration 0056). Banco operacional, tudo filtrado por Empresa.
+ * Chave do agente por Empresa, registro de uso (migration 0056) e informações importantes (0061). Banco operacional, tudo filtrado por Empresa.
  */
-import { DEFAULT_DAILY_NEURON_LIMIT, type AgentKey } from "./agent-catalog";
+import { DEFAULT_DAILY_NEURON_LIMIT, type AgentKey, type AgentNotesRecord } from "./agent-catalog";
 
 export type AgentSwitch = { enabled: boolean; dailyNeuronLimit: number };
 export type UsageRating = "bom" | "ruim";
@@ -22,6 +22,20 @@ export async function saveAgentSwitch(db: D1Database, companyId: string, key: Ag
   await db.prepare(`INSERT INTO company_agents(company_id,agent_key,enabled,daily_neuron_limit,updated_by,updated_at) VALUES (?1,?2,?3,?4,?5,datetime('now'))
     ON CONFLICT(company_id,agent_key) DO UPDATE SET enabled=excluded.enabled,daily_neuron_limit=excluded.daily_neuron_limit,updated_by=excluded.updated_by,updated_at=excluded.updated_at`)
     .bind(companyId, key, value.enabled ? 1 : 0, value.dailyNeuronLimit, updatedBy).run();
+}
+
+/** Sem linha, não há texto. O nome de quem alterou vem do cadastro da própria Empresa. */
+export async function loadAgentNotes(db: D1Database, companyId: string, key: AgentKey): Promise<AgentNotesRecord> {
+  const row = await db.prepare(`SELECT n.notes,n.updated_at,u.username AS updated_by_name
+    FROM company_agent_notes n LEFT JOIN users u ON u.id=n.updated_by AND u.company_id=n.company_id WHERE n.company_id=?1 AND n.agent_key=?2`)
+    .bind(companyId, key).first<{ notes: string; updated_at: string; updated_by_name: string | null }>();
+  return row ? { notes: row.notes, updatedAt: row.updated_at, updatedBy: row.updated_by_name } : { notes: "", updatedAt: null, updatedBy: null };
+}
+
+export async function saveAgentNotes(db: D1Database, companyId: string, key: AgentKey, notes: string, actorId: string): Promise<void> {
+  await db.prepare(`INSERT INTO company_agent_notes(company_id,agent_key,notes,updated_by,updated_at) VALUES (?1,?2,?3,?4,datetime('now'))
+    ON CONFLICT(company_id,agent_key) DO UPDATE SET notes=excluded.notes,updated_by=excluded.updated_by,updated_at=excluded.updated_at`)
+    .bind(companyId, key, notes, actorId).run();
 }
 
 /** Neurons gastos hoje. O dia é o UTC, o mesmo em que a franquia do Workers AI reinicia. */

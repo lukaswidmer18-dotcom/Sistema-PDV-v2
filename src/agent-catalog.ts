@@ -28,6 +28,10 @@ export const AGENT_STATUS_REASONS: Readonly<Record<AgentStatus, string>> = {
   limit: "O limite de uso de hoje acabou. Volta a funcionar amanhã.",
 };
 
+/** "Informações importantes": o texto da Empresa que o agente lê em toda conversa. O mesmo teto está no CHECK da migration 0061. */
+export const MAX_AGENT_NOTES_LENGTH = 2_000;
+export type AgentNotesRecord = { notes: string; updatedAt: string | null; updatedBy: string | null };
+
 /** Teto padrão por Empresa e por dia: a franquia gratuita é de 10.000 Neurons por dia somando todas as Empresas. */
 export const DEFAULT_DAILY_NEURON_LIMIT = 3_000;
 export const MAX_DAILY_NEURON_LIMIT = 1_000_000;

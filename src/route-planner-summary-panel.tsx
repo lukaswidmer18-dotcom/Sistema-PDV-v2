@@ -26,8 +26,12 @@ export function summaryUrl(query: SummaryQuery): string {
  * Visão Período do Planejador (ticket 32, ficha 03): carrega sozinha os últimos 30 dias e deixa o Admin filtrar por Região ou Promotor.
  * `refreshKey` muda quando a tela salva um transporte ou o padrão da Empresa, e o resumo é refeito com o último filtro enviado.
  */
-export function RoutePlannerSummaryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
-  const [query, setQuery] = useState<SummaryQuery>(() => ({ ...defaultSummaryPeriod(), regionId: "", promoterId: "" }));
+export function RoutePlannerSummaryPanel({ refreshKey = 0, promoterId }: {
+  refreshKey?: number;
+  /** Escolha de "Sobre quem?" ("" = todos): o painel não pergunta o Promotor. Quem muda a escolha monta o painel de novo (`key`). */
+  promoterId?: string;
+}) {
+  const [query, setQuery] = useState<SummaryQuery>(() => ({ ...defaultSummaryPeriod(), regionId: "", promoterId: promoterId ?? "" }));
   const [regions, setRegions] = useState<Region[]>([]);
   const [promoters, setPromoters] = useState<PromoterOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -83,12 +87,12 @@ export function RoutePlannerSummaryPanel({ refreshKey = 0 }: { refreshKey?: numb
           {regions.map((region) => <option key={region.id} value={region.id}>{region.name}</option>)}
         </select>
       </label>
-      <label>Promotor
+      {promoterId === undefined ? <label>Promotor
         <select value={query.promoterId} disabled={loading} onChange={(event) => setQuery({ ...query, promoterId: event.target.value })}>
           <option value="">Todos</option>
           {promoters.map((promoter) => <option key={promoter.id} value={promoter.id}>{promoter.username}</option>)}
         </select>
-      </label>
+      </label> : null}
       <button className="primary-button" type="submit" disabled={loading}>{loading ? "Calculando..." : "Ver resumo"}</button>
     </form>
     {error ? <p className="form-error" role="alert">{error}</p> : null}

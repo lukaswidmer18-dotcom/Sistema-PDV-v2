@@ -3,6 +3,7 @@
  *
  *  GET /route-planner/routes/:routeId/analysis   só o Admin: km perna a perna, custo pelo transporte do Promotor da Rota (ficha 08), paradas sem coordenada
  *  GET /route-planner/summary?from=&to=&regionId=&promoterId=   só o Admin: resumo do período (ficha 03; src/route-planner-summary-service.ts)
+ *  GET /route-planner/sweep?date=   só o Admin: o que precisa de atenção em cada Rota do dia (ficha 03; src/route-planner-sweep-service.ts)
  *  POST /route-planner/routes/:routeId/suggest-order   só o Admin: ordem de paradas mais curta, só sugestão (ficha 04; src/route-planner-order.ts)
  *
  * Só lê: nunca grava. Aplicar a ordem sugerida é `PUT /routes/:id/stops` com `origin: "planner"` (src/route-revision-routes.ts). A Empresa vem da sessão; Rota de outra Empresa, inexistente ou apagada responde o mesmo 404.
@@ -15,6 +16,8 @@ import { StraightLineProvider, type DistanceProvider } from "./route-planner-ana
 import { loadOrderSuggestion, loadRouteAnalysis } from "./route-planner-analysis-service";
 import { validateSummaryPeriod } from "./route-planner-summary";
 import { loadPlannerSummary, SummaryTooLargeError, type SummaryFilters } from "./route-planner-summary-service";
+import { loadDaySweep } from "./route-planner-sweep-service";
+import { isRealCalendarDate } from "./visit-domain";
 
 export type RoutePlannerEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
 export type RoutePlannerActor = { id: string; company_id: string; role: string };
@@ -89,6 +92,20 @@ export function createRoutePlannerRoutes<E extends RoutePlannerEnv>(deps: RouteP
     if (missing) return c.json({ error: missing }, 404, PRIVATE_HEADERS);
     try {
       return c.json(await loadPlannerSummary(db, actor.company_id, { from: period.from, to: period.to }, filters, provider, clock()), 200, PRIVATE_HEADERS);
+    } catch (error) {
+      if (error instanceof SummaryTooLargeError) return c.json({ error: error.message }, 422, PRIVATE_HEADERS);
+      throw error;
+    }
+  });
+
+  routes.get("/route-planner/sweep", async (c) => {
+    const actor = await deps.requireUser(c);
+    if (!actor) return c.json({ error: "Não autenticado" }, 401, PRIVATE_HEADERS);
+    if (actor.role !== "admin") return c.json({ error: "Somente o Admin usa o Planejador de Rotas" }, 403, PRIVATE_HEADERS);
+    const date = c.req.query("date") ?? "";
+    if (!isRealCalendarDate(date)) return c.json({ error: "Informe uma data real no formato aaaa-mm-dd" }, 400, PRIVATE_HEADERS);
+    try {
+      return c.json(await loadDaySweep(deps.operationDatabase(c), actor.company_id, date, provider, clock()), 200, PRIVATE_HEADERS);
     } catch (error) {
       if (error instanceof SummaryTooLargeError) return c.json({ error: error.message }, 422, PRIVATE_HEADERS);
       throw error;

@@ -3,6 +3,7 @@
  * Puro, sem ligar para acento, caixa ou pontuação. Reconhece o nome completo; qualquer pedaço do nome de um Promotor (primeiro
  * nome, sobrenome) e pedaços de duas palavras ou mais do nome de um PDV. Pedaço que serve a mais de um vira um código
  * `_AMBIGUO_`, que não resolve para ninguém. Apelido fora do cadastro e uma palavra solta do nome de um PDV não são reconhecidos.
+ * Sobrenome que também é palavra comum do trabalho ("Dias" em "a cada 15 dias") só é trocado quando vem com maiúscula.
  */
 export type Named = { id: string; name: string };
 
@@ -18,6 +19,8 @@ export interface Aliases {
 
 const MIN_NAME_LENGTH = 3;
 const PARTICLES = new Set(["de", "da", "do", "das", "dos", "e"]);
+/** Sobrenomes que aparecem em minúscula como palavra comum. Lista curta de propósito: primeiro nome em minúscula continua escondido. */
+const COMMON_WORDS = new Set(["branco", "campos", "dias", "luz", "monte", "paz", "porto", "serra", "vale"]);
 const CODE = /\b(?:PROMOTOR|PDV)(?:_AMBIGUO)?_\d+\b/g;
 /** O modelo às vezes larga o código e escreve "PDVs 2, 3 e 4". Número seguido de decimal ou unidade não é código. */
 const NUMBER = String.raw`\d+(?!\d|[.,]\d|\s*(?:km|%|vezes|dias|paradas|visitas|rotas))`;
@@ -114,8 +117,11 @@ function replaceNames(text: string, { index, maxWords }: Index): string {
   for (let at = 0; at < words.length;) {
     let used = 1;
     for (let size = Math.min(maxWords, words.length - at); size >= 1; size -= 1) {
-      const code = index.get(words.slice(at, at + size).map((word) => word.value).join(" "));
+      const key = words.slice(at, at + size).map((word) => word.value).join(" ");
+      const code = index.get(key);
       if (!code) continue;
+      const first = text[origin[words[at].start]];
+      if (size === 1 && COMMON_WORDS.has(key) && first === first.toLowerCase()) continue;
       result += text.slice(copied, origin[words[at].start]) + code;
       copied = origin[words[at + size - 1].end];
       used = size;

@@ -5,21 +5,23 @@ import type { TransportDraft } from "./promoter-transport-draft";
  * Campos de transporte do Promotor (ticket 32, decisão 15; spec agentes-planejador-de-rotas, ficha 08): meio de transporte e, conforme o meio,
  * combustível, consumo e preço do litro, ou o valor da passagem. Usados no cadastro do Promotor e na lista do Planejador.
  */
-export function PromoterTransportFields({ draft, onChange, disabled, skipLabel = "Não informar agora" }: {
+export function PromoterTransportFields({ draft, onChange, disabled, skipLabel = "Não informar agora", hideMode = false }: {
   draft: TransportDraft;
   onChange: (draft: TransportDraft) => void;
   disabled: boolean;
   skipLabel?: string;
+  /** Quem chama já escolheu o meio de transporte (por botões): só os campos dele aparecem. */
+  hideMode?: boolean;
 }) {
   const set = (changes: Partial<TransportDraft>) => onChange({ ...draft, ...changes });
   const burnsFuel = draft.mode === "carro" || draft.mode === "moto";
   return <>
-    <label>Como o Promotor se desloca
+    {hideMode ? null : <label>Como o Promotor se desloca
       <select value={draft.mode} disabled={disabled} onChange={(event) => set({ mode: event.target.value as TransportDraft["mode"] })}>
         <option value="">{skipLabel}</option>
         {TRANSPORT_MODES.map((mode) => <option key={mode} value={mode}>{transportLabel(mode)}</option>)}
       </select>
-    </label>
+    </label>}
     {burnsFuel ? <>
       <label>Combustível
         <select value={draft.fuelType} disabled={disabled} onChange={(event) => set({ fuelType: event.target.value as TransportDraft["fuelType"] })}>

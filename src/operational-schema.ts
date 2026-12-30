@@ -53,6 +53,7 @@ export const OPERATIONAL_SCHEMA: Readonly<Record<string, readonly string[]>> = {
   lunch_settings: ["company_id", "enabled", "updated_by", "updated_at"],
   company_switches: ["company_id", "switch_key", "enabled", "updated_by", "updated_at"],
   company_agents: ["company_id", "agent_key", "enabled", "daily_neuron_limit", "updated_by", "updated_at"],
+  company_agent_notes: ["company_id", "agent_key", "notes", "updated_by", "updated_at"],
   agent_usage_log: ["id", "company_id", "agent_key", "user_id", "question", "answer", "tools_json", "model", "neurons", "status", "rating", "created_at"],
   company_policies: ["company_id", "policy_key", "enabled", "updated_by", "updated_at"],
   journey_lunches: ["id", "company_id", "journey_id", "promoter_id", "left_at", "returned_at"],
