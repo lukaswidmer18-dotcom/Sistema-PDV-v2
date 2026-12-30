@@ -5,6 +5,7 @@ import { IMPORT_LIMITS, toCsv, type ImportGrid, type ImportKind } from "./import
 import { readImportFile } from "./import-file";
 import { ImportFileError } from "./import-csv";
 import type { BatchSummary, CommitResult, Credential, PreviewResult } from "./import-service";
+import type { UndoResult } from "./import-undo";
 import { buildErrorCsv, buildTemplate, templateFileName, XLSX_MIME } from "./import-templates";
 
 export type { BatchSummary, CommitResult, Credential, PreviewResult };
@@ -17,6 +18,9 @@ export const previewImport = (kind: ImportKind, fileName: string, grid: ImportGr
 
 export const commitImport = (kind: ImportKind, fileName: string, grid: ImportGrid, batchId: string, confirmImpact: boolean) =>
   requestJson<CommitResult>("/api/imports/commit", { method: "POST", body: JSON.stringify({ kind, fileName, batchId, confirmImpact, ...grid }), timeoutMs: 180_000 });
+
+export const undoImport = (batchId: string) =>
+  requestJson<UndoResult>(`/api/imports/${encodeURIComponent(batchId)}/undo`, { method: "POST", timeoutMs: 180_000 });
 
 export async function readChosenFile(file: File): Promise<ImportGrid> {
   if (file.size > IMPORT_LIMITS.maxFileBytes) throw new ImportFileError("O arquivo passa de 5 MB. Divida em arquivos menores");

@@ -2510,7 +2510,7 @@ app.route("/", createRepetitionRoutes<{ Bindings: Bindings; Variables: { company
 app.route("/", createDayOffRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createCopyRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, roleIsAdmin }));
 app.route("/", createScheduledRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireMaster, audit: (c, masterId, action, options) => writeMasterAudit(c, masterId, action, options) }));
-app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword }));
+app.route("/", createImportRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser, operationDatabase, controlDatabase: (c) => c.env.DB, roleIsAdmin, hashPassword, generateTemporaryPassword, refreshRepetitions, syncUserAccess: (c, userId) => syncAuthUser(c, operationDatabase(c), userId), recordDeactivation: (c, actor, user) => recordSecurityEvent(c.env.DB, { companyId: actor.company_id, userId: user.id, userName: user.name, type: "user_deactivated", actor: actor.support_master_id ? { kind: "master", id: actor.support_master_id, name: actor.username } : { kind: "user", id: actor.id, name: actor.username } }) }));
 
 app.route("/", createSecurityLogRoutes<{ Bindings: Bindings; Variables: { companyDb?: D1Database } }>({ requireUser }));
 

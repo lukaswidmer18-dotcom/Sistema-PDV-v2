@@ -145,6 +145,7 @@ async function applyGroups(db: D1Database, companyId: string, actorId: string, v
       plan.statements.push(db.prepare("INSERT INTO routes (id,company_id,promoter_id,route_date,created_by) VALUES (?1,?2,?3,?4,?5)").bind(routeId, companyId, group.promoter.id, group.date, actorId));
       plan.statements.push(...insertStatements(db, "route_stops", ["id", "route_id", "pdv_id", "order_index"], items.map((item, index) => [crypto.randomUUID(), routeId, item.pdv.id, index + 1])));
       plan.statements.push(revisionStatement(db, routeId, "import", actorId));
+      plan.changes.push({ entity: "route", op: "create", id: routeId, before: [], after: items.map((item) => item.pdv.id), wasDeleted: false });
       items.forEach((item) => log.mark(item.line, "create"));
       created += 1;
       continue;
@@ -173,6 +174,7 @@ async function applyGroups(db: D1Database, companyId: string, actorId: string, v
     });
     plan.statements.push(...insertStatements(db, "route_stops", ["id", "route_id", "pdv_id", "order_index"], fresh));
     plan.statements.push(revisionStatement(db, route.id, "import", actorId));
+    plan.changes.push({ entity: "route", op: "update", id: route.id, before: active.map((stop) => stop.pdv_id), after: items.map((item) => item.pdv.id), wasDeleted: Boolean(route.deleted_at) });
     items.forEach((item) => log.mark(item.line, "update"));
     replaced += 1;
   }
