@@ -2,6 +2,7 @@
  * Núcleo comum da conferência: cada tipo de planilha vira um "plano" (problemas por linha e coluna, contagens e as instruções SQL
  * que gravariam). A prévia só calcula o plano; a confirmação calcula de novo e executa tudo numa única `batch()` do D1.
  */
+import type { CellValue, FieldMap, ImportChange } from "./import-changes";
 import { IMPORT_LIMITS, type ImportKind, type ImportRow } from "./import-domain";
 
 export type IssueSeverity = "error" | "warning";
@@ -26,6 +27,8 @@ export type Plan = {
   fileWarnings: string[];
   impact: RouteImpact[];
   classChanges: ClassChange[];
+  /** O que o lote faz, para poder desfazer depois. */
+  changes: ImportChange[];
   /** Resumo guardado junto do lote no histórico, quando as contagens não bastam. */
   batchNote?: string;
   promoters: PendingPromoter[];
@@ -33,7 +36,7 @@ export type Plan = {
   extra: Record<string, number>;
 };
 
-export const emptyPlan = (): Plan => ({ statements: [], fileWarnings: [], impact: [], classChanges: [], promoters: [], extra: {} });
+export const emptyPlan = (): Plan => ({ statements: [], fileWarnings: [], impact: [], classChanges: [], changes: [], promoters: [], extra: {} });
 
 export class PlanLog {
   readonly issues: ImportIssue[] = [];
@@ -68,6 +71,15 @@ export class PlanLog {
     }
     return { rows: rowCount, ...tally, warnings: this.issues.filter((issue) => issue.severity === "warning").length };
   }
+}
+
+/** Valores anteriores e novos só das colunas que o lote muda. */
+export function beforeAndAfter(current: object, changes: ReadonlyArray<readonly [string, unknown]>): { before: FieldMap; after: FieldMap } {
+  const row = current as Record<string, CellValue>;
+  return {
+    before: Object.fromEntries(changes.map(([column]) => [column, row[column]])),
+    after: Object.fromEntries(changes.map(([column, value]) => [column, value as CellValue])),
+  };
 }
 
 export function chunk<T>(items: readonly T[], size: number): T[][] {

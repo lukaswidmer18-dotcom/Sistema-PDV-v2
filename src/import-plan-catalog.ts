@@ -1,6 +1,6 @@
 /** Planos de Regiões e Produtos (ticket 27, itens 7 e 10): chave natural, atualiza só o que veio preenchido, nunca exclui. */
 import { codeKey, parseDecimal, parseSituation, textKey } from "./import-domain";
-import { emptyPlan, insertStatements, loadRegionsByKey, rejectRepeatedKeys, type Plan, type PlanInput } from "./import-plan";
+import { beforeAndAfter, emptyPlan, insertStatements, loadRegionsByKey, rejectRepeatedKeys, type Plan, type PlanInput } from "./import-plan";
 import { isValidTimeZone } from "./visit-domain";
 
 const DEFAULT_TIME_ZONE = "America/Sao_Paulo";
@@ -23,10 +23,13 @@ export async function planRegions({ db, companyId, rows, log }: PlanInput): Prom
     if (timeZone && !isValidTimeZone(timeZone)) { log.error(row.line, "Fuso", "Fuso horário inválido: use um nome como America/Sao_Paulo", timeZone); continue; }
     const current = existing.get(textKey(name));
     if (!current) {
-      creates.push([crypto.randomUUID(), companyId, name, timeZone || DEFAULT_TIME_ZONE]);
+      const id = crypto.randomUUID();
+      creates.push([id, companyId, name, timeZone || DEFAULT_TIME_ZONE]);
+      plan.changes.push({ entity: "region", op: "create", id });
       log.mark(row.line, "create");
     } else if (timeZone && timeZone !== current.time_zone) {
       plan.statements.push(db.prepare("UPDATE regions SET time_zone=?1 WHERE id=?2 AND company_id=?3").bind(timeZone, current.id, companyId));
+      plan.changes.push({ entity: "region", op: "update", id: current.id, before: { time_zone: current.time_zone }, after: { time_zone: timeZone } });
       log.mark(row.line, "update");
     } else log.mark(row.line, "unchanged");
   }
@@ -57,7 +60,9 @@ export async function planProducts({ db, companyId, rows, log }: PlanInput): Pro
     const current = existing.get(codeKey(codigo));
     if (!current) {
       if (!nome) { log.error(row.line, "Nome", "Informe o Nome para criar o Produto"); continue; }
-      creates.push([crypto.randomUUID(), companyId, nome, marca, codigo, price.value, status.value ?? 1]);
+      const id = crypto.randomUUID();
+      creates.push([id, companyId, nome, marca, codigo, price.value, status.value ?? 1]);
+      plan.changes.push({ entity: "product", op: "create", id });
       log.mark(row.line, "create");
       continue;
     }
@@ -69,6 +74,7 @@ export async function planProducts({ db, companyId, rows, log }: PlanInput): Pro
     if (!changes.length) { log.mark(row.line, "unchanged"); continue; }
     plan.statements.push(db.prepare(`UPDATE products SET ${changes.map(([column], index) => `${column}=?${index + 1}`).join(",")} WHERE id=?${changes.length + 1} AND company_id=?${changes.length + 2}`)
       .bind(...changes.map(([, value]) => value), current.id, companyId));
+    plan.changes.push({ entity: "product", op: "update", id: current.id, ...beforeAndAfter(current, changes) });
     log.mark(row.line, "update");
   }
   plan.statements.push(...insertStatements(db, "products", ["id", "company_id", "name", "brand", "sku", "suggested_price", "active"], creates));

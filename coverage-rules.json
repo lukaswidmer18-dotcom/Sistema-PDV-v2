@@ -160,6 +160,11 @@
     { "file": "src/import-plan-pdvs.ts", "area": "Importação de planilhas" },
     { "file": "src/import-plan-promoters.ts", "area": "Importação de planilhas" },
     { "file": "src/import-plan-routes.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-changes.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-undo.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-undo-plan.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-undo-records.ts", "area": "Importação de planilhas" },
+    { "file": "src/import-undo-routes.ts", "area": "Importação de planilhas" },
     { "file": "src/pdv-coordinates.ts", "area": "Importação de planilhas" },
 
     { "file": "src/scheduled-jobs.ts", "area": "Rotinas agendadas e retenção" },

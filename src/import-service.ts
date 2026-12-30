@@ -2,6 +2,8 @@
  * Prévia e gravação da carga por planilha (ticket 27, itens 10 e 11). A prévia só lê; a confirmação recalcula o plano com o
  * estado atual do banco e grava tudo numa única `batch()` do D1 (atômica), junto com o registro do lote.
  */
+import { changeStatements, type ImportChange } from "./import-changes";
+import { undoStates, type UndoState, type UndoneSummary } from "./import-undo";
 import { IMPORT_LIMITS, IMPORT_SPECS, exampleRowLines, extractRows, mapHeaders, type ImportGrid, type ImportKind } from "./import-domain";
 import { PlanLog, chunk, emptyPlan, type ClassChange, type ImportCounts, type ImportIssue, type Plan, type PlanActor, type RouteImpact } from "./import-plan";
 import { planProducts, planRegions } from "./import-plan-catalog";
@@ -142,8 +144,9 @@ export async function commitImport(scope: ImportScope, input: ImportInput, optio
   const batchRow = db.prepare(`INSERT INTO import_batches (id,company_id,kind,file_name,created_by,created_by_name,support_master_id,row_count,created_count,updated_count,unchanged_count,error_count,warning_count,note)
     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)`)
     .bind(options.batchId, companyId, input.kind, input.fileName.slice(0, 200), actor.id, actor.name.slice(0, 120), actor.supportMasterId, counts.rows, counts.create, counts.update, counts.unchanged, counts.errorRows, counts.warnings, plan.batchNote ?? null);
+  const changes: ImportChange[] = [...plan.changes, ...users.map((user): ImportChange => ({ entity: "user", op: "create", id: user.id }))];
   try {
-    await db.batch([...plan.statements, ...userStatements, batchRow]);
+    await db.batch([...plan.statements, ...userStatements, batchRow, ...changeStatements(db, companyId, options.batchId, changes)]);
   } catch (error) {
     const raced = await existingBatch(db, companyId, options.batchId);
     if (raced?.status === "completed") return alreadyApplied(raced);
@@ -154,12 +157,14 @@ export async function commitImport(scope: ImportScope, input: ImportInput, optio
   return { ...base, batchId: options.batchId, credentials: users.map((user) => ({ line: user.promoter.line, name: user.promoter.name, username: user.promoter.username, temporaryPassword: user.password })) };
 }
 
-export type BatchSummary = { id: string; kind: ImportKind; kindLabel: string; fileName: string; createdByName: string; support: boolean; createdAt: string; status: string; note: string | null; counts: Omit<ImportCounts, "rows"> & { rows: number } };
+export type BatchSummary = { id: string; kind: ImportKind; kindLabel: string; fileName: string; createdByName: string; support: boolean; createdAt: string; status: string; note: string | null; counts: Omit<ImportCounts, "rows"> & { rows: number }; undo: UndoState; undone: UndoneSummary | null };
 
 export async function listImportBatches(db: D1Database, companyId: string): Promise<BatchSummary[]> {
   const rows = await db.prepare(`SELECT id,kind,file_name,created_by_name,support_master_id,row_count,created_count,updated_count,unchanged_count,error_count,warning_count,status,note,created_at
     FROM import_batches WHERE company_id=?1 ORDER BY created_at DESC,id LIMIT 50`).bind(companyId).all<{ id: string; kind: ImportKind; file_name: string; created_by_name: string; support_master_id: string | null; row_count: number; created_count: number; updated_count: number; unchanged_count: number; error_count: number; warning_count: number; status: string; note: string | null; created_at: string }>();
+  const states = await undoStates(db, companyId, rows.results.map((row) => ({ id: row.id, status: row.status, createdAt: row.created_at })));
   return rows.results.map((row) => ({
+    undo: states.get(row.id)?.undo ?? { allowed: false, reason: null }, undone: states.get(row.id)?.undone ?? null,
     id: row.id, kind: row.kind, kindLabel: IMPORT_SPECS[row.kind]?.label ?? row.kind, fileName: row.file_name, createdByName: row.created_by_name, support: Boolean(row.support_master_id), createdAt: row.created_at, status: row.status, note: row.note,
     counts: { rows: row.row_count, create: row.created_count, update: row.updated_count, unchanged: row.unchanged_count, errorRows: row.error_count, warnings: row.warning_count },
   }));

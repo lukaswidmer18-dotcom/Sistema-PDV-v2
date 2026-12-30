@@ -4,14 +4,11 @@ import { useBeforeUnloadGuard } from "./use-back-layer";
 import { IMPORT_LIMITS, IMPORT_ORDER, IMPORT_SPECS, sameAsText, type ImportGrid, type ImportKind } from "./import-domain";
 import { ApiError } from "./api-client";
 import { commitImport, describeImportError, downloadTemplate, listImports, previewImport, readChosenFile, type BatchSummary, type CommitResult, type PreviewResult } from "./import-client";
+import { ImportHistory } from "./import-history";
 import { CredentialsPanel, PreviewPanel, ResultPanel } from "./import-results";
 import "./import-screen.css";
 
 type Loaded = { fileName: string; grid: ImportGrid };
-
-function formatWhen(value: string) {
-  return new Date(`${value.replace(" ", "T")}Z`).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-}
 
 export function ImportScreen() {
   const [kind, setKind] = useState<ImportKind>("regions");
@@ -69,7 +66,7 @@ export function ImportScreen() {
   const canSave = Boolean(preview?.canCommit) && busy === "" && (!needsConfirmation || confirmImpact);
   return <section className="import-page">
     <header className="import-header"><p className="eyebrow">Configuração</p><h1><FileSpreadsheet aria-hidden="true" /> Importar planilhas</h1>
-      <p>Carga inicial dos cadastros por planilha (.xlsx ou CSV). Siga a ordem abaixo: cada etapa depende da anterior. A conferência vem antes e nada é gravado até você confirmar. Reenviar a mesma planilha não duplica, e a importação nunca exclui nem apaga por célula vazia.</p></header>
+      <p>Carga inicial dos cadastros por planilha (.xlsx ou CSV). Siga a ordem abaixo: cada etapa depende da anterior. A conferência vem antes e nada é gravado até você confirmar. Reenviar a mesma planilha não duplica, e a importação nunca exclui nem apaga por célula vazia. A última de cada cadastro pode ser desfeita por 7 dias.</p></header>
     <nav className="import-steps" aria-label="Ordem da carga">{IMPORT_ORDER.map((item, index) => <button key={item} type="button" className={item === kind ? "active" : ""} aria-current={item === kind ? "step" : undefined} onClick={() => reset(item)}><span>{index + 1}</span>{IMPORT_SPECS[item].label}</button>)}</nav>
     <section className="import-panel">
       <div className="import-panel-head"><div><p className="eyebrow">Etapa {IMPORT_ORDER.indexOf(kind) + 1} de {IMPORT_ORDER.length}</p><h2>{spec.label}</h2></div></div>
@@ -91,12 +88,6 @@ export function ImportScreen() {
         {preview.counts.errorRows && preview.canCommit ? <small>As linhas com erro ficam de fora; as válidas são gravadas.</small> : null}</div>
     </> : null}
     {result ? <ResultPanel result={result} /> : null}
-    <section className="import-panel" aria-label="Importações anteriores">
-      <div className="import-panel-head"><div><p className="eyebrow">Histórico</p><h2>Importações</h2></div></div>
-      {history === null ? <p className="import-note">Carregando…</p> : history.length === 0 ? <p className="import-note">Nenhuma importação gravada ainda.</p> :
-        <div className="import-table-wrap"><table><thead><tr><th>Quando</th><th>Planilha</th><th>Arquivo</th><th>Por</th><th>Novos</th><th>Atualizados</th><th>Sem mudança</th><th>Erros</th></tr></thead><tbody>
-          {history.map((batch) => <tr key={batch.id}><td>{formatWhen(batch.createdAt)}</td><td>{batch.kindLabel}</td><td>{batch.fileName}{batch.note ? <><br /><small>{batch.note}</small></> : null}</td><td>{batch.createdByName}{batch.support ? " (suporte)" : ""}</td><td>{batch.counts.create}</td><td>{batch.counts.update}</td><td>{batch.counts.unchanged}</td><td>{batch.counts.errorRows}</td></tr>)}
-        </tbody></table></div>}
-    </section>
+    <ImportHistory history={history} onUndone={async () => { setPreview(null); setResult(null); setLoaded(null); batchId.current = null; if (input.current) input.current.value = ""; await loadHistory(); }} onError={setError} />
   </section>;
 }

@@ -4,6 +4,7 @@
  *  GET  /imports          histórico dos lotes da Empresa e os limites (só Admin)
  *  POST /imports/preview  confere a planilha linha a linha SEM gravar (corpo: kind, fileName, headers, rows)
  *  POST /imports/commit   confere de novo e grava tudo numa única transação (mesmo corpo + batchId UUID, confirmImpact opcional)
+ *  POST /imports/:id/undo desfaz o último lote do cadastro, por até 7 dias (só Admin)
  *
  * O navegador lê o .xlsx/CSV e envia só a grade de texto; o servidor interpreta e revalida tudo. A Empresa vem só da sessão.
  * Vive em arquivo próprio e recebe a autenticação por injeção, como photo-routes.ts.
@@ -13,6 +14,7 @@ import type { Context } from "hono";
 import { routeBuildRefusal } from "./route-builder-policy";
 import { IMPORT_LIMITS, IMPORT_ORDER, IMPORT_SPECS, checkGridShape, isImportKind, type ImportGrid, type ImportKind } from "./import-domain";
 import { ImportError, commitImport, listImportBatches, previewImport, type ImportDeps, type ImportScope } from "./import-service";
+import { UndoError, loadBatchKind, undoImport } from "./import-undo";
 import { readJsonObject } from "./json-body";
 
 export type ImportEnv = { Bindings: object; Variables: { companyDb?: D1Database } };
@@ -23,6 +25,9 @@ export interface ImportRouteDeps<E extends ImportEnv> extends ImportDeps {
   operationDatabase: (c: Context<E>) => D1Database;
   controlDatabase: (c: Context<E>) => D1Database;
   roleIsAdmin: (role: never) => boolean;
+  syncUserAccess: (c: Context<E>, userId: string) => Promise<void>;
+  recordDeactivation: (c: Context<E>, actor: ImportActor, user: { id: string; name: string }) => Promise<void>;
+  refreshRepetitions: (db: D1Database, companyId: string, promoterIds: readonly string[], actorId: string) => Promise<void>;
 }
 
 const PRIVATE_HEADERS = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" } as const;
@@ -61,6 +66,7 @@ export function createImportRoutes<E extends ImportEnv>(deps: ImportRouteDeps<E>
   }
 
   function fail(c: Context<E>, error: unknown) {
+    if (error instanceof UndoError) return c.json({ error: error.message, code: error.code }, error.status, PRIVATE_HEADERS);
     if (error instanceof ImportError) return c.json({ error: error.message, code: error.code, ...error.details }, error.status, PRIVATE_HEADERS);
     console.error("import.unexpected_failure", { reason: error instanceof Error ? error.message.slice(0, 300) : "erro desconhecido" });
     return c.json({ error: "Não foi possível processar a planilha. Tente de novo" }, 500, PRIVATE_HEADERS);
@@ -97,6 +103,29 @@ export function createImportRoutes<E extends ImportEnv>(deps: ImportRouteDeps<E>
     if (typeof batchId !== "string" || !UUID.test(batchId)) return c.json({ error: "Identificador da importação inválido" }, 400, PRIVATE_HEADERS);
     try {
       return c.json(await commitImport(auth.scope, input, { batchId: batchId.toLowerCase(), confirmImpact: input.body.confirmImpact === true }, deps), 200, PRIVATE_HEADERS);
+    } catch (error) { return fail(c, error); }
+  });
+
+  routes.post("/imports/:id/undo", async (c) => {
+    const auth = await authorize(c);
+    if (auth instanceof Response) return auth;
+    const batchId = c.req.param("id").toLowerCase();
+    const { db, companyId, actor } = auth.scope;
+    try {
+      const kind = await loadBatchKind(db, companyId, batchId);
+      // Excluir usuário é só do Admin (mesma regra da tela de Usuários).
+      if (kind === "promoters" && auth.actor.role !== "admin") return c.json({ error: "Somente Admin pode desfazer a importação de Promotores" }, 403, PRIVATE_HEADERS);
+      // Desfazer Rotas mexe em Rota: vale a mesma regra de quem as monta.
+      if (kind === "routes") {
+        const refusal = await routeBuildRefusal(db, auth.actor);
+        if (refusal) return c.json(refusal, 403, PRIVATE_HEADERS);
+      }
+      const result = await undoImport(auth.scope, batchId, {
+        syncUserAccess: (userId) => deps.syncUserAccess(c, userId),
+        recordDeactivation: (user) => deps.recordDeactivation(c, auth.actor, user),
+        refreshRepetitions: (promoterIds) => deps.refreshRepetitions(db, companyId, promoterIds, actor.id),
+      });
+      return c.json(result, 200, PRIVATE_HEADERS);
     } catch (error) { return fail(c, error); }
   });
 

@@ -1,6 +1,6 @@
 /** Plano de PDVs (ticket 27, itens 7 e 10): chave Clifor, atualiza só o preenchido, Região inexistente é erro, nunca exclui. */
 import { BRAZIL_STATES, codeKey, insideBrazil, parseDecimal, parseSituation, textKey } from "./import-domain";
-import { emptyPlan, insertStatements, loadRegionsByKey, rejectRepeatedKeys, selectIn, type Plan, type PlanInput } from "./import-plan";
+import { beforeAndAfter, emptyPlan, insertStatements, loadRegionsByKey, rejectRepeatedKeys, selectIn, type Plan, type PlanInput } from "./import-plan";
 import { roundCoordinate } from "./pdv-coordinates";
 import { revisionStatements } from "./route-revisions";
 import { localDateInTimeZone, validateCoordinates } from "./visit-domain";
@@ -44,6 +44,7 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
   const creates: unknown[][] = [];
   const sensitive: Array<{ line: number; pdv: PdvRow; moves: boolean }> = [];
   const reactivated: string[] = [];
+  const removedByPdv = new Map<string, number>();
   let withoutRegion = 0;
   let withoutCoordinates = 0;
 
@@ -81,7 +82,9 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
       if (!nome) { fail("Nome", "Informe o Nome para criar o PDV"); continue; }
       if (!region) { log.warn(row.line, "Região", "PDV sem Região: só o Admin vai vê-lo até receber uma"); withoutRegion += 1; }
       if (!coordinates) withoutCoordinates += 1;
-      creates.push([crypto.randomUUID(), companyId, nome, clifor, region?.id ?? null, endereco, bairro, municipio, state, coordinates?.latitude ?? null, coordinates?.longitude ?? null, status.value ?? 1, pdvClass ?? "C"]);
+      const id = crypto.randomUUID();
+      creates.push([id, companyId, nome, clifor, region?.id ?? null, endereco, bairro, municipio, state, coordinates?.latitude ?? null, coordinates?.longitude ?? null, status.value ?? 1, pdvClass ?? "C"]);
+      plan.changes.push({ entity: "pdv", op: "create", id });
       log.mark(row.line, "create");
       continue;
     }
@@ -105,6 +108,7 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
     if (status.value === 1 && current.active === 0) reactivated.push(current.id);
     plan.statements.push(db.prepare(`UPDATE pdvs SET ${changes.map(([column], index) => `${column}=?${index + 1}`).join(",")} WHERE id=?${changes.length + 1} AND company_id=?${changes.length + 2}`)
       .bind(...changes.map(([, value]) => value), current.id, companyId));
+    plan.changes.push({ entity: "pdv", op: "update", id: current.id, ...beforeAndAfter(current, changes) });
     log.mark(row.line, "update");
   }
 
@@ -124,12 +128,14 @@ export async function planPdvs({ db, companyId, actor, rows, now, log }: PlanInp
       revisions.push({ routeIds: own.map((stop) => stop.route_id), source: item.moves ? "region_transfer" : "pdv_deactivated" });
       const reason = item.moves ? "mudança de Região" : "PDV desativado";
       log.warn(item.line, item.moves ? "Região" : "Situação", `${own.length} parada(s) de Rota de hoje em diante: ${item.moves ? "serão removidas das Rotas" : "ficam nas Rotas, mas o PDV inativo sai do app"} (${reason}). Exige confirmação`);
+      if (item.moves) removedByPdv.set(item.pdv.id, own.length);
       if (item.moves) removals.push(...own.map((stop) => db.prepare(`UPDATE route_stops SET removed_at=datetime('now'),removed_by=?2,removal_reason='region_transfer',removed_order_index=order_index,order_index=-(rowid+1000000)
         WHERE id=?1 AND route_id IN (SELECT id FROM routes WHERE company_id=?3) AND removed_at IS NULL`).bind(stop.stop_id, actor.id, companyId)));
     }
     // As paradas saem antes de a Região mudar: o gatilho de integridade exige Promotor e PDV na mesma Região.
     plan.statements.unshift(...removals);
   }
+  plan.changes = plan.changes.map((change) => (change.entity === "pdv" && change.op === "update" && removedByPdv.has(change.id) ? { ...change, removedStops: removedByPdv.get(change.id) } : change));
   plan.statements.push(...insertStatements(db, "pdvs", ["id", "company_id", "name", "clifor", "region_id", "address", "neighborhood", "city", "state", "latitude", "longitude", "active", "pdv_class"], creates));
   // Uma revisão por Rota: a primeira origem registrada vale (troca de Região antes de desativação antes de reativação).
   const revised = new Set<string>();

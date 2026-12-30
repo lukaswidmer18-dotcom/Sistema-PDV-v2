@@ -46,6 +46,7 @@ export async function planProductPdvs({ db, companyId, rows, log }: PlanInput): 
       if (!linked.has(pair)) { log.mark(row.line, "unchanged"); continue; }
       if (withHistory.has(pair)) { log.error(row.line, "Ação", "Este vínculo já tem Validade, Ruptura ou Preço registrados em Visitas e não pode ser desfeito. Desative o Produto em vez de desvincular"); continue; }
       plan.statements.push(db.prepare("DELETE FROM product_pdvs WHERE product_id=?1 AND pdv_id=?2").bind(product.id, pdv.id));
+      plan.changes.push({ entity: "link", op: "remove", pdvId: pdv.id, productId: product.id });
       log.mark(row.line, "update");
       continue;
     }
@@ -53,6 +54,7 @@ export async function planProductPdvs({ db, companyId, rows, log }: PlanInput): 
     if (!pdv.active) { log.error(row.line, "Clifor", `PDV "${clifor}" está inativo`, clifor); continue; }
     if (!product.active) { log.error(row.line, "Código do Produto", `Produto "${codigo}" está inativo`, codigo); continue; }
     inserts.push([product.id, pdv.id]);
+    plan.changes.push({ entity: "link", op: "create", pdvId: pdv.id, productId: product.id });
     log.mark(row.line, "create");
   }
   plan.statements.push(...insertStatements(db, "product_pdvs", ["product_id", "pdv_id"], inserts));

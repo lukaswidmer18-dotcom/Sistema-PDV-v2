@@ -2,7 +2,7 @@
 
 Implementa o ticket 27 ("Integração com o sistema comercial e carga inicial dos cadastros") na fase 1: o Admin da Empresa carrega Regiões, Produtos, PDVs, vínculos Produto-PDV, Promotores e Rotas por planilha (`.xlsx` ou CSV), com conferência antes de gravar. A integração automática com o sistema comercial continua fora (depende da tarefa 28).
 
-Tela: Admin, menu Configuração, "Importar planilhas". API: `GET /api/imports`, `POST /api/imports/preview`, `POST /api/imports/commit` (`src/import-routes.ts`). Migration: `db/migrations/0027_import_batches.sql`.
+Tela: Admin, menu Configuração, "Importar planilhas". API: `GET /api/imports`, `POST /api/imports/preview`, `POST /api/imports/commit`, `POST /api/imports/:id/undo` (`src/import-routes.ts`). Migrations: `db/migrations/0027_import_batches.sql` e `0060_import_undo.sql`.
 
 ## Procedimento do Admin
 
@@ -15,6 +15,25 @@ Tela: Admin, menu Configuração, "Importar planilhas". API: `GET /api/imports`,
 7. Clique em **Gravar**. A gravação é uma só transação: ou grava tudo, ou nada.
 8. **Promotores**: a lista das senhas provisórias aparece **uma única vez** (copiar ou baixar CSV uma vez). Envie as senhas e apague o arquivo baixado. A senha vale 7 dias e uma entrada. Quem perder a senha: "Redefinir senha" em Usuários. O servidor guarda só o hash; a senha não vai para log, histórico nem auditoria.
 9. O histórico "Importações" lista quem importou, quando, o arquivo (só o nome) e as contagens.
+
+## Desfazer a última importação
+
+Na coluna "Desfazer" do histórico. Vale para o **último lote de cada cadastro**, por **7 dias**; desfazer o último não libera o anterior. Lote gravado antes da migration 0060 não tem dados para desfazer. Só o Admin. Admin Terceiro desfaz os cadastros que pode importar, menos Promotores (excluir usuário é só do Admin); em Rotas, precisa da mesma liberação de quem monta Rota.
+
+| O que o lote fez | O que o desfazer faz |
+|---|---|
+| Criou e ninguém usou | Exclui |
+| Criou e já tem uso (Visita, Rota, vínculo, Jornada, transporte configurado; Promotor que já entrou, mesmo sem trocar a senha) | Desativa, nunca apaga. Região com PDV ou usuário ativo e Promotor com Jornada aberta continuam ativos |
+| Atualizou | Volta ao valor anterior só nos campos que ninguém mudou depois (latitude e longitude voltam juntas) |
+| Vinculou ou desvinculou Produto e PDV | Desfaz, menos vínculo que já tem registro em Visita |
+| Criou ou trocou Rota | Volta à lista anterior (ou apaga a Rota criada), só de hoje em diante. Rota mexida depois ou com Visita no PDV que sairia não muda |
+
+O que não voltou aparece na linha do lote, com o motivo.
+
+**Limites:**
+
+- Paradas de Rota retiradas porque o lote de PDVs trocou a Região **não voltam**; refaça em Rotas. E a Região do PDV não volta enquanto ele estiver em Rota de hoje em diante.
+- Rota restaurada ou apagada pelo desfazer conta como exceção da Repetição. Para devolvê-la à grade, use "Voltar à repetição".
 
 Reenviar a mesma planilha não duplica nada e não cria lote ("Sem mudança" em todas as linhas).
 
@@ -74,11 +93,10 @@ O arquivo é lido **no navegador do Admin**; só a grade de texto vai ao servido
 
 ## Auditoria e privacidade
 
-`import_batches` (por Empresa) guarda: id, tipo, nome do arquivo, quem importou (id e nome no momento), `support_master_id` quando foi o Master em sessão de suporte, contagens (linhas, novos, atualizados, sem mudança, linhas com erro, avisos), status (`completed` ou `failed`), observação curta e data. **Não guarda a planilha, valores de célula nem senhas.** Não há "valores anteriores" para desfazer (ver abaixo). Na sessão de suporte, o middleware já registra a requisição na auditoria do Master.
+`import_batches` (por Empresa) guarda: id, tipo, nome do arquivo, quem importou (id e nome no momento), `support_master_id` quando foi o Master em sessão de suporte, contagens (linhas, novos, atualizados, sem mudança, linhas com erro, avisos), status (`completed` ou `failed`), observação curta e data. **Não guarda a planilha nem senhas.** Para o desfazer, `import_batch_changes` guarda os ids criados e os valores anteriores e novos só dos campos mudados; essas linhas vencidas (mais de 7 dias) são apagadas na importação seguinte. `import_batch_undos` guarda quem desfez, quando, as contagens e o que não voltou. Na sessão de suporte, o middleware já registra a requisição na auditoria do Master.
 
 ## O que a primeira versão NÃO faz
 
-- **Desfazer por lote** (ticket 27, item 12): não implementado. Por isso o lote não guarda valores anteriores. O Time Travel do D1 segue como emergência técnica, fora da tela.
 - **Geocodificação** de PDV que só traz endereço (fila de 1 por segundo, "aguardando coordenada"): não implementada. A conferência avisa quantos PDVs novos ficam sem coordenada; o Admin digita latitude e longitude na tela de PDVs.
 - **Classe do PDV**: a coluna grava A, B ou C (maiúscula ou minúscula). Célula vazia cria o PDV com C e nunca muda a Classe de um PDV que já existe. A conferência lista quem muda de Classe antes de gravar, e o histórico do lote guarda quantos mudaram. Valor fora de A, B e C é erro só daquela linha.
 - **Baixar o cadastro atual** no layout do modelo para editar e reimportar: não implementado.
