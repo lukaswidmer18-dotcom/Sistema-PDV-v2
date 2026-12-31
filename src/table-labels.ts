@@ -19,8 +19,14 @@ export function cellLabels(headers: HeaderCell[], cellSpans: number[]): string[]
   });
 }
 
+/** Linha com os nomes das colunas: a última do cabeçalho, pulando as de filtro (column-head.tsx). */
+export function headerRowIndex(rowClasses: readonly string[]): number {
+  return rowClasses.map((name) => !name.split(" ").includes("column-extra-row")).lastIndexOf(true);
+}
+
 function labelTable(table: HTMLTableElement): void {
-  const head = table.tHead?.rows[table.tHead.rows.length - 1];
+  const rows = Array.from(table.tHead?.rows ?? []);
+  const head = rows[headerRowIndex(rows.map((row) => row.className))];
   if (!head) return;
   const headers = Array.from(head.cells, (cell) => ({ text: cell.textContent ?? "", span: cell.colSpan }));
   for (const body of Array.from(table.tBodies)) {

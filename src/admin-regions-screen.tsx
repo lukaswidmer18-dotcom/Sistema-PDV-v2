@@ -4,9 +4,13 @@ import { requestJson } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { ExportButtons } from "./export-buttons";
 import { Plus } from "lucide-react";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnView } from "./use-column-view";
+import { REGION_COLUMNS } from "./region-columns";
 
 export function RegionsScreen() {
   const [rows, setRows] = useState<Region[]>([]);
+  const view = useColumnView(rows, REGION_COLUMNS);
   const [name, setName] = useState("");
   const [timeZone, setTimeZone] = useState("America/Sao_Paulo");
   const [error, setError] = useState("");
@@ -58,18 +62,13 @@ export function RegionsScreen() {
         </button>
       </form>
       <ErrorNotice error={error} />
-      <ExportButtons report="regions" query="" disabled={!rows.length} />
+      <ExportButtons report="regions" query={view.query} disabled={!rows.length} />
       <div className="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th>Região</th>
-              <th>Fuso horário</th>
-              <th>Status</th>
-            </tr>
-          </thead>
+          <ColumnHead columns={REGION_COLUMNS} state={view.state} onFilter={view.setFilter} onSort={view.toggleSort} />
           <tbody>
-            {rows.map((row) => (
+            {!view.rows.length && view.active ? <ColumnEmptyRow span={REGION_COLUMNS.length} active onClear={view.clear} message="" /> : null}
+            {view.rows.map((row) => (
               <tr key={row.id}>
                 <td>{row.name}</td>
                 <td>{row.time_zone}</td>
@@ -82,6 +81,7 @@ export function RegionsScreen() {
           <EmptyState title="Nenhuma Região" description="Cadastre uma Região antes de vincular Promotores, Supervisores e PDVs." />
         ) : null}
       </div>
+      <TableFooter label="Páginas de Regiões" active={view.active} onClear={view.clear} page={view.page} hasMore={view.hasMore} loading={false} onPage={view.goToPage} />
     </section>
   );
 }

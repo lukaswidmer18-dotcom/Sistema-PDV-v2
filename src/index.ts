@@ -55,7 +55,12 @@ import { createSecurityLogRoutes } from "./security-log-routes";
 import { parseListPage } from "./list-page";
 import { parseVisitListFilters } from "./visit-list-filters";
 import { loadVisitList } from "./visit-list-service";
-import { loadPdvs, loadProducts, loadUsers } from "./cadastro-lists";
+import { columnViewOfList, loadPdvs, loadProducts, loadUsers } from "./cadastro-lists";
+import { PDV_COLUMNS, PRODUCT_COLUMNS, USER_COLUMNS } from "./cadastro-columns";
+import { HISTORY_SCAN_MAX, hasColumnView, readColumnView, viewPage } from "./column-view";
+import { GPS_ACCESS_COLUMNS } from "./audit-columns";
+import { VISIT_COLUMNS } from "./visit-columns";
+import { loadVisitColumnPage } from "./visit-list-view";
 import { createExportRoutes } from "./export-routes";
 import { createAuditRoutes } from "./audit-routes";
 import { loadVisitPhotoCounts } from "./visit-photo-counts";
@@ -970,7 +975,8 @@ app.get("/users", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const paging = parseListPage((name) => c.req.query(name));
   if (!paging.ok) return bad(c, paging.error);
-  const { rows: users, ...meta } = await loadUsers(operationDatabase(c), actor.company_id, paging.request);
+  const view = readColumnView((name) => c.req.query(name), USER_COLUMNS);
+  const { rows: users, ...meta } = await columnViewOfList((request) => loadUsers(operationDatabase(c), actor.company_id, request), USER_COLUMNS, view, paging.request);
   const pending = users.length ? await pendingPromoterIds(operationDatabase(c), actor.company_id, ["promotor", "promotor_terceiro"]) : new Set<string>();
   return c.json({ users: users.map((user) => ({ ...user, consent_pending: pending.has(user.id) })), ...meta });
 });
@@ -1141,7 +1147,8 @@ app.get("/pdvs", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const paging = parseListPage((name) => c.req.query(name));
   if (!paging.ok) return bad(c, paging.error);
-  const { rows: pdvs, ...meta } = await loadPdvs(operationDatabase(c), actor.company_id, paging.request);
+  const view = readColumnView((name) => c.req.query(name), PDV_COLUMNS);
+  const { rows: pdvs, ...meta } = await columnViewOfList((request) => loadPdvs(operationDatabase(c), actor.company_id, request), PDV_COLUMNS, view, paging.request);
   return c.json({ pdvs, ...meta });
 });
 app.post("/pdvs", async (c) => {
@@ -1285,7 +1292,8 @@ app.get("/products", async (c) => {
   if (!roleIsAdmin(actor.role)) return c.json({ error: "Sem permissão" }, 403);
   const paging = parseListPage((name) => c.req.query(name));
   if (!paging.ok) return bad(c, paging.error);
-  const { rows: products, ...meta } = await loadProducts(operationDatabase(c), actor.company_id, paging.request);
+  const view = readColumnView((name) => c.req.query(name), PRODUCT_COLUMNS);
+  const { rows: products, ...meta } = await columnViewOfList((request) => loadProducts(operationDatabase(c), actor.company_id, request), PRODUCT_COLUMNS, view, paging.request);
   return c.json({ products, ...meta });
 });
 app.post("/products", async (c) => {
@@ -1619,17 +1627,19 @@ app.get("/gps/access-log", async (c) => {
   const pageSize = Number(c.req.query("pageSize") ?? 25);
   if (!Number.isInteger(page) || page < 1 || page > 100_000) return bad(c, "Página inválida");
   if (!Number.isInteger(pageSize) || pageSize < 10 || pageSize > 100) return bad(c, "Tamanho da página deve ficar entre 10 e 100");
-  const { items, hasMore } = await listLocationAccess(operationDatabase(c), actor.company_id, { page, pageSize });
+  const view = readColumnView((name) => c.req.query(name), GPS_ACCESS_COLUMNS);
+  const filtering = hasColumnView(view);
+  const { items, hasMore } = await listLocationAccess(operationDatabase(c), actor.company_id, filtering ? { page: 1, pageSize: HISTORY_SCAN_MAX } : { page, pageSize });
   // Sessão de suporte: mostra o usuário do Master (base de controle) em vez do Admin cujo id a sessão usa.
   const masterIds = [...new Set(items.map((item) => parseAccessContext(item.context).supportMasterId).filter((id): id is string => Boolean(id)))];
   const masters = await loadMasterNames(c, masterIds);
-  return c.json({
-    items: items.map(({ context, ...item }) => {
-      const parsed = parseAccessContext(context);
-      return { ...item, context, via_support: Boolean(parsed.supportMasterId), support_master_id: parsed.supportMasterId, support_master_name: parsed.supportMasterId ? masters.get(parsed.supportMasterId) ?? null : null };
-    }),
-    page, pageSize, hasMore,
+  const listed = items.map(({ context, ...item }) => {
+    const parsed = parseAccessContext(context);
+    return { ...item, context, via_support: Boolean(parsed.supportMasterId), support_master_id: parsed.supportMasterId, support_master_name: parsed.supportMasterId ? masters.get(parsed.supportMasterId) ?? null : null };
   });
+  if (!filtering) return c.json({ items: listed, page, pageSize, hasMore });
+  const { rows, ...meta } = viewPage(listed, GPS_ACCESS_COLUMNS, view, page, pageSize, hasMore);
+  return c.json({ items: rows, ...meta });
 });
 
 app.post("/routes", async (c) => {
@@ -1722,9 +1732,15 @@ app.get("/visits", async (c) => {
   if (!filtering.ok) return bad(c, filtering.error);
   // Paradas sem Visita (pendencias-e-paineis, ticket 15): só no painel, paginado, e quando a Situação pedida as inclui.
   const withStops = page !== null && !own && c.req.query("missedStops") === "1" && ["", "NOT_ATTENDED"].includes(filtering.value.status);
+  const listQuery = { companyId: actor.company_id, viewerId: actor.id, scope: own ? "own" as const : supervisor ? "region" as const : "company" as const, filters: filtering.value, withStops, showLocation };
+  const view = readColumnView((name) => c.req.query(name), VISIT_COLUMNS);
+  // Filtro por coluna e ordem pelo título são da tela Visitas do painel.
+  if (page !== null && !own && hasColumnView(view)) {
+    const found = await loadVisitColumnPage(operationDatabase(c), listQuery, view, page, pageSize);
+    return c.json({ visits: found.rows, page, pageSize, hasMore: found.hasMore, truncated: found.truncated });
+  }
   const { rows: visits, hasMore } = await loadVisitList(operationDatabase(c), {
-    companyId: actor.company_id, viewerId: actor.id, scope: own ? "own" : supervisor ? "region" : "company", filters: filtering.value,
-    window: page === null ? null : { offset: (page - 1) * pageSize, size: pageSize }, withStops, showLocation,
+    ...listQuery, window: page === null ? null : { offset: (page - 1) * pageSize, size: pageSize },
   });
   // A conta de fotos é só da lista do painel; parada sem Visita não tem foto.
   const counted = page !== null && !own

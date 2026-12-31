@@ -259,3 +259,15 @@ describe("GET /api/content/prices: paginação", () => {
     expect(second.json.hasMore).toBe(false);
   });
 });
+
+describe("GET /api/content/prices: filtro por coluna (ticket 30)", () => {
+  it("filtra pela situação e pelas diferenças calculadas depois da consulta", async () => {
+    const v = visit({ promoter: "ana", pdv: "p1", daysAgo: 1 });
+    price({ visit: v, product: "pr1", pdv: "p1", price: 10, competitor: "Rival", competitorPrice: 12 });
+    price({ visit: v, product: "pr3", pdv: "p1", price: 5 });
+    const products = async (query: Record<string, string>) => rowsOf(await get(admin.token, { view: "records", ...query })).map((row) => row.product);
+    expect(await products({ "f.band": "none" })).toEqual(["Arroz"]);
+    expect(await products({ "f.competitorDifference": ">0" })).toEqual(["Biscoito"]);
+    expect(await products({ csort: "competitor", cdir: "asc" })).toEqual(["Biscoito", "Arroz"]);
+  });
+});

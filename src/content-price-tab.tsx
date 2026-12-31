@@ -14,7 +14,7 @@ import { shownDate, useContentReport } from "./use-content-report";
 
 type Row = Record<string, string | number | null>;
 type Report = {
-  generatedAt: string; page: number; hasMore: boolean; view: PriceView;
+  generatedAt: string; page: number; hasMore: boolean; truncated?: boolean; view: PriceView;
   totals: { records: number; within: number; above: number; below: number; none: number; pdvs: number; products: number };
   columns: Array<{ key: string; label: string }>; rows: Row[];
 };
@@ -83,6 +83,7 @@ export function ContentPriceTab({ options }: { options: ContentOptions }) {
       <div className="table-wrap">
         {report || loading ? (
           <ContentReportTable
+            view={report?.view ?? filters.view} control={state.columns}
             columns={report?.columns ?? []} rows={report?.rows ?? []} sortable={PRICE_SORTS[report?.view ?? filters.view].keys}
             sort={filters.sort} dir={filters.dir} onSort={state.sortBy} renderCell={cell} loading={loading} loadingLabel="Carregando Preço"
             empty={{ title: "Nenhum preço no período", description: "Nenhuma Visita com pesquisa de preço neste período e com estes filtros." }}
@@ -92,7 +93,7 @@ export function ContentPriceTab({ options }: { options: ContentOptions }) {
           />
         ) : null}
       </div>
-      {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
+      {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} control={state.columns} truncated={report.truncated} /> : null}
     </VisitDetailSwap>
   );
 }

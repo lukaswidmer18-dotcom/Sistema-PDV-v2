@@ -3,7 +3,9 @@
  * com as colunas, os filtros e o escopo da tela. Coordenada, senha e identificador interno nunca vão para o arquivo.
  */
 import { roleLabels } from "./app-types";
-import { loadPdvs, loadProducts, loadUsers } from "./cadastro-lists";
+import { columnViewOfList, loadPdvs, loadProducts, loadUsers } from "./cadastro-lists";
+import { PDV_COLUMNS, PRODUCT_COLUMNS, USER_COLUMNS } from "./cadastro-columns";
+import { applyColumns, columnViewLabel, readColumnView, type Column, type ColumnViewState } from "./column-view";
 import { pendingPromoterIds } from "./consent-term";
 import { EXPORT_MAX_ROWS, type ExportPayload, type ExportRow } from "./export-domain";
 import type { ExportResult, ExportScope } from "./export-visits";
@@ -13,6 +15,8 @@ import { pendingSources } from "./pending-service";
 import { reviewReasonLabel } from "./review-reason-label";
 import { listReviewFlags, type ReviewState } from "./review-queue";
 import { listJustifications } from "./stop-justification";
+import { REGION_COLUMNS } from "./region-columns";
+import { JUSTIFICATION_COLUMNS } from "./justification-columns";
 import { JUSTIFICATION_STATES, justificationStateLabel, type JustificationState } from "./stop-justification-rules";
 
 type Provider = (db: D1Database, scope: ExportScope, query: URLSearchParams) => Promise<ExportResult>;
@@ -35,12 +39,25 @@ function searchRequest(query: URLSearchParams): ListPageRequest {
 }
 
 const searchFilters = (request: ListPageRequest): ExportPayload["filters"] => [["Busca", request.query || "Nenhuma"], ["Escopo", "Empresa inteira"]];
+/** O filtro por coluna e a ordem da tela, lidos da mesma query da lista. */
+const viewOf = <Row>(query: URLSearchParams, list: readonly Column<Row>[]) => readColumnView((name) => query.get(name) ?? undefined, list);
+const columnFilters = <Row>(view: ColumnViewState, list: readonly Column<Row>[]): ExportPayload["filters"] => {
+  const label = columnViewLabel(view, list);
+  return label ? [["Colunas", label]] : [];
+};
+/** A coluna Região filtra pelo identificador: o arquivo e o registro de exportação levam o nome. */
+async function withRegionNames<Row>(db: D1Database, companyId: string, list: readonly Column<Row>[]): Promise<Column<Row>[]> {
+  const found = await db.prepare("SELECT id,name FROM regions WHERE company_id=?1").bind(companyId).all<{ id: string; name: string }>();
+  const options = found.results.map((region) => ({ value: region.id, label: region.name }));
+  return list.map((column) => (column.key === "region" ? { ...column, options } : column));
+}
 const activeLabel = (active: number) => (active ? "Ativo" : "Inativo");
-const passed = (result: object) => "hasMore" in result && Boolean(result.hasMore);
+const passed = (result: object) => ("hasMore" in result && Boolean(result.hasMore)) || ("truncated" in result && Boolean(result.truncated));
 
 const users: Provider = async (db, scope, query) => {
   const request = searchRequest(query);
-  const result = await loadUsers(db, scope.companyId, request);
+  const view = viewOf(query, USER_COLUMNS);
+  const result = await columnViewOfList((page) => loadUsers(db, scope.companyId, page), USER_COLUMNS, view, request);
   if (passed(result)) return TOO_MANY;
   const pending = await pendingPromoterIds(db, scope.companyId, ["promotor", "promotor_terceiro"]);
   return {
@@ -54,13 +71,14 @@ const users: Provider = async (db, scope, query) => {
       status: activeLabel(user.active),
       term: user.active && pending.has(user.id) ? "Pendente" : "",
     })),
-    filters: searchFilters(request),
+    filters: [...searchFilters(request), ...columnFilters(view, await withRegionNames(db, scope.companyId, USER_COLUMNS))],
   };
 };
 
 const pdvs: Provider = async (db, scope, query) => {
   const request = searchRequest(query);
-  const result = await loadPdvs(db, scope.companyId, request);
+  const view = viewOf(query, PDV_COLUMNS);
+  const result = await columnViewOfList((page) => loadPdvs(db, scope.companyId, page), PDV_COLUMNS, view, request);
   if (passed(result)) return TOO_MANY;
   return {
     ok: true,
@@ -73,13 +91,14 @@ const pdvs: Provider = async (db, scope, query) => {
       pdvClass: pdv.pdv_class ?? "C",
       status: activeLabel(pdv.active),
     })),
-    filters: searchFilters(request),
+    filters: [...searchFilters(request), ...columnFilters(view, await withRegionNames(db, scope.companyId, PDV_COLUMNS))],
   };
 };
 
 const products: Provider = async (db, scope, query) => {
   const request = searchRequest(query);
-  const result = await loadProducts(db, scope.companyId, request);
+  const view = viewOf(query, PRODUCT_COLUMNS);
+  const result = await columnViewOfList((page) => loadProducts(db, scope.companyId, page), PRODUCT_COLUMNS, view, request);
   if (passed(result)) return TOO_MANY;
   return {
     ok: true,
@@ -87,19 +106,20 @@ const products: Provider = async (db, scope, query) => {
     rows: result.rows.map((product): ExportRow => ({
       name: product.name, brand: product.brand ?? "", sku: product.sku ?? "", suggested: product.suggested_price, status: activeLabel(product.active),
     })),
-    filters: searchFilters(request),
+    filters: [...searchFilters(request), ...columnFilters(view, PRODUCT_COLUMNS)],
   };
 };
 
-const regions: Provider = async (db, scope) => {
+const regions: Provider = async (db, scope, query) => {
   const rows = await db.prepare("SELECT name,time_zone,active FROM regions WHERE company_id=?1 ORDER BY name LIMIT ?2")
     .bind(scope.companyId, EXPORT_MAX_ROWS + 1).all<{ name: string; time_zone: string; active: number }>();
   if (rows.results.length > EXPORT_MAX_ROWS) return TOO_MANY;
+  const view = viewOf(query, REGION_COLUMNS);
   return {
     ok: true,
     columns: columns(["region", "Região"], ["timeZone", "Fuso horário"], ["status", "Status"]),
-    rows: rows.results.map((region): ExportRow => ({ region: region.name, timeZone: region.time_zone, status: region.active ? "Ativa" : "Inativa" })),
-    filters: [["Escopo", "Empresa inteira"]],
+    rows: applyColumns(rows.results, REGION_COLUMNS, view).map((region): ExportRow => ({ region: region.name, timeZone: region.time_zone, status: region.active ? "Ativa" : "Inativa" })),
+    filters: [["Escopo", "Empresa inteira"], ...columnFilters(view, REGION_COLUMNS)],
   };
 };
 
@@ -109,10 +129,11 @@ const justifications: Provider = async (db, scope, query) => {
   const state = (wanted as JustificationState | null) ?? undefined;
   const found = await listJustifications(db, scope.companyId, { regionId: scope.regionId ?? undefined, state, limit: EXPORT_MAX_ROWS + 1 });
   if (found.length > EXPORT_MAX_ROWS) return TOO_MANY;
+  const view = viewOf(query, JUSTIFICATION_COLUMNS);
   return {
     ok: true,
     columns: columns(["promoter", "Promotor"], ["pdv", "PDV"], ["clifor", "Clifor"], ["day", "Rota"], ["note", "Motivo"], ["state", "Situação"], ["reviewer", "Decidida por"], ["decidedAt", "Decidida em"], ["decisionNote", "Nota da decisão"]),
-    rows: found.map((item): ExportRow => ({
+    rows: applyColumns(found, JUSTIFICATION_COLUMNS, view).map((item): ExportRow => ({
       promoter: item.promoterName,
       pdv: item.pdvName,
       clifor: item.clifor,
@@ -123,7 +144,7 @@ const justifications: Provider = async (db, scope, query) => {
       decidedAt: item.decidedAt,
       decisionNote: item.decisionNote ?? "",
     })),
-    filters: [["Situação", state ? justificationStateLabel[state] : "Todas"], ["Escopo", await scopeLabel(db, scope)]],
+    filters: [["Situação", state ? justificationStateLabel[state] : "Todas"], ["Escopo", await scopeLabel(db, scope)], ...columnFilters(view, JUSTIFICATION_COLUMNS)],
   };
 };
 

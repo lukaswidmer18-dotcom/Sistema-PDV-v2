@@ -243,3 +243,37 @@ describe("GET /api/content/*: escopo e contrato", () => {
     expect(result.headers.get("cache-control")).toBe("private, no-store");
   });
 });
+
+describe("GET /api/content/boxes: filtro por coluna (ticket 30)", () => {
+  beforeEach(() => {
+    visit({ promoter: "ana", pdv: "p1", boxes: 4, day: "2026-12-02" });
+    visit({ promoter: "ana", pdv: "p3", boxes: 1, day: "2026-12-03", status: "INCOMPLETE" });
+    visit({ promoter: "bia", pdv: "p2", boxes: 9, day: "2026-12-04" });
+  });
+  const days = (result: { json: { rows: Array<{ day: string }> } }) => result.json.rows.map((row) => row.day);
+
+  it("filtra por qualquer coluna sem mexer nos totais do recorte", async () => {
+    const result = await get(admin.token, { view: "visits", "f.promoter": "ana", "f.boxes": ">2" });
+    expect(days(result)).toEqual(["2026-12-02"]);
+    expect(result.json).toMatchObject({ page: 1, hasMore: false, truncated: false });
+    expect(result.json.totals.boxes).toBe(14);
+    expect(days(await get(admin.token, { view: "visits", "f.situation": "INCOMPLETE" }))).toEqual(["2026-12-03"]);
+    expect((await get(admin.token, { "f.name": "bia" })).json.rows.map((row: { id: string }) => row.id)).toEqual(["bia"]);
+  });
+
+  it("ordena por coluna que o relatório não ordenava no banco", async () => {
+    const result = await get(admin.token, { view: "visits", csort: "clifor", cdir: "asc" });
+    expect(result.json.rows.map((row: { clifor: string }) => row.clifor)).toEqual(["111", "222", "333"]);
+  });
+
+  it("o Supervisor continua só na Região dele", async () => {
+    expect((await get(supervisor.token, { view: "visits", "f.promoter": "bia" })).json.rows).toEqual([]);
+  });
+
+  it("a exportação sai com o mesmo recorte", async () => {
+    const res = await h.request("/api/exports", { method: "POST", token: admin.token, body: { report: "boxes", format: "xlsx", query: new URLSearchParams({ ...period, view: "visits", "f.promoter": "ana", csort: "boxes", cdir: "asc" }).toString() } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json.rows.map((row: { boxes: number }) => row.boxes)).toEqual([1, 4]);
+    expect(res.json.filters).toContainEqual(["Colunas", "Promotor: ana · ordem: Caixas abertas crescente"]);
+  });
+});

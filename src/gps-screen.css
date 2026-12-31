@@ -22,7 +22,6 @@
 .gps-chip{display:inline-flex;align-items:center;min-height:24px;padding:2px 9px;border:1px solid var(--pdv-line);border-radius:999px;font-size:.72rem;font-weight:800}
 .gps-chip.is-fresh{background:var(--pdv-success-bg)}
 .gps-chip.is-stale{background:var(--pdv-disabled-bg)}
-.gps-more{margin:12px 0 0;text-align:center}
 .gps-pager{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:10px;font-size:.82rem}
 .gps-empty-row{margin:10px 0 0;color:var(--pdv-ink-soft);font-size:.85rem}
 .gps-privacy{margin:22px 0 0;line-height:1.5}

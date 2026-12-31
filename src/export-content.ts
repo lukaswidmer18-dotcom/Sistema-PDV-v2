@@ -2,6 +2,8 @@
  * Linhas da exportação dos relatórios de Conteúdo (spec pendencias-e-paineis, ticket 08): os mesmos filtros, visão, ordem e
  * escopo da tela, sem paginação. Sai só o que a tabela mostra; identificador interno não vai para o arquivo.
  */
+import { applyColumns, columnViewLabel, readColumnView } from "./column-view";
+import { contentColumns, type ContentRow } from "./content-columns";
 import { parsePriceFilters, PRICE_BAND_LABELS, type PriceBand } from "./content-price-domain";
 import { loadPriceReport } from "./content-price-service";
 import { parseContentFilters, type ContentFilters } from "./content-report-domain";
@@ -67,6 +69,11 @@ export const contentExporter = (report: ContentReportKey) => async (db: D1Databa
   if (missing) return { ok: false, status: 404, error: missing };
   const result = await definition.load(db, contentScope, filters as never);
   if (result.hasMore) return { ok: false, status: 413, error: `A exportação passa de ${EXPORT_MAX_ROWS.toLocaleString("pt-BR")} linhas. Reduza o período ou os filtros.` };
-  const rows = result.rows.map((row): ExportRow => Object.fromEntries(result.columns.map(({ key }) => [key, (row as ExportRow)[key] ?? null])));
-  return { ok: true, columns: result.columns, rows, filters: await filterLabels(db, contentScope, filters) };
+  const columnDefinitions = contentColumns(filters.view, result.columns);
+  const view = readColumnView((name) => query.get(name) ?? undefined, columnDefinitions);
+  const shownColumns = columnViewLabel(view, columnDefinitions);
+  const listed = applyColumns(result.rows as ContentRow[], columnDefinitions, view);
+  const rows = listed.map((row): ExportRow => Object.fromEntries(result.columns.map(({ key }) => [key, (row as ExportRow)[key] ?? null])));
+  const labels = await filterLabels(db, contentScope, filters);
+  return { ok: true, columns: result.columns, rows, filters: shownColumns ? [...labels, ["Colunas", shownColumns]] : labels };
 };

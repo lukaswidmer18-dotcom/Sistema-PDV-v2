@@ -10,6 +10,8 @@ export interface PagedList<T> {
   readonly hasMore: boolean;
   readonly loading: boolean;
   readonly error: string;
+  /** O filtro por coluna olhou só parte das linhas (teto do servidor). */
+  readonly truncated: boolean;
   /** Texto digitado na busca (a consulta só sai depois de uma pausa na digitação). */
   readonly search: string;
   /** Texto que já foi para o servidor; vazio quando não há busca ativa. */
@@ -27,8 +29,10 @@ export interface PagedList<T> {
  * (`pdvs`, `users`, `products`...). Uma resposta atrasada de busca ou página anterior nunca sobrescreve a atual,
  * e a página que ficou vazia (último registro da última página desativado ou apagado) recua uma página.
  */
-export function usePagedList<T>(path: string, key: string, pageSize: number = LIST_PAGE_DEFAULT_SIZE): PagedList<T> {
+export function usePagedList<T>(path: string, key: string, pageSize: number = LIST_PAGE_DEFAULT_SIZE, columns: string = ""): PagedList<T> {
   const [page, setPage] = useState(1);
+  const [seenColumns, setSeenColumns] = useState(columns);
+  const [truncated, setTruncated] = useState(false);
   const [search, setSearchText] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [rows, setRows] = useState<readonly T[]>([]);
@@ -37,6 +41,12 @@ export function usePagedList<T>(path: string, key: string, pageSize: number = LI
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
   const appliedRef = useRef("");
+
+  // Filtro ou ordem de coluna novos voltam para a página 1 antes de pedir ao servidor.
+  if (seenColumns !== columns) {
+    setSeenColumns(columns);
+    setPage(1);
+  }
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -52,7 +62,7 @@ export function usePagedList<T>(path: string, key: string, pageSize: number = LI
   useEffect(() => {
     let current = true;
     setLoading(true);
-    requestJson<Record<string, unknown> & { hasMore?: boolean }>(listPageUrl(path, { page, pageSize, query: appliedSearch }))
+    requestJson<Record<string, unknown> & { hasMore?: boolean; truncated?: boolean }>(`${listPageUrl(path, { page, pageSize, query: appliedSearch })}${columns ? `&${columns}` : ""}`)
       .then((data) => {
         if (!current) return;
         const list = Array.isArray(data[key]) ? (data[key] as T[]) : [];
@@ -62,6 +72,7 @@ export function usePagedList<T>(path: string, key: string, pageSize: number = LI
         }
         setRows(list);
         setHasMore(Boolean(data.hasMore));
+        setTruncated(Boolean(data.truncated));
         setError("");
       })
       .catch((cause: unknown) => {
@@ -77,7 +88,7 @@ export function usePagedList<T>(path: string, key: string, pageSize: number = LI
     return () => {
       current = false;
     };
-  }, [path, key, pageSize, page, appliedSearch, version]);
+  }, [path, key, pageSize, page, appliedSearch, columns, version]);
 
   const goToPage = useCallback((target: number) => setPage(Math.max(1, target)), []);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
@@ -89,5 +100,5 @@ export function usePagedList<T>(path: string, key: string, pageSize: number = LI
     setPage(1);
     setVersion((value) => value + 1);
   }, []);
-  return { rows, page, hasMore, loading, error, search, appliedSearch, setSearch: setSearchText, goToPage, reload, showMatching };
+  return { rows, page, hasMore, loading, error, truncated, search, appliedSearch, setSearch: setSearchText, goToPage, reload, showMatching };
 }

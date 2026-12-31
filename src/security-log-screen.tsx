@@ -5,6 +5,9 @@ import { roleLabels, type Role } from "./app-types";
 import { actorLabel, EVENT_HELP, EVENT_LABELS, EVENT_TYPES, eventTone, formatDbDateTime, pageCount, surfaceLabel } from "./security-log-model";
 import type { AccessPage, EventPage } from "./security-log";
 import { ExportsPanel, PositionAccessPanel } from "./audit-tabs";
+import { SECURITY_EVENT_COLUMNS, USER_ACCESS_COLUMNS } from "./audit-columns";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnState } from "./use-column-view";
 import "./security-log-screen.css";
 
 type Tab = "events" | "access" | "position" | "exports";
@@ -31,19 +34,28 @@ function Pager({ page, total, pageSize, onPage, busy }: { page: number; total: n
 function EventsPanel() {
   const [type, setType] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<EventPage | null>(null);
+  const [data, setData] = useState<(EventPage & { truncated?: boolean }) | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const columns = useColumnState(300);
+  const filterColumn = (key: string, value: string) => {
+    columns.setFilter(key, value);
+    setPage(1);
+  };
+  const sortColumn = (key: string) => {
+    columns.toggleSort(key);
+    setPage(1);
+  };
   useEffect(() => {
     let current = true;
     setBusy(true);
     const query = new URLSearchParams({ page: String(page), ...(type ? { type } : {}) });
-    requestJson<EventPage>(`/api/security-log/events?${query}`)
+    requestJson<EventPage & { truncated?: boolean }>(`/api/security-log/events?${query}${columns.query ? `&${columns.query}` : ""}`)
       .then((result) => { if (current) { setData(result); setError(""); } })
       .catch((cause) => { if (current) setError(cause instanceof Error ? cause.message : "Não foi possível carregar o registro"); })
       .finally(() => { if (current) setBusy(false); });
     return () => { current = false; };
-  }, [page, type]);
+  }, [page, type, columns.query]);
   return (
     <section className="seclog-panel" aria-labelledby="seclog-events-title">
       <div className="seclog-panel-head">
@@ -57,12 +69,13 @@ function EventsPanel() {
       </div>
       <p className="seclog-help">O registro guarda quem, o quê e quando. Não guarda IP, senha nem código.</p>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
-      {data && data.events.length === 0 && !busy ? <p className="seclog-empty">Nenhum evento no período.</p> : null}
-      {data && data.events.length > 0 ? (
+      {data && data.events.length === 0 && !busy && !columns.touched ? <p className="seclog-empty">Nenhum evento no período.</p> : null}
+      {data && (data.events.length > 0 || columns.touched) ? (
         <div className="seclog-table-wrap">
           <table>
-            <thead><tr><th>Quando</th><th>Evento</th><th>Usuário</th><th>Por quem</th></tr></thead>
+            <ColumnHead columns={SECURITY_EVENT_COLUMNS} state={columns.state} onFilter={filterColumn} onSort={sortColumn} />
             <tbody>
+              {!data.events.length && !busy ? <ColumnEmptyRow span={SECURITY_EVENT_COLUMNS.length} active={columns.active} onClear={columns.clear} message="Nenhum evento no período." /> : null}
               {data.events.map((event) => {
                 const tone = eventTone(event.type);
                 return (
@@ -78,6 +91,7 @@ function EventsPanel() {
           </table>
         </div>
       ) : null}
+      <TableFooter label="Filtro de eventos" active={columns.active} onClear={columns.clear} page={1} hasMore={false} loading={busy} onPage={setPage} truncated={data?.truncated} />
       {data ? <Pager page={data.page} total={data.total} pageSize={data.pageSize} busy={busy} onPage={setPage} /> : null}
     </section>
   );
@@ -85,28 +99,38 @@ function EventsPanel() {
 
 function AccessPanel() {
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<AccessPage | null>(null);
+  const [data, setData] = useState<(AccessPage & { truncated?: boolean }) | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const columns = useColumnState(300);
+  const filterColumn = (key: string, value: string) => {
+    columns.setFilter(key, value);
+    setPage(1);
+  };
+  const sortColumn = (key: string) => {
+    columns.toggleSort(key);
+    setPage(1);
+  };
   useEffect(() => {
     let current = true;
     setBusy(true);
-    requestJson<AccessPage>(`/api/security-log/access?page=${page}`)
+    requestJson<AccessPage & { truncated?: boolean }>(`/api/security-log/access?page=${page}${columns.query ? `&${columns.query}` : ""}`)
       .then((result) => { if (current) { setData(result); setError(""); } })
       .catch((cause) => { if (current) setError(cause instanceof Error ? cause.message : "Não foi possível carregar os acessos"); })
       .finally(() => { if (current) setBusy(false); });
     return () => { current = false; };
-  }, [page]);
+  }, [page, columns.query]);
   return (
     <section className="seclog-panel" aria-labelledby="seclog-access-title">
       <div className="seclog-panel-head"><div><p className="eyebrow">Por usuário</p><h2 id="seclog-access-title">Primeiro e último acesso</h2></div></div>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
-      {data && data.users.length === 0 && !busy ? <p className="seclog-empty">Nenhum usuário nesta Empresa.</p> : null}
-      {data && data.users.length > 0 ? (
+      {data && data.users.length === 0 && !busy && !columns.touched ? <p className="seclog-empty">Nenhum usuário nesta Empresa.</p> : null}
+      {data && (data.users.length > 0 || columns.touched) ? (
         <div className="seclog-table-wrap">
           <table>
-            <thead><tr><th>Usuário</th><th>Perfil</th><th>Primeiro acesso</th><th>Último acesso</th></tr></thead>
+            <ColumnHead columns={USER_ACCESS_COLUMNS} state={columns.state} onFilter={filterColumn} onSort={sortColumn} />
             <tbody>
+              {!data.users.length && !busy ? <ColumnEmptyRow span={USER_ACCESS_COLUMNS.length} active={columns.active} onClear={columns.clear} message="Nenhum usuário nesta Empresa." /> : null}
               {data.users.map((user) => (
                 <tr key={user.userId}>
                   <td data-label="Usuário">{user.userName}{user.active ? null : <small>Desativado</small>}</td>
@@ -119,6 +143,7 @@ function AccessPanel() {
           </table>
         </div>
       ) : null}
+      <TableFooter label="Filtro de acessos" active={columns.active} onClear={columns.clear} page={1} hasMore={false} loading={busy} onPage={setPage} truncated={data?.truncated} />
       {data ? <Pager page={data.page} total={data.total} pageSize={data.pageSize} busy={busy} onPage={setPage} /> : null}
     </section>
   );

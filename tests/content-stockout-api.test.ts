@@ -231,3 +231,16 @@ describe("GET /api/content/stockouts: paginação", () => {
     expect(second.json.hasMore).toBe(false);
   });
 });
+
+describe("GET /api/content/stockouts: filtro por coluna (ticket 30)", () => {
+  it("filtra pelos Produtos e pela observação, montados depois da consulta", async () => {
+    const first = visit({ promoter: "ana", pdv: "p1" });
+    const second = visit({ promoter: "bia", pdv: "p2" });
+    stockout({ visit: first, product: "pr1", pdv: "p1", observation: "gôndola vazia" });
+    stockout({ visit: second, product: "pr3", pdv: "p2" });
+    const byProduct = await get(admin.token, { view: "records", "f.products": "arroz" });
+    expect(rowsOf(byProduct).map((row) => row.pdv)).toEqual(["Loja Norte"]);
+    expect(rowsOf(await get(admin.token, { view: "records", "f.observation": "gondola" })).map((row) => row.pdv)).toEqual(["Loja Centro"]);
+    expect(rowsOf(await get(admin.token, { view: "pdvs", "f.products": "1", "f.name": "centro" }))).toHaveLength(1);
+  });
+});

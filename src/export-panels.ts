@@ -2,6 +2,9 @@
  * Linhas da exportação de "PDVs em atraso" e do Desempenho (spec pendencias-e-paineis, ticket 08): os mesmos cálculos das
  * telas. Os dois relatórios da Diretoria saem só de caminhos agregados, que não selecionam Promotor nem PDV.
  */
+import { applyColumns, columnViewLabel, readColumnView, type Column } from "./column-view";
+import { OVERDUE_COLUMNS } from "./overdue-columns";
+import { PROMOTER_PERFORMANCE_COLUMNS, REGION_PERFORMANCE_COLUMNS, SCORE_PDV_COLUMNS, SCORE_REGION_COLUMNS } from "./performance-columns";
 import { EXPORT_MAX_ROWS, type ExportPayload, type ExportRow } from "./export-domain";
 import type { ExportResult, ExportScope } from "./export-visits";
 import { resolveOverdueFilters } from "./frequency-routes";
@@ -15,6 +18,13 @@ type Columns = NonNullable<ExportPayload["columns"]>;
 const columns = (...pairs: Array<[key: string, label: string]>): Columns => pairs.map(([key, label]) => ({ key, label }));
 const shown = (day: string) => day.split("-").reverse().join("/");
 const oneDecimal = (value: number) => Math.round(value * 10) / 10;
+/** O filtro por coluna e a ordem da tela, aplicados às linhas antes de virarem arquivo. */
+function columnCut<Row>(query: URLSearchParams, list: readonly Column<Row>[], rows: readonly Row[]): { rows: readonly Row[]; filters: ExportPayload["filters"] } {
+  const view = readColumnView((name) => query.get(name) ?? undefined, list);
+  const label = columnViewLabel(view, list);
+  return { rows: applyColumns(rows, list, view), filters: label ? [["Colunas", label]] : [] };
+}
+
 /** Como a tela: sem Nota e sem Cobertura são escritos por extenso, nunca como zero. */
 const scoreCell = (score: number | null | undefined) => (score === null || score === undefined ? "Sem nota" : oneDecimal(score));
 const coverageCell = (coverage: number | null) => coverage ?? "Sem dado";
@@ -34,7 +44,8 @@ const overdue: Provider = async (db, scope, query) => {
   const { filters, situation } = resolved;
   const { settings } = await loadFrequencySettings(db, scope.companyId);
   const pdvs = await evaluateActivePdvs(db, scope.companyId, settings, filters, { now });
-  const ranked = rankOverdue(situation === "all" ? pdvs : pdvs.filter((pdv) => pdv.status === "overdue"));
+  const cut = columnCut(query, OVERDUE_COLUMNS, rankOverdue(situation === "all" ? pdvs : pdvs.filter((pdv) => pdv.status === "overdue")));
+  const ranked = cut.rows;
   if (ranked.length > EXPORT_MAX_ROWS) return { ok: false, status: 413, error: `A exportação passa de ${EXPORT_MAX_ROWS.toLocaleString("pt-BR")} linhas. Reduza os filtros.` };
   const promoter = filters.promoterId
     ? await db.prepare("SELECT username FROM users WHERE id=?1 AND company_id=?2").bind(filters.promoterId, scope.companyId).first<{ username: string }>()
@@ -58,6 +69,7 @@ const overdue: Provider = async (db, scope, query) => {
       ["Classe", filters.pdvClass ?? "Todas"],
       ["Promotor", promoter?.username ?? "Todos"],
       ["Escopo", await scopeLabel(db, scope)],
+      ...cut.filters,
     ],
   };
 };
@@ -84,9 +96,9 @@ async function weightChangeNotice(db: D1Database, companyId: string, from: strin
 }
 
 type Summary = Awaited<ReturnType<typeof loadPerformance>>;
-type Table = { columns: Columns; rows: ExportRow[] };
+type Table = { columns: Columns; rows: ExportRow[]; filters: ExportPayload["filters"] };
 
-const performanceReport = (kind: "scoped" | "aggregate", table: (summary: Summary) => Table): Provider => async (db, scope, query) => {
+const performanceReport = (kind: "scoped" | "aggregate", table: (summary: Summary, query: URLSearchParams) => Table): Provider => async (db, scope, query) => {
   const from = query.get("from") ?? "";
   const to = query.get("to") ?? "";
   const problem = performancePeriodProblem(from, to);
@@ -95,10 +107,11 @@ const performanceReport = (kind: "scoped" | "aggregate", table: (summary: Summar
   const performanceScope: PerformanceScope = kind === "aggregate" ? { ...base, kind: "aggregate" }
     : scope.regionId ? { ...base, kind: "region", regionId: scope.regionId } : { ...base, kind: "company" };
   const summary = await loadPerformance(db, performanceScope);
+  const { filters, ...content } = table(summary, query);
   return {
     ok: true,
-    ...table(summary),
-    filters: [["Período", `${shown(from)} a ${shown(to)}`], ...(await weightChangeNotice(db, scope.companyId, from, to)), ["Escopo", await scopeLabel(db, scope)]],
+    ...content,
+    filters: [["Período", `${shown(from)} a ${shown(to)}`], ...(await weightChangeNotice(db, scope.companyId, from, to)), ["Escopo", await scopeLabel(db, scope)], ...filters],
   };
 };
 
@@ -109,44 +122,59 @@ type PromoterRow = {
 type ScoreRow = { name: string; clifor?: string | null; score: number | null; scoredVisits: number };
 type RegionRow = { name: string; score?: number | null; coverage: number | null; covered: number; planned: number; completed: number; boxes: number; incomplete: number };
 
-const promoterTable = (summary: Summary): Table => ({
-  columns: columns(["position", "Posição"], ["name", "Promotor"], ["rankScore", "Ranking"], ["score", "Nota média"], ["coverage", "Cobertura"], ["covered", "Paradas cobertas"], ["planned", "Paradas encerradas"], ["completed", "Visitas"], ["boxes", "Caixas"], ["incomplete", "Incompletas"], ["reason", "Motivo sem posição"]),
-  rows: (summary.promoters as unknown as PromoterRow[]).map((row) => ({
-    position: row.position ?? "Sem posição",
-    name: row.name,
-    rankScore: row.rankScore === null ? null : oneDecimal(row.rankScore),
-    score: scoreCell(row.score),
-    coverage: coverageCell(row.coverage),
-    covered: row.covered,
-    planned: row.planned,
-    completed: row.completed,
-    boxes: row.boxes,
-    incomplete: row.incomplete,
-    reason: row.position ? "" : row.noPositionReason,
-  })),
-});
+const promoterTable = (summary: Summary, query: URLSearchParams): Table => {
+  const cut = columnCut(query, PROMOTER_PERFORMANCE_COLUMNS, summary.promoters as unknown as PromoterRow[]);
+  return {
+    columns: columns(["position", "Posição"], ["name", "Promotor"], ["rankScore", "Ranking"], ["score", "Nota média"], ["coverage", "Cobertura"], ["covered", "Paradas cobertas"], ["planned", "Paradas encerradas"], ["completed", "Visitas"], ["boxes", "Caixas"], ["incomplete", "Incompletas"], ["reason", "Motivo sem posição"]),
+    rows: cut.rows.map((row) => ({
+      position: row.position ?? "Sem posição",
+      name: row.name,
+      rankScore: row.rankScore === null ? null : oneDecimal(row.rankScore),
+      score: scoreCell(row.score),
+      coverage: coverageCell(row.coverage),
+      covered: row.covered,
+      planned: row.planned,
+      completed: row.completed,
+      boxes: row.boxes,
+      incomplete: row.incomplete,
+      reason: row.position ? "" : row.noPositionReason,
+    })),
+    filters: cut.filters,
+  };
+};
 
 const scoreColumns = (...first: Array<[string, string]>) => columns(...first, ["score", "Nota média"], ["scoredVisits", "Visitas com nota"]);
 
-const pdvScoreTable = (summary: Summary): Table => ({
-  columns: scoreColumns(["pdv", "PDV"], ["clifor", "Clifor"]),
-  rows: (("scoreByPdv" in summary ? summary.scoreByPdv : []) as ScoreRow[]).map((row) => ({ pdv: row.name, clifor: row.clifor ?? "", score: scoreCell(row.score), scoredVisits: row.scoredVisits })),
-});
+const pdvScoreTable = (summary: Summary, query: URLSearchParams): Table => {
+  const cut = columnCut(query, SCORE_PDV_COLUMNS, ("scoreByPdv" in summary ? summary.scoreByPdv : []) as ScoreRow[]);
+  return {
+    columns: scoreColumns(["pdv", "PDV"], ["clifor", "Clifor"]),
+    rows: cut.rows.map((row) => ({ pdv: row.name, clifor: row.clifor ?? "", score: scoreCell(row.score), scoredVisits: row.scoredVisits })),
+    filters: cut.filters,
+  };
+};
 
-const regionScoreTable = (summary: Summary): Table => ({
-  columns: scoreColumns(["region", "Região"]),
-  rows: (("scoreByRegion" in summary ? summary.scoreByRegion : []) as ScoreRow[]).map((row) => ({ region: row.name, score: scoreCell(row.score), scoredVisits: row.scoredVisits })),
-});
+const regionScoreTable = (summary: Summary, query: URLSearchParams): Table => {
+  const cut = columnCut(query, SCORE_REGION_COLUMNS, ("scoreByRegion" in summary ? summary.scoreByRegion : []) as ScoreRow[]);
+  return {
+    columns: scoreColumns(["region", "Região"]),
+    rows: cut.rows.map((row) => ({ region: row.name, score: scoreCell(row.score), scoredVisits: row.scoredVisits })),
+    filters: cut.filters,
+  };
+};
 
 /** Tabela "Desempenho por Região" da Diretoria, com o total da Empresa no fim. Região pequena segue agrupada. */
-const regionTable = (summary: Summary): Table => {
+const regionTable = (summary: Summary, query: URLSearchParams): Table => {
   const aggregate = summary as unknown as { regions: RegionRow[]; otherRegions: (RegionRow & { regionCount: number }) | null; totals: RegionRow };
   const others = aggregate.otherRegions ? [{ ...aggregate.otherRegions, name: `Outras Regiões (${aggregate.otherRegions.regionCount})` }] : [];
+  // O total da Empresa fica fora do filtro: é o total, não uma Região.
+  const cut = columnCut(query, REGION_PERFORMANCE_COLUMNS, [...aggregate.regions, ...others]);
   return {
     columns: columns(["region", "Região"], ["score", "Nota média"], ["coverage", "Cobertura"], ["completed", "Visitas"], ["boxes", "Caixas"], ["incomplete", "Incompletas"]),
-    rows: [...aggregate.regions, ...others, { ...aggregate.totals, name: "Total da Empresa" }].map((row) => ({
+    rows: [...cut.rows, { ...aggregate.totals, name: "Total da Empresa" }].map((row) => ({
       region: row.name, score: scoreCell(row.score), coverage: coverageCell(row.coverage), completed: row.completed, boxes: row.boxes, incomplete: row.incomplete,
     })),
+    filters: cut.filters,
   };
 };
 

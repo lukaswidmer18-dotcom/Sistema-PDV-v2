@@ -25,6 +25,9 @@
 .seclog-pager { display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--pdv-ink-soft); font-size: .86rem; }
 @media (max-width: 760px) {
   .seclog-filters, .seclog-panel-head label, .seclog-panel-head select, .seclog-panel-head input { width: 100%; }
+}
+/* O mesmo corte dos filtros por coluna (column-head.css): acima dele o cabeçalho, com os campos, continua visível. */
+@media (max-width: 680px) {
   .seclog-table-wrap table, .seclog-table-wrap tbody { display: block; min-width: 0; }
   .seclog-table-wrap thead { display: none; }
   .seclog-table-wrap tr { display: grid; gap: 6px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--pdv-line-soft); border-radius: var(--pdv-r-md); }

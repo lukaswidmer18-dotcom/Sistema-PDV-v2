@@ -6,13 +6,17 @@ import { parseLatLng } from "./pdv-coordinates";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { CoordinatesField, PdvCoordinatesCell } from "./pdv-coordinates-field";
 import { Plus } from "lucide-react";
-import { ListPager, ListSearch } from "./list-pager";
+import { ListSearch } from "./list-pager";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnState } from "./use-column-view";
+import { PDV_COLUMNS } from "./cadastro-columns";
 import { ExportButtons } from "./export-buttons";
 import { usePagedList } from "./use-paged-list";
 
 export function PdvsScreen() {
   const { confirm, dialog } = useSystemConfirm();
-  const list = usePagedList<Pdv>("/api/pdvs", "pdvs");
+  const columns = useColumnState(300);
+  const list = usePagedList<Pdv>("/api/pdvs", "pdvs", undefined, columns.query);
   const rows = list.rows;
   const [regions, setRegions] = useState<Region[]>([]);
   const [form, setForm] = useState({
@@ -114,6 +118,8 @@ export function PdvsScreen() {
       setError(e instanceof Error ? e.message : "Erro ao desativar PDV");
     }
   }
+  const regionOptions = regions.map((region) => ({ value: region.id, label: region.name }));
+  const headColumns = PDV_COLUMNS.map((column) => (column.key === "region" ? { ...column, options: regionOptions } : column));
   return (
     <section className="panel data-panel">
       <PanelHeading eyebrow="Cadastros" title="PDVs" />
@@ -167,22 +173,12 @@ export function PdvsScreen() {
       </form>
       <ErrorNotice error={error || list.error} />
       <ListSearch label="Buscar PDV (nome, Clifor, cidade ou endereço)" value={list.search} onChange={list.setSearch} />
-      <ExportButtons report="pdvs" query={new URLSearchParams({ q: list.appliedSearch }).toString()} disabled={!rows.length} />
+      <ExportButtons report="pdvs" query={[new URLSearchParams({ q: list.appliedSearch }).toString(), columns.query].filter(Boolean).join("&")} disabled={!rows.length} />
       <div className="table-wrap pdv-table">
         <table>
-          <thead>
-            <tr>
-              <th>PDV</th>
-              <th>Clifor</th>
-              <th>Endereço</th>
-              <th>Coordenada</th>
-              <th>Região</th>
-              <th>Classe</th>
-              <th>Status</th>
-              <th />
-            </tr>
-          </thead>
+          <ColumnHead columns={headColumns} state={columns.state} onFilter={columns.setFilter} onSort={columns.toggleSort} />
           <tbody>
+            {!rows.length && !list.loading && columns.active ? <ColumnEmptyRow span={headColumns.length} active onClear={columns.clear} message="" /> : null}
             {rows.map((row) => (
               <tr key={row.id}>
                 <td data-label="PDV">{row.name}</td>
@@ -236,11 +232,11 @@ export function PdvsScreen() {
             ))}
           </tbody>
         </table>
-        {!rows.length && !list.loading ? (list.appliedSearch
+        {!rows.length && !list.loading && !columns.active ? (list.appliedSearch
           ? <EmptyState title="Nenhum PDV encontrado" description="Nenhum PDV combina com a busca." />
           : <EmptyState title="Nenhum PDV" description="Cadastre o primeiro ponto de venda." />) : null}
       </div>
-      <ListPager label="Páginas de PDVs" page={list.page} hasMore={list.hasMore} loading={list.loading} onPage={list.goToPage} />
+      <TableFooter label="Páginas de PDVs" active={columns.active} onClear={columns.clear} page={list.page} hasMore={list.hasMore} loading={list.loading} onPage={list.goToPage} truncated={list.truncated} />
       {dialog}
     </section>
   );

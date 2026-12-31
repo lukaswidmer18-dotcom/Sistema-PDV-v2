@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { requestJson } from "./app-helpers";
+import { useColumnState } from "./use-column-view";
 import { periodForShortcut, periodProblem, type ContentFilters, type PeriodShortcut, type ReportSpec } from "./content-report-domain";
 
 type Parsed<F> = { ok: true; value: F } | { ok: false; error: string };
@@ -40,6 +41,13 @@ export function useContentReport<F extends ContentFilters<string>, R>(config: Co
   const [report, setReport] = useState<R | null>(null);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
+  // Filtro por coluna (ticket 30): não vai para o endereço, e filtro novo volta para a primeira página.
+  const columns = useColumnState(300);
+  const [seenColumns, setSeenColumns] = useState(columns.query);
+  if (seenColumns !== columns.query) {
+    setSeenColumns(columns.query);
+    setFilters((previous) => (previous.page === 1 ? previous : { ...previous, page: 1 }));
+  }
   const { tab, endpoint, spec, toParams } = config;
 
   // O recorte vive no endereço: copiar o link e abrir de novo reabre a tela com os mesmos filtros.
@@ -54,12 +62,12 @@ export function useContentReport<F extends ContentFilters<string>, R>(config: Co
   useEffect(() => {
     let current = true;
     setLoading(true);
-    requestJson<R>(`${endpoint}?${new URLSearchParams({ from: filters.from, to: filters.to, ...Object.fromEntries(search) })}`)
+    requestJson<R>(`${endpoint}?${new URLSearchParams({ from: filters.from, to: filters.to, ...Object.fromEntries(search) })}${columns.query ? `&${columns.query}` : ""}`)
       .then((data) => { if (current) { setReport(data); setError(""); } })
-      .catch((cause) => { if (current) { setReport(null); setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório"); } })
+      .catch((cause) => { if (current) { if (!columns.query) setReport(null); setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório"); } })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [endpoint, filters, search, revision]);
+  }, [endpoint, filters, search, revision, columns.query]);
 
   /** Refaz a consulta com os mesmos filtros: uma Visita mudou pelo detalhe aberto. */
   function reload() {
@@ -67,6 +75,8 @@ export function useContentReport<F extends ContentFilters<string>, R>(config: Co
   }
 
   function change(patch: Partial<F>) {
+    // Outra visão tem outras colunas.
+    if (patch.view !== undefined && patch.view !== filters.view) columns.clear();
     setFilters((previous) => ({ ...previous, page: 1, ...patch }));
   }
 
@@ -98,7 +108,7 @@ export function useContentReport<F extends ContentFilters<string>, R>(config: Co
   }
 
   /** Os filtros da consulta em tela, para a exportação levar exatamente o mesmo recorte. */
-  const query = new URLSearchParams({ from: filters.from, to: filters.to, ...Object.fromEntries(search) }).toString();
+  const query = [new URLSearchParams({ from: filters.from, to: filters.to, ...Object.fromEntries(search) }).toString(), columns.query].filter(Boolean).join("&");
 
-  return { today, query, filters, draft, setDraft, error, setError, report, loading, reload, change, applyShortcut, submit, sortBy, switchView, goToPage };
+  return { today, query, columns, filters, draft, setDraft, error, setError, report, loading, reload, change, applyShortcut, submit, sortBy, switchView, goToPage };
 }

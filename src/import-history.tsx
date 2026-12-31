@@ -1,6 +1,21 @@
 import { useState } from "react";
 import { describeImportError, undoImport, type BatchSummary } from "./import-client";
 import { useSystemConfirm } from "./system-dialog";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnView } from "./use-column-view";
+import type { Column } from "./column-view";
+
+const COLUMNS: readonly Column<BatchSummary>[] = [
+  { key: "when", label: "Quando", kind: "instant", value: (batch) => batch.createdAt },
+  { key: "kind", label: "Planilha", kind: "text", value: (batch) => batch.kindLabel },
+  { key: "file", label: "Arquivo", kind: "text", value: (batch) => `${batch.fileName} ${batch.note ?? ""}` },
+  { key: "by", label: "Por", kind: "text", value: (batch) => `${batch.createdByName}${batch.support ? " (suporte)" : ""}` },
+  { key: "create", label: "Novos", kind: "number", value: (batch) => batch.counts.create },
+  { key: "update", label: "Atualizados", kind: "number", value: (batch) => batch.counts.update },
+  { key: "unchanged", label: "Sem mudança", kind: "number", value: (batch) => batch.counts.unchanged },
+  { key: "errors", label: "Erros", kind: "number", value: (batch) => batch.counts.errorRows },
+  { key: "undo", label: "Desfazer", kind: "choice", value: (batch) => (batch.undone ? "undone" : batch.undo.allowed ? "allowed" : "blocked"), options: [{ value: "allowed", label: "Pode desfazer" }, { value: "undone", label: "Desfeita" }, { value: "blocked", label: "Não pode" }] },
+];
 
 export function formatWhen(value: string) {
   return new Date(`${value.replace(" ", "T")}Z`).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -21,6 +36,7 @@ export function ImportHistory({ history, onUndone, onError }: Props) {
   const { confirm, dialog } = useSystemConfirm();
   const [undoing, setUndoing] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const view = useColumnView(history ?? [], COLUMNS);
 
   async function undo(batch: BatchSummary) {
     const accepted = await confirm({
@@ -42,12 +58,14 @@ export function ImportHistory({ history, onUndone, onError }: Props) {
     <div className="import-panel-head"><div><p className="eyebrow">Histórico</p><h2>Importações</h2></div></div>
     {warnings.map((message) => <p className="import-note" role="alert" key={message}>{message}</p>)}
     {history === null ? <p className="import-note">Carregando…</p> : history.length === 0 ? <p className="import-note">Nenhuma importação gravada ainda.</p> :
-      <div className="import-table-wrap"><table><thead><tr><th>Quando</th><th>Planilha</th><th>Arquivo</th><th>Por</th><th>Novos</th><th>Atualizados</th><th>Sem mudança</th><th>Erros</th><th>Desfazer</th></tr></thead><tbody>
-        {history.map((batch) => <tr key={batch.id}><td>{formatWhen(batch.createdAt)}</td><td>{batch.kindLabel}</td><td>{batch.fileName}{batch.note ? <><br /><small>{batch.note}</small></> : null}</td><td>{batch.createdByName}{batch.support ? " (suporte)" : ""}</td><td>{batch.counts.create}</td><td>{batch.counts.update}</td><td>{batch.counts.unchanged}</td><td>{batch.counts.errorRows}</td>
+      <><div className="import-table-wrap"><table><ColumnHead columns={COLUMNS} state={view.state} onFilter={view.setFilter} onSort={view.toggleSort} /><tbody>
+        {!view.rows.length && view.active ? <ColumnEmptyRow span={COLUMNS.length} active onClear={view.clear} message="" /> : null}
+        {view.rows.map((batch) => <tr key={batch.id}><td>{formatWhen(batch.createdAt)}</td><td>{batch.kindLabel}</td><td>{batch.fileName}{batch.note ? <><br /><small>{batch.note}</small></> : null}</td><td>{batch.createdByName}{batch.support ? " (suporte)" : ""}</td><td>{batch.counts.create}</td><td>{batch.counts.update}</td><td>{batch.counts.unchanged}</td><td>{batch.counts.errorRows}</td>
           <td className="import-undo">{batch.undone ? <UndoneCell undone={batch.undone} />
             : batch.undo.allowed ? <button className="ghost-button import-inline-button" type="button" disabled={undoing !== null} aria-label={`Desfazer importação de ${batch.kindLabel}: ${batch.fileName}`} onClick={() => void undo(batch)}>{undoing === batch.id ? "Desfazendo…" : "Desfazer"}</button>
               : <small>{batch.undo.reason ?? "—"}</small>}</td></tr>)}
-      </tbody></table></div>}
+      </tbody></table></div>
+      <TableFooter label="Páginas do histórico de importações" active={view.active} onClear={view.clear} page={view.page} hasMore={view.hasMore} loading={false} onPage={view.goToPage} /></>}
     {dialog}
   </section>;
 }

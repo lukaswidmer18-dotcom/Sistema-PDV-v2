@@ -1,8 +1,9 @@
 import { formatDate, visitStatusLabel } from "./app-helpers";
 import { Suspense, lazy, useState } from "react";
 import { EmptyState, VisitScorePanel } from "./app-shared";
-import { ListPager } from "./list-pager";
-import { localPage } from "./local-page";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnView } from "./use-column-view";
+import type { Column } from "./column-view";
 import { visitSendStatus } from "./queue-status";
 import { hasVisitFactPending } from "./offline-visit";
 import type { PromoterView } from "./use-promoter-app";
@@ -17,28 +18,40 @@ function sendColumn(view: PromoterView, visitId: string): string {
   return status.sent && outbox.problem ? "—" : status.label;
 }
 
+type HistoryVisit = PromoterView["history"][number];
+
+const STATUS_OPTIONS = ["IN_PROGRESS", "COMPLETED", "INCOMPLETE", "NOT_ATTENDED", "ANNULLED"]
+  .map((value) => ({ value, label: value === "ANNULLED" ? "Anulada" : visitStatusLabel(value) }));
+
+const reasonText = (visit: HistoryVisit) => (visit.annulled_at ? `Anulada: ${visit.annulment_reason ?? "sem motivo registrado"}` : visit.incomplete_reason || "—");
+
+/** Filtra e ordena no aparelho: vale sem conexão. Nota e Respostas são botões, não têm o que filtrar. */
+function historyColumns(view: PromoterView): Column<HistoryVisit>[] {
+  return [
+    { key: "pdv", label: "PDV", kind: "text", value: (visit) => visit.pdv_name },
+    { key: "date", label: "Data", kind: "instant", value: (visit) => visit.started_at },
+    { key: "status", label: "Status", kind: "choice", allLabel: "Todos", value: (visit) => (visit.annulled_at ? "ANNULLED" : visit.status), options: STATUS_OPTIONS },
+    { key: "send", label: "Envio", kind: "text", value: (visit) => sendColumn(view, visit.id) },
+    { key: "boxes", label: "Caixas", kind: "number", value: (visit) => visit.boxes_generated },
+    { key: "score", label: "Nota" },
+    { key: "answers", label: "Respostas" },
+    { key: "reason", label: "Motivo", kind: "text", value: reasonText },
+  ];
+}
+
 export function HistoryTab({ view }: { view: PromoterView }) {
   const { history, scoreVisitId, setScoreVisitId, online, loading, outbox } = view;
   const [answersVisitId, setAnswersVisitId] = useState<string | null>(null);
-  const [requestedPage, setRequestedPage] = useState(1);
-  const { rows, page, hasMore } = localPage(history, requestedPage);
+  const columns = historyColumns(view);
+  const table = useColumnView(history, columns);
+  const { rows } = table;
   return history.length ? (
     <section className="panel data-panel">
       <div className="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th>PDV</th>
-              <th>Data</th>
-              <th>Status</th>
-              <th>Envio</th>
-              <th>Caixas</th>
-              <th>Nota</th>
-              <th>Respostas</th>
-              <th>Motivo</th>
-            </tr>
-          </thead>
+          <ColumnHead columns={columns} state={table.state} onFilter={table.setFilter} onSort={table.toggleSort} />
           <tbody>
+            {!rows.length && table.active ? <ColumnEmptyRow span={columns.length} active onClear={table.clear} message="" /> : null}
             {rows.map((visit) => (
               <tr key={visit.id}>
                 <td>{visit.pdv_name}</td>
@@ -74,13 +87,13 @@ export function HistoryTab({ view }: { view: PromoterView }) {
                     "—"
                   )}
                 </td>
-                <td>{visit.annulled_at ? `Anulada: ${visit.annulment_reason ?? "sem motivo registrado"}` : visit.incomplete_reason || "—"}</td>
+                <td>{reasonText(visit)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <ListPager page={page} hasMore={hasMore} loading={false} onPage={setRequestedPage} label="Páginas do histórico" />
+      <TableFooter label="Páginas do histórico" active={table.active} onClear={table.clear} page={table.page} hasMore={table.hasMore} loading={false} onPage={table.goToPage} />
       {answersVisitId && online && rows.some((visit) => visit.id === answersVisitId) ? (
         <Suspense fallback={<div className="visits-table-skeleton" aria-label="Carregando respostas"><span className="skeleton-line" /></div>}>
           <VisitPhotosPanel visitId={answersVisitId} />

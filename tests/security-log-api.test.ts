@@ -252,3 +252,30 @@ describe("Registro de segurança: guarda de 12 meses", () => {
     expect(rows("SELECT * FROM login_attempts")).toEqual([]);
   });
 });
+
+describe("Registro de segurança: filtro por coluna (ticket 30)", () => {
+  const add = (id: string, type: string, userName: string, actorName: string | null, minutes: number) =>
+    h.control.sqlite.prepare("INSERT INTO security_events(id,company_id,user_id,user_name,event_type,actor_kind,actor_id,actor_name,occurred_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run(id, h.companyId, id, userName, type, actorName ? "user" : null, actorName ? admin.id : null, actorName, minutesAgo(minutes));
+
+  beforeEach(() => {
+    for (let index = 0; index < 12; index += 1) add(`e${index}`, "password_reset", `Pessoa ${index}`, "Ana Admin", 10 + index);
+    add("lock", "account_locked", "Zé da Silva", null, 1);
+  });
+
+  it("filtra a lista toda e conta só o que passou", async () => {
+    const found = await events(admin.token, { "f.user": "ze da", pageSize: "10" });
+    expect(found.events.map((event) => event.id)).toEqual(["lock"]);
+    expect(found).toMatchObject({ total: 1, page: 1 });
+    expect((await events(admin.token, { "f.type": "password_reset", pageSize: "10", page: "2" })).events).toHaveLength(2);
+    expect((await events(admin.token, { "f.actor": "sistema" })).total).toBe(1);
+    expect((await events(admin.token, { type: "password_reset", csort: "user", cdir: "desc", pageSize: "10" })).events[0]!.userName).toBe("Pessoa 11");
+  });
+
+  it("vale para Acessos", async () => {
+    h.addUser({ role: "supervisor", username: "Sara Supervisora" });
+    const res = await h.request("/api/security-log/access", { token: admin.token, query: { "f.role": "supervisor" } });
+    expect(res.json.users.map((user: { userName: string }) => user.userName)).toEqual(["Sara Supervisora"]);
+    expect(res.json.total).toBe(1);
+  });
+});

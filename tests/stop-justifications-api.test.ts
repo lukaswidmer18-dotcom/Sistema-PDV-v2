@@ -279,3 +279,32 @@ describe("Cobertura (ticket 12 item 9)", () => {
     expect((await month(ana)).json).toMatchObject({ planned: 1, covered: 1, coverage: 100 });
   });
 });
+
+describe("lista de Justificativas: página e filtro por coluna (ticket 30)", () => {
+  const add = (id: string, promoter: TestUser, pdv: string, date: string, note: string) =>
+    h.company.sqlite.prepare("INSERT INTO stop_justifications(id,company_id,promoter_id,pdv_id,route_date,region_id,text) VALUES (?,'c1',?,?,?,'r1',?)").run(id, promoter.id, pdv, date, note);
+
+  beforeEach(() => {
+    for (let n = 1; n <= 12; n++) add(`j${n}`, n % 2 ? ana : bia, "p1", `2026-12-${String(n).padStart(2, "0")}`, n === 3 ? "Caminhão quebrou na estrada" : TEXT);
+  });
+
+  it("pagina e diz se há mais", async () => {
+    const first = await list(admin, "?state=PENDING&page=1&pageSize=10");
+    expect(first.json.justifications).toHaveLength(10);
+    expect(first.json).toMatchObject({ page: 1, pageSize: 10, hasMore: true });
+    expect((await list(admin, "?state=PENDING&page=2&pageSize=10")).json.justifications).toHaveLength(2);
+  });
+
+  it("filtra e ordena a lista toda, e o Supervisor segue só na Região dele", async () => {
+    const found = await list(admin, `?page=1&f.note=${encodeURIComponent("caminhao")}`);
+    expect(found.json.justifications.map((item: { id: string }) => item.id)).toEqual(["j3"]);
+    const sorted = await list(supervisor, "?page=1&f.promoter=bia&csort=route&cdir=asc");
+    expect(sorted.json.justifications.map((item: { id: string }) => item.id)).toEqual(["j2", "j4", "j6", "j8", "j10", "j12"]);
+    expect((await list(outroSupervisor, "?page=1&f.promoter=bia")).json.justifications).toEqual([]);
+  });
+
+  it("sem página a resposta é a de antes, e página inválida é recusada", async () => {
+    expect((await list(admin)).json.page).toBeUndefined();
+    expect((await list(admin, "?page=0")).status).toBe(400);
+  });
+});

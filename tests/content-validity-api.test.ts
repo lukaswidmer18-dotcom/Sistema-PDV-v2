@@ -357,3 +357,16 @@ describe("GET /api/content/validity: perfis, escopo e sigilo", () => {
     expect(result.json.products).toEqual([{ id: "pr1", name: "Biscoito", sku: "B1" }, { id: "pr2", name: "Macarrão", sku: "M1" }]);
   });
 });
+
+describe("GET /api/content/validity: filtro por coluna (ticket 30)", () => {
+  it("filtra por situação, vencimento e quantidade", async () => {
+    const v = visit({ promoter: "ana", pdv: "p1" });
+    validity({ visit: v, product: "pr1", pdv: "p1", expiration: rel(-5), quantity: 3 });
+    validity({ visit: v, product: "pr2", pdv: "p1", expiration: rel(60), quantity: 8 });
+    const products = async (query: Record<string, string>) => rowsOf(await get(admin.token, { view: "records", ...query })).map((row) => row.product);
+    expect(await products({ "f.expiry": "expired" })).toEqual(["Biscoito"]);
+    expect(await products({ "f.expiration": rel(60) })).toEqual(["Macarrão"]);
+    expect(await products({ "f.quantity": ">=8" })).toEqual(["Macarrão"]);
+    expect(rowsOf(await get(admin.token, { "f.expired": ">0" })).map((row) => row.name)).toEqual(["Biscoito"]);
+  });
+});

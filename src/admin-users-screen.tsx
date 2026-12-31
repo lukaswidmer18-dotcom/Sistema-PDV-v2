@@ -4,7 +4,10 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { requestJson } from "./app-helpers";
 import { EmptyState, ErrorNotice, PanelHeading } from "./app-shared";
 import { Plus } from "lucide-react";
-import { ListPager, ListSearch } from "./list-pager";
+import { ListSearch } from "./list-pager";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnState } from "./use-column-view";
+import { USER_COLUMNS } from "./cadastro-columns";
 import { ExportButtons } from "./export-buttons";
 import { usePagedList } from "./use-paged-list";
 import { PromoterTransportFields } from "./promoter-transport-fields";
@@ -23,7 +26,8 @@ export function UsersScreen({ user }: { user: User }) {
     active: number;
     consent_pending?: boolean;
   };
-  const list = usePagedList<UserRow>("/api/users", "users");
+  const columns = useColumnState(300);
+  const list = usePagedList<UserRow>("/api/users", "users", undefined, columns.query);
   const rows = list.rows;
   const [regions, setRegions] = useState<Region[]>([]);
   const [name, setName] = useState("");
@@ -153,6 +157,8 @@ export function UsersScreen({ user }: { user: User }) {
       setError(e instanceof Error ? e.message : "Erro ao atualizar usuário");
     }
   }
+  const regionOptions = regions.map((region) => ({ value: region.id, label: region.name }));
+  const headColumns = USER_COLUMNS.map((column) => (column.key === "region" ? { ...column, options: regionOptions } : column));
   return (
     <section className="panel data-panel">
       <PanelHeading eyebrow="Cadastros" title="Usuários" />
@@ -201,7 +207,7 @@ export function UsersScreen({ user }: { user: User }) {
       </form>
       <ErrorNotice error={error || list.error} />
       <ListSearch label="Buscar usuário (nome ou e-mail)" value={list.search} onChange={list.setSearch} />
-      <ExportButtons report="users" query={new URLSearchParams({ q: list.appliedSearch }).toString()} disabled={!rows.length} />
+      <ExportButtons report="users" query={[new URLSearchParams({ q: list.appliedSearch }).toString(), columns.query].filter(Boolean).join("&")} disabled={!rows.length} />
       {credential ? (
         <div className="credential-box compact-credential">
           <strong>Senha provisória — copie agora</strong>
@@ -213,17 +219,9 @@ export function UsersScreen({ user }: { user: User }) {
       ) : null}
       <div className="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th>Nome</th>
-              <th>E-mail</th>
-              <th>Perfil</th>
-              <th>Região</th>
-              <th>Status</th>
-              <th>Ação</th>
-            </tr>
-          </thead>
+          <ColumnHead columns={headColumns} state={columns.state} onFilter={columns.setFilter} onSort={columns.toggleSort} />
           <tbody>
+            {!rows.length && !list.loading && columns.active ? <ColumnEmptyRow span={headColumns.length} active onClear={columns.clear} message="" /> : null}
             {rows.map((row) => (
               <tr key={row.id}>
                 <td>{row.username}</td>
@@ -292,11 +290,11 @@ export function UsersScreen({ user }: { user: User }) {
             ))}
           </tbody>
         </table>
-        {!rows.length && !list.loading ? (list.appliedSearch
+        {!rows.length && !list.loading && !columns.active ? (list.appliedSearch
           ? <EmptyState title="Nenhum usuário encontrado" description="Nenhum usuário combina com a busca." />
           : <EmptyState title="Nenhum usuário" description="Crie o primeiro acesso da equipe." />) : null}
       </div>
-      <ListPager label="Páginas de usuários" page={list.page} hasMore={list.hasMore} loading={list.loading} onPage={list.goToPage} />
+      <TableFooter label="Páginas de usuários" active={columns.active} onClear={columns.clear} page={list.page} hasMore={list.hasMore} loading={list.loading} onPage={list.goToPage} truncated={list.truncated} />
       {dialog}
       <SystemDialog request={emailDialog} onCancel={closeEmailDialog} />
     </section>
