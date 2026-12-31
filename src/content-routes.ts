@@ -13,6 +13,7 @@
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { contentColumnReport } from "./content-column-view";
 import { parsePhotoSearchFilters } from "./content-photo-domain";
 import { searchPhotos } from "./content-photo-service";
 import { parseContentFilters } from "./content-report-domain";
@@ -67,7 +68,7 @@ export function createContentRoutes<E extends ContentEnv>(deps: ContentRouteDeps
     if (!filters.ok) return c.json({ error: filters.error }, 400);
     const missing = await missingFilterTarget(auth.db, auth.scope, filters.value);
     if (missing) return c.json({ error: missing }, 404);
-    return c.json(await loadBoxesReport(auth.db, auth.scope, filters.value), 200, PRIVATE);
+    return c.json(await contentColumnReport(c.req.query(), filters.value.page, (page, pageSize) => loadBoxesReport(auth.db, auth.scope, { ...filters.value, page }, new Date(), pageSize)), 200, PRIVATE);
   });
 
   routes.get("/content/validity", async (c) => {
@@ -78,7 +79,7 @@ export function createContentRoutes<E extends ContentEnv>(deps: ContentRouteDeps
     if (!filters.ok) return c.json({ error: filters.error }, 400);
     const missing = await missingFilterTarget(auth.db, auth.scope, filters.value);
     if (missing) return c.json({ error: missing }, 404);
-    return c.json(await loadValidityReport(auth.db, auth.scope, filters.value), 200, PRIVATE);
+    return c.json(await contentColumnReport(c.req.query(), filters.value.page, (page, pageSize) => loadValidityReport(auth.db, auth.scope, { ...filters.value, page }, new Date(), pageSize)), 200, PRIVATE);
   });
 
   routes.get("/content/stockouts", async (c) => {
@@ -89,7 +90,7 @@ export function createContentRoutes<E extends ContentEnv>(deps: ContentRouteDeps
     if (!filters.ok) return c.json({ error: filters.error }, 400);
     const missing = await missingFilterTarget(auth.db, auth.scope, filters.value);
     if (missing) return c.json({ error: missing }, 404);
-    return c.json(await loadStockoutReport(auth.db, auth.scope, filters.value), 200, PRIVATE);
+    return c.json(await contentColumnReport(c.req.query(), filters.value.page, (page, pageSize) => loadStockoutReport(auth.db, auth.scope, { ...filters.value, page }, new Date(), pageSize)), 200, PRIVATE);
   });
 
   routes.get("/content/prices", async (c) => {
@@ -100,7 +101,7 @@ export function createContentRoutes<E extends ContentEnv>(deps: ContentRouteDeps
     if (!filters.ok) return c.json({ error: filters.error }, 400);
     const missing = await missingFilterTarget(auth.db, auth.scope, filters.value);
     if (missing) return c.json({ error: missing }, 404);
-    return c.json(await loadPriceReport(auth.db, auth.scope, filters.value), 200, PRIVATE);
+    return c.json(await contentColumnReport(c.req.query(), filters.value.page, (page, pageSize) => loadPriceReport(auth.db, auth.scope, { ...filters.value, page }, new Date(), pageSize)), 200, PRIVATE);
   });
 
   routes.get("/content/photos", async (c) => {

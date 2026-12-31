@@ -12,6 +12,9 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { readJsonObject } from "./json-body";
+import { HISTORY_SCAN_MAX, hasColumnView, readColumnView, viewPage } from "./column-view";
+import { JUSTIFICATION_COLUMNS } from "./justification-columns";
+import { LIST_PAGE_DEFAULT_SIZE, parseListPage } from "./list-page";
 import { createJustification, decideJustification, listJustifications, listOwnJustifications } from "./stop-justification";
 import { JUSTIFICATION_STATES, shiftIsoDate, type JustificationState } from "./stop-justification-rules";
 import { localDateInTimeZone } from "./visit-domain";
@@ -77,8 +80,17 @@ export function createJustificationRoutes<E extends JustificationEnv>(deps: Just
     if (scope instanceof Response) return scope;
     const stateParam = c.req.query("state");
     if (stateParam && !(JUSTIFICATION_STATES as readonly string[]).includes(stateParam)) return c.json({ error: "Situação inválida" }, 400);
-    const justifications = await listJustifications(deps.operationDatabase(c), actor.company_id, { regionId: scope.regionId, state: stateParam as JustificationState | undefined });
-    return c.json({ justifications }, 200, PRIVATE);
+    const paging = parseListPage((name) => c.req.query(name));
+    if (!paging.ok) return c.json({ error: paging.error }, 400);
+    const view = readColumnView((name) => c.req.query(name), JUSTIFICATION_COLUMNS);
+    const filter = { regionId: scope.regionId, state: stateParam as JustificationState | undefined };
+    if (!paging.request && !hasColumnView(view)) {
+      return c.json({ justifications: await listJustifications(deps.operationDatabase(c), actor.company_id, filter) }, 200, PRIVATE);
+    }
+    const { page, pageSize } = paging.request ?? { page: 1, pageSize: LIST_PAGE_DEFAULT_SIZE };
+    const all = await listJustifications(deps.operationDatabase(c), actor.company_id, { ...filter, limit: HISTORY_SCAN_MAX + 1 });
+    const { rows: justifications, ...meta } = viewPage(all.slice(0, HISTORY_SCAN_MAX), JUSTIFICATION_COLUMNS, view, page, pageSize, all.length > HISTORY_SCAN_MAX);
+    return c.json({ justifications, ...meta }, 200, PRIVATE);
   });
 
   routes.post("/justifications/:id/decision", async (c) => {

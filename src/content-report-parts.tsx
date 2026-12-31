@@ -1,5 +1,9 @@
+import { clicksToReach, type ColumnSort } from "./column-view";
 import type { FormEvent, ReactNode } from "react";
 import { EmptyState } from "./app-shared";
+import { ColumnEmptyRow, ColumnHead, TableFooter, type HeadColumn } from "./column-head";
+import { contentColumns } from "./content-columns";
+import type { ColumnControl } from "./use-column-view";
 import { PERIOD_SHORTCUTS, shortcutOfPeriod, type ContentFilters, type PeriodShortcut } from "./content-report-domain";
 
 export type ContentOptions = {
@@ -79,11 +83,15 @@ export function ContentChips<F extends ContentFilters<string>>({ filters, option
   );
 }
 
-type Column = { key: string; label: string };
+type ReportColumn = { key: string; label: string };
 
 type TableProps<Row extends Record<string, unknown>> = {
-  columns: readonly Column[];
+  /** Visão do relatório: decide o tipo de filtro de colunas que mudam de sentido entre visões. */
+  view: string;
+  columns: readonly ReportColumn[];
   rows: readonly Row[];
+  control: ColumnControl;
+  /** Colunas que o relatório ordena no banco; as demais são ordenadas pelo filtro por coluna. */
   sortable: readonly string[];
   sort: string;
   dir: "asc" | "desc";
@@ -95,22 +103,40 @@ type TableProps<Row extends Record<string, unknown>> = {
   loadingLabel?: string;
 };
 
-/** Tabela ordenável dos relatórios; o recorte sem linha mostra a mensagem de vazio, não um erro. */
-export function ContentReportTable<Row extends Record<string, unknown>>({ columns, rows, sortable, sort, dir, onSort, renderCell, renderAction, loading, empty, loadingLabel = "Carregando relatório" }: TableProps<Row>) {
-  if (loading && rows.length === 0) return <div className="visits-table-skeleton" aria-label={loadingLabel}><span className="skeleton-line" /><span className="skeleton-line" /></div>;
-  if (rows.length === 0) return <EmptyState title={empty.title} description={empty.description} />;
+/**
+ * Tabela dos relatórios, com o campo de filtro sob cada título. O recorte sem linha mostra a mensagem de vazio, não um erro.
+ * Depois que a pessoa usa um filtro, a tabela fica montada mesmo vazia ou carregando, para o campo não sumir.
+ */
+export function ContentReportTable<Row extends Record<string, unknown>>({ view, columns, rows, control, sortable, sort, dir, onSort, renderCell, renderAction, loading, empty, loadingLabel = "Carregando relatório" }: TableProps<Row>) {
+  if (!columns.length || (loading && rows.length === 0 && !control.touched)) return <div className="visits-table-skeleton" aria-label={loadingLabel}><span className="skeleton-line" /><span className="skeleton-line" /></div>;
+  if (rows.length === 0 && !control.touched) return <EmptyState title={empty.title} description={empty.description} />;
+  const head: HeadColumn[] = [...contentColumns(view, columns), ...(renderAction ? [{ key: "actions", label: "Ações", hideLabel: true }] : [])];
+
+  function sortBy(key: string) {
+    if (!sortable.includes(key)) {
+      control.toggleSort(key);
+      return;
+    }
+    control.clearSort();
+    onSort(key);
+  }
+
+  // Seletor do celular: nas colunas do banco, o clique alterna só entre crescente e decrescente.
+  function sortTo(target: ColumnSort | null) {
+    if (!target) {
+      control.clearSort();
+      return;
+    }
+    const inDatabase = sortable.includes(target.key);
+    const clicks = !inDatabase ? clicksToReach(control.state.sort, target)
+      : sort === target.key ? (dir === target.dir ? 0 : 1) : target.dir === "asc" ? 1 : 2;
+    if (inDatabase) control.clearSort();
+    for (let click = clicks; click > 0; click -= 1) sortBy(target.key);
+  }
+
   return (
     <table className="content-table">
-      <thead>
-        <tr>
-          {columns.map((column) => sortable.includes(column.key) ? (
-            <th key={column.key} aria-sort={sort === column.key ? (dir === "asc" ? "ascending" : "descending") : "none"}>
-              <button type="button" className="content-sort" onClick={() => onSort(column.key)}>{column.label}{sort === column.key ? (dir === "asc" ? " ▲" : " ▼") : ""}</button>
-            </th>
-          ) : <th key={column.key}>{column.label}</th>)}
-          {renderAction ? <th><span className="visually-hidden">Ações</span></th> : null}
-        </tr>
-      </thead>
+      <ColumnHead columns={head} state={{ ...control.state, sort: control.state.sort ?? { key: sort, dir } }} onFilter={control.setFilter} onSort={sortBy} onSortTo={sortTo} />
       <tbody>
         {rows.map((row) => (
           <tr key={String(row.id)}>
@@ -118,17 +144,28 @@ export function ContentReportTable<Row extends Record<string, unknown>>({ column
             {renderAction ? <td>{renderAction(row)}</td> : null}
           </tr>
         ))}
+        {!rows.length && !loading ? <ColumnEmptyRow span={head.length} active={control.active} onClear={control.clear} message={empty.title} /> : null}
       </tbody>
     </table>
   );
 }
 
-export function ContentPagination({ page, hasMore, loading, onPage }: { page: number; hasMore: boolean; loading: boolean; onPage: (page: number) => void }) {
+type PaginationProps = {
+  page: number; hasMore: boolean; loading: boolean; onPage: (page: number) => void;
+  /** Filtro por coluna da tabela acima: mostra "Limpar filtros" e o aviso de teto. */
+  control?: ColumnControl;
+  truncated?: boolean;
+};
+
+export function ContentPagination({ page, hasMore, loading, onPage, control, truncated }: PaginationProps) {
   return (
-    <nav className="pagination-controls" aria-label="Páginas do relatório">
-      <button className="ghost-button" type="button" disabled={page === 1 || loading} onClick={() => onPage(page - 1)}>Anterior</button>
-      <span>Página {page}</span>
-      <button className="ghost-button" type="button" disabled={!hasMore || loading} onClick={() => onPage(page + 1)}>Próxima</button>
-    </nav>
+    <>
+      {control ? <TableFooter label="Filtro do relatório" active={control.active} onClear={control.clear} page={1} hasMore={false} loading={loading} onPage={onPage} truncated={truncated} /> : null}
+      <nav className="pagination-controls" aria-label="Páginas do relatório">
+        <button className="ghost-button" type="button" disabled={page === 1 || loading} onClick={() => onPage(page - 1)}>Anterior</button>
+        <span>Página {page}</span>
+        <button className="ghost-button" type="button" disabled={!hasMore || loading} onClick={() => onPage(page + 1)}>Próxima</button>
+      </nav>
+    </>
   );
 }

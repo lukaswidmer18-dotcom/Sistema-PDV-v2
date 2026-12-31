@@ -1,8 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlarmClock } from "lucide-react";
 import { requestJson } from "./api-client";
 import { ExportButtons } from "./export-buttons";
 import "./overdue-screen.css";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnState, type ColumnControl } from "./use-column-view";
+import { OVERDUE_COLUMNS } from "./overdue-columns";
 
 type PdvClass = "A" | "B" | "C";
 type ClassCounts = Record<PdvClass, { active: number; overdue: number }>;
@@ -56,9 +59,9 @@ function FrequencySettings({ data, onSaved }: { data: SettingsResponse; onSaved:
   </section>;
 }
 
-function OverdueTable({ items }: { items: OverdueItem[] }) {
-  return <div className="overdue-table-wrap"><table><thead><tr><th>PDV</th><th>Região</th><th>Classe</th><th>Última Visita completa</th><th>Dias desde</th><th>Intervalo</th><th>Atraso</th></tr></thead>
-    <tbody>{items.map((item) => <tr key={item.id}>
+function OverdueTable({ items, columns, loading }: { items: OverdueItem[]; columns: ColumnControl; loading: boolean }) {
+  return <div className="overdue-table-wrap"><table><ColumnHead columns={OVERDUE_COLUMNS} state={columns.state} onFilter={columns.setFilter} onSort={columns.toggleSort} />
+    <tbody>{!items.length && !loading ? <ColumnEmptyRow span={OVERDUE_COLUMNS.length} active={columns.active} onClear={columns.clear} message="Nenhum PDV em atraso." /> : null}{items.map((item) => <tr key={item.id}>
       <td data-label="PDV"><strong>{item.name}</strong><small>Clifor {item.clifor}</small></td>
       <td data-label="Região">{item.regionName ?? "—"}</td>
       <td data-label="Classe"><span className={`overdue-class-badge class-${item.pdvClass}`}>{item.pdvClass}</span></td>
@@ -76,38 +79,48 @@ export function OverdueScreen({ aggregateOnly, canEdit }: { aggregateOnly: boole
   const [regions, setRegions] = useState<Option[]>([]);
   const [promoters, setPromoters] = useState<Option[]>([]);
   const [filters, setFilters] = useState({ regionId: "", pdvClass: "", promoterId: "" });
+  /** Os filtros do topo que já foram aplicados; o filtro por coluna soma a eles. */
+  const [applied, setApplied] = useState(filters);
+  const columns = useColumnState(300);
+  const latest = useRef(0);
   const [page, setPage] = useState(1);
   /** Filtros da lista que está na tela (não os que ainda estão no formulário): é o que a exportação leva. */
   const [shownQuery, setShownQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  async function loadReport(nextFilters = filters, nextPage = page) {
+  async function loadReport(nextFilters = applied, nextPage = page, columnQuery = columns.query) {
+    const request = ++latest.current;
     setLoading(true); setError("");
     try {
       if (aggregateOnly) { setSummary(await requestJson<Summary>("/api/frequency/summary")); return; }
       const query = new URLSearchParams({ page: String(nextPage) });
       for (const [key, value] of Object.entries(nextFilters)) if (value) query.set(key, value);
-      setReport(await requestJson<OverdueReport>(`/api/frequency/overdue?${query}`));
-      setShownQuery(query.toString());
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório"); }
-    finally { setLoading(false); }
+      const address = [query.toString(), columnQuery].filter(Boolean).join("&");
+      const found = await requestJson<OverdueReport>(`/api/frequency/overdue?${address}`);
+      // Resposta atrasada de uma digitação anterior não sobrescreve a atual.
+      if (request !== latest.current) return;
+      setReport(found);
+      setShownQuery(address);
+    } catch (cause) { if (request === latest.current) setError(cause instanceof Error ? cause.message : "Não foi possível carregar o relatório"); }
+    finally { if (request === latest.current) setLoading(false); }
   }
   async function loadSettings() {
     if (aggregateOnly) return;
     try { setSettings(await requestJson<SettingsResponse>("/api/frequency/settings")); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível carregar a Frequência"); }
   }
+  useEffect(() => { setPage(1); void loadReport(applied, 1, columns.query); }, [columns.query]);
   useEffect(() => {
-    void loadReport({ regionId: "", pdvClass: "", promoterId: "" }, 1); void loadSettings();
+    void loadSettings();
     if (canEdit) {
       requestJson<{ regions: Array<{ id: string; name: string; active: number }> }>("/api/regions").then((data) => setRegions(data.regions.filter((region) => region.active))).catch(() => setRegions([]));
       requestJson<{ promoters: Array<{ id: string; username: string }> }>("/api/promoters").then((data) => setPromoters(data.promoters.map((promoter) => ({ id: promoter.id, name: promoter.username })))).catch(() => setPromoters([]));
     }
   }, []);
 
-  function apply(event: FormEvent) { event.preventDefault(); setPage(1); void loadReport(filters, 1); }
-  function goTo(nextPage: number) { setPage(nextPage); void loadReport(filters, nextPage); }
+  function apply(event: FormEvent) { event.preventDefault(); setPage(1); setApplied(filters); void loadReport(filters, 1); }
+  function goTo(nextPage: number) { setPage(nextPage); void loadReport(applied, nextPage); }
   const pages = report ? Math.max(1, Math.ceil(report.total / report.pageSize)) : 1;
   const counts = aggregateOnly ? summary?.counts : report?.counts;
   const overdue = aggregateOnly ? summary?.overdue : report?.overdueTotal;
@@ -132,9 +145,9 @@ export function OverdueScreen({ aggregateOnly, canEdit }: { aggregateOnly: boole
       {canEdit ? <p className="overdue-help">O filtro de Promotor mostra os PDVs que ele visitou por último ou que estão nas Rotas dele de hoje em diante.</p> : null}
       <section className="overdue-panel" aria-live="polite">
         <div className="overdue-panel-head"><div><p className="eyebrow">Do mais atrasado ao menos atrasado</p><h2>Lista de PDVs</h2></div>{report ? <><small>{report.total} {report.total === 1 ? "PDV" : "PDVs"}</small><ExportButtons report="overdue" query={shownQuery} disabled={loading || !report.total} /></> : null}</div>
-        {report && report.items.length ? <OverdueTable items={report.items} /> : null}
-        {report && !report.items.length ? <p className="overdue-empty">{report.activeTotal ? "Nenhum PDV em atraso com estes filtros. Bom sinal." : "Nenhum PDV ativo com estes filtros."}</p> : null}
-        {report && pages > 1 ? <div className="overdue-pager"><button className="ghost-button compact-button" type="button" disabled={page <= 1 || loading} onClick={() => goTo(page - 1)}>Anterior</button><span>Página {page} de {pages}</span><button className="ghost-button compact-button" type="button" disabled={page >= pages || loading} onClick={() => goTo(page + 1)}>Próxima</button></div> : null}
+        {report && (report.items.length || columns.touched) ? <OverdueTable items={report.items} columns={columns} loading={loading} /> : null}
+        {report && !report.items.length && !columns.touched ? <p className="overdue-empty">{report.activeTotal ? "Nenhum PDV em atraso com estes filtros. Bom sinal." : "Nenhum PDV ativo com estes filtros."}</p> : null}
+        <TableFooter label="Páginas de PDVs em atraso" active={columns.active} onClear={columns.clear} page={page} hasMore={page < pages} loading={loading} onPage={goTo} />
       </section>
       <p className="overdue-help">Contagem: dias corridos desde a última Visita completa (qualquer Promotor, dentro ou fora da Rota; incompleta e anulada não contam). PDV nunca visitado conta desde o cadastro; PDV reativado conta desde a reativação. Usa a Classe de hoje.</p>
       {settings ? <FrequencySettings data={settings} onSaved={() => { void loadSettings(); void loadReport(); }} /> : null}

@@ -13,7 +13,7 @@ import { shownDate, useContentReport } from "./use-content-report";
 
 type Row = Record<string, string | number | null>;
 type Report = {
-  generatedAt: string; page: number; hasMore: boolean; view: ValidityView;
+  generatedAt: string; page: number; hasMore: boolean; truncated?: boolean; view: ValidityView;
   totals: { records: number; expired: number; soon: number; later: number; pdvs: number; products: number };
   columns: Array<{ key: string; label: string }>; rows: Row[];
 };
@@ -74,6 +74,7 @@ export function ContentValidityTab({ options }: { options: ContentOptions }) {
       <div className="table-wrap">
         {report || loading ? (
           <ContentReportTable
+            view={report?.view ?? filters.view} control={state.columns}
             columns={report?.columns ?? []} rows={report?.rows ?? []} sortable={VALIDITY_SORTS[report?.view ?? filters.view].keys}
             sort={filters.sort} dir={filters.dir} onSort={state.sortBy} renderCell={cell} loading={loading} loadingLabel="Carregando Validade"
             empty={{ title: "Nenhuma Validade no período", description: "Nenhuma Visita com Validade registrada neste período e com estes filtros." }}
@@ -83,7 +84,7 @@ export function ContentValidityTab({ options }: { options: ContentOptions }) {
           />
         ) : null}
       </div>
-      {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
+      {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} control={state.columns} truncated={report.truncated} /> : null}
     </VisitDetailSwap>
   );
 }

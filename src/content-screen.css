@@ -10,7 +10,6 @@
 .content-views{display:flex;gap:6px;margin:0 24px 12px}
 .content-totals{margin:0 24px 12px;color:var(--pdv-ink);line-height:1.6}
 .content-until{display:block;color:var(--pdv-ink-soft)}
-.content-sort{padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:800}
 .content-table td .link-button{padding:0;border:0;background:transparent;color:var(--pdv-primary);text-align:left;text-decoration:underline}
 .content-screen .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .validity-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;font-weight:800;white-space:nowrap}

@@ -3,7 +3,8 @@
  * buscarem e ordenarem do mesmo jeito. A Empresa vem sempre da sessão; quem pode ler é decidido por quem chama.
  */
 import type { Role } from "./app-types";
-import { listSqlParts, pageOf, type ListPageRequest } from "./list-page";
+import { CADASTRO_SCAN_MAX, hasColumnView, viewPage, type Column, type ColumnViewState } from "./column-view";
+import { LIST_PAGE_DEFAULT_SIZE, listSqlParts, pageOf, type ListPageRequest, type PagedRows } from "./list-page";
 
 export type UserListRow = {
   id: string; username: string; email: string | null; role: Role; region_id: string | null; region_name: string | null;
@@ -34,4 +35,17 @@ export async function loadProducts(db: D1Database, companyId: string, request: L
   const rows = await db.prepare(`SELECT id,name,brand,sku,suggested_price,active FROM products WHERE company_id=?1${parts.where} ORDER BY name,id${parts.tail}`)
     .bind(companyId, ...parts.values).all<ProductListRow>();
   return pageOf(rows.results, request);
+}
+
+/**
+ * Filtro por coluna e ordem pelo título (ticket 30): valem para a lista inteira, então ela é lida toda (até o teto),
+ * filtrada e só então cortada na página. Sem filtro a consulta continua paginada no banco.
+ */
+export async function columnViewOfList<Row>(
+  load: (request: ListPageRequest | null) => Promise<PagedRows<Row>>, columns: readonly Column<Row>[], view: ColumnViewState, request: ListPageRequest | null,
+): Promise<PagedRows<Row>> {
+  if (!hasColumnView(view)) return load(request);
+  const wanted = request ?? { page: 1, pageSize: LIST_PAGE_DEFAULT_SIZE, query: "" };
+  const all = await load({ page: 1, pageSize: CADASTRO_SCAN_MAX, query: wanted.query });
+  return viewPage(all.rows, columns, view, wanted.page, wanted.pageSize, "hasMore" in all && all.hasMore);
 }

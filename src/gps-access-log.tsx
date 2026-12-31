@@ -1,19 +1,14 @@
 import { useEffect, useState } from "react";
 import { requestJson } from "./api-client";
+import { GPS_ACCESS_COLUMNS, gpsAccessOrigin, type GpsAccessRow } from "./audit-columns";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
 import { formatEventTime } from "./gps-points";
+import { useColumnState } from "./use-column-view";
 
-type AccessItem = {
-  id: string; accessed_at: string; viewer_name: string | null; subject_name: string | null; context: string | null;
-  via_support: boolean; support_master_name: string | null; support_master_id: string | null;
-};
-type AccessPage = { items: AccessItem[]; page: number; pageSize: number; hasMore: boolean };
+type AccessItem = GpsAccessRow & { id: string };
+type AccessPage = { items: AccessItem[]; page: number; pageSize: number; hasMore: boolean; truncated?: boolean };
 
 const PAGE_SIZE = 25;
-
-function contextLabel(item: AccessItem): string {
-  if (item.via_support) return `Suporte Primor (Master ${item.support_master_name ?? item.support_master_id ?? "não identificado"})`;
-  return item.context ? "Painel do Admin" : "Registro anterior ao contexto";
-}
 
 /** Registro de acessos às posições individuais (ticket 11, item 7): quem consultou, qual Promotor e quando. Somente leitura. */
 export function GpsAccessLog({ refreshKey }: { refreshKey: number }) {
@@ -24,16 +19,25 @@ export function GpsAccessLog({ refreshKey }: { refreshKey: number }) {
   const [result, setResult] = useState<AccessPage | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const columns = useColumnState(300);
+  const filterColumn = (key: string, value: string) => {
+    columns.setFilter(key, value);
+    setPage(() => 1);
+  };
+  const sortColumn = (key: string) => {
+    columns.toggleSort(key);
+    setPage(() => 1);
+  };
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    requestJson<AccessPage>(`/api/gps/access-log?page=${page}&pageSize=${PAGE_SIZE}`)
+    requestJson<AccessPage>(`/api/gps/access-log?page=${page}&pageSize=${PAGE_SIZE}${columns.query ? `&${columns.query}` : ""}`)
       .then((data) => { if (!cancelled) { setResult(data); setError(""); } })
       .catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Não foi possível carregar o Registro de acessos"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [page, refreshKey]);
+  }, [page, refreshKey, columns.query]);
 
   return <section className="gps-access-log" aria-labelledby="gps-access-title">
     <h3 id="gps-access-title">Registro de acessos</h3>
@@ -41,14 +45,15 @@ export function GpsAccessLog({ refreshKey }: { refreshKey: number }) {
     {error ? <p className="form-error" role="alert">{error}</p> : null}
     <div className="table-wrap gps-table" aria-busy={loading}><table>
       <caption className="gps-sr-only">Acessos às posições dos Promotores, do mais recente para o mais antigo</caption>
-      <thead><tr><th scope="col">Quando</th><th scope="col">Quem consultou</th><th scope="col">Promotor consultado</th><th scope="col">Origem</th></tr></thead>
-      <tbody>{(result?.items ?? []).map((item) => <tr key={item.id}>
+      <ColumnHead columns={GPS_ACCESS_COLUMNS} state={columns.state} onFilter={filterColumn} onSort={sortColumn} />
+      <tbody>{!result?.items.length && !loading && columns.touched ? <ColumnEmptyRow span={GPS_ACCESS_COLUMNS.length} active={columns.active} onClear={columns.clear} message="Nenhum acesso registrado ainda." /> : null}{(result?.items ?? []).map((item) => <tr key={item.id}>
         <td data-label="Quando">{formatEventTime(item.accessed_at, null)}</td>
         <td data-label="Quem consultou">{item.viewer_name ?? "—"}</td>
         <td data-label="Promotor consultado">{item.subject_name ?? "—"}</td>
-        <td data-label="Origem">{contextLabel(item)}</td>
+        <td data-label="Origem">{gpsAccessOrigin(item)}</td>
       </tr>)}</tbody>
-    </table>{result && !result.items.length && !loading ? <p className="gps-empty-row">Nenhum acesso registrado ainda.</p> : null}</div>
+    </table>{result && !result.items.length && !loading && !columns.touched ? <p className="gps-empty-row">Nenhum acesso registrado ainda.</p> : null}</div>
+    <TableFooter label="Filtro do Registro de acessos" active={columns.active} onClear={columns.clear} page={1} hasMore={false} loading={loading} onPage={(target) => setPage(() => target)} truncated={result?.truncated} />
     <div className="gps-pager">
       <button className="ghost-button" type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)}>Anterior</button>
       <span>Página {page}</span>

@@ -222,3 +222,20 @@ describe("GET /api/gps/access-log", () => {
     expect(ctx.sqlite.prepare("SELECT COUNT(*) AS n FROM location_access_log").get()).toEqual({ n: 4 });
   });
 });
+
+describe("GET /api/gps/access-log: filtro por coluna (ticket 30)", () => {
+  beforeEach(() => {
+    ctx.sqlite.exec(`
+      INSERT INTO master_users(id,username,username_key,email,password_hash) VALUES ('m1','Suporte Maria','suporte maria','m@x.com','x');
+      INSERT INTO location_access_log(id,company_id,viewer_id,subject_id,context,accessed_at) VALUES
+        ('l1','c1','a1','u1','gps','2026-12-10 10:00:00'),('l2','c1','a1','u2','gps:suporte:m1','2026-12-11 10:00:00');
+    `);
+  });
+  const ids = async (query: string) => (await json(await call(`/api/gps/access-log?${query}`, { token: "admin-token" }))).items.map((item: { id: string }) => item.id);
+
+  it("filtra pelo Promotor, pela origem e ordena pelo título", async () => {
+    expect(await ids("f.subject=bruno")).toEqual(["l2"]);
+    expect(await ids("f.origin=maria")).toEqual(["l2"]);
+    expect(await ids("csort=subject&cdir=asc")).toEqual(["l1", "l2"]);
+  });
+});

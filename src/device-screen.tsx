@@ -3,6 +3,9 @@ import { History, Smartphone, Unlink } from "lucide-react";
 import { requestJson } from "./api-client";
 import { useSystemConfirm } from "./system-dialog";
 import "./device-screen.css";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnView } from "./use-column-view";
+import type { Column } from "./column-view";
 
 type PendingRequest = { id: string; label: string; code: string; requestedAt: string; lastAttemptAt: string; attempts: number };
 type PromoterDevice = { userId: string; username: string; regionName: string | null; device: { label: string; boundAt: string; lastSeenAt: string | null } | null; pendingRequest: PendingRequest | null; syncUntil: string | null };
@@ -13,9 +16,17 @@ const EVENT_LABELS: Record<string, string> = {
 };
 const dateTime = (value: string | null) => value ? new Date(value.replace(" ", "T") + (value.length === 19 ? "Z" : "")).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
 
+const COLUMNS: readonly Column<PromoterDevice>[] = [
+  { key: "promoter", label: "Promotor", kind: "text", value: (row) => `${row.username} ${row.regionName ?? "Sem Região"}`, sortValue: (row) => row.username },
+  { key: "device", label: "Aparelho vinculado", kind: "text", value: (row) => row.device?.label ?? "Nenhum Aparelho vinculado" },
+  { key: "request", label: "Pedido de Liberação", kind: "text", value: (row) => (row.pendingRequest ? `${row.pendingRequest.label} ${row.pendingRequest.code}` : null) },
+  { key: "actions", label: "Ações" },
+];
+
 export function DeviceScreen() {
   const { confirm, dialog } = useSystemConfirm();
   const [rows, setRows] = useState<PromoterDevice[]>([]);
+  const view = useColumnView(rows, COLUMNS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -65,8 +76,9 @@ export function DeviceScreen() {
     <label className="device-cut"><input type="checkbox" checked={cutSync} onChange={(event) => setCutSync(event.target.checked)} /> Ao desvincular, cortar também o envio de pendências do Aparelho antigo (perda ou roubo)</label>
     {loading && !rows.length ? <div className="device-skeleton" aria-label="Carregando Aparelhos"><span /><span /><span /></div> : null}
     {!loading && !rows.length && !error ? <p className="device-empty">Nenhum Promotor ativo nesta Empresa.</p> : null}
-    {rows.length ? <div className="device-table-wrap"><table><thead><tr><th>Promotor</th><th>Aparelho vinculado</th><th>Pedido de Liberação</th><th>Ações</th></tr></thead><tbody>
-      {rows.map((row) => <tr key={row.userId}>
+    {rows.length ? <><div className="device-table-wrap"><table><ColumnHead columns={COLUMNS} state={view.state} onFilter={view.setFilter} onSort={view.toggleSort} /><tbody>
+      {!view.rows.length && view.active ? <ColumnEmptyRow span={COLUMNS.length} active onClear={view.clear} message="" /> : null}
+      {view.rows.map((row) => <tr key={row.userId}>
         <td><strong>{row.username}</strong><small>{row.regionName ?? "Sem Região"}</small></td>
         <td>{row.device ? <><strong>{row.device.label}</strong><small>Vinculado em {dateTime(row.device.boundAt)} · último acesso {dateTime(row.device.lastSeenAt)}</small></> : <small>Nenhum Aparelho vinculado: o primeiro login vincula; depois de um desvínculo, só com Liberação.</small>}{row.syncUntil ? <small>Aparelho anterior envia pendências até {dateTime(row.syncUntil)}</small> : null}</td>
         <td>{row.pendingRequest ? <><strong>{row.pendingRequest.label}</strong><small>Código {row.pendingRequest.code}: confira com a pessoa antes de liberar</small><small>Pedido em {dateTime(row.pendingRequest.requestedAt)} · {row.pendingRequest.attempts} tentativa(s)</small></> : <small>—</small>}</td>
@@ -75,7 +87,8 @@ export function DeviceScreen() {
           {row.device ? <button className="ghost-button" type="button" disabled={busy} onClick={() => void unbind(row)}><Unlink size={15} /> Desvincular</button> : null}
           <button className="ghost-button" type="button" onClick={() => void showHistory(row)}><History size={15} /> Histórico</button>
         </td></tr>)}
-    </tbody></table></div> : null}
+    </tbody></table></div>
+      <TableFooter label="Páginas de Aparelhos" active={view.active} onClear={view.clear} page={view.page} hasMore={view.hasMore} loading={loading} onPage={view.goToPage} /></> : null}
     {history ? <section className="device-history" aria-label={`Histórico de Aparelhos de ${history.username}`}><div className="device-history-head"><h2>Histórico: {history.username}</h2><button className="ghost-button" type="button" onClick={() => setHistory(null)}>Fechar</button></div>
       {history.events.length ? <ol>{history.events.map((event) => <li key={event.id}><strong>{EVENT_LABELS[event.type] ?? event.type}</strong>{event.deviceLabel ? ` · ${event.deviceLabel}` : ""}<small>{dateTime(event.createdAt)} · por {event.actorLabel}{event.detail ? ` · ${event.detail}` : ""}</small></li>)}</ol> : <p className="device-empty">Sem registros ainda.</p>}</section> : null}
     {dialog}

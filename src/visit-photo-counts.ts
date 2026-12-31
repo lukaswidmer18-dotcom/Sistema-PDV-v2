@@ -67,3 +67,14 @@ export async function loadVisitPhotoCounts(db: D1Database, companyId: string, vi
   const photosByVisit = byVisit(photos.results, (row): SentPhotoGroup => ({ itemId: row.item_id, count: Number(row.count), waiting: Number(row.waiting) }));
   return new Map(visitIds.map((id) => [id, countVisitPhotos(itemsByVisit.get(id) ?? [], photosByVisit.get(id) ?? [])]));
 }
+
+/** A conta lê uma linha por item do Checklist de cada Visita: em lotes, a memória do servidor não cresce com a lista. */
+const PHOTO_COUNT_BATCH = 2_000;
+
+export async function loadVisitPhotoCountsInBatches(db: D1Database, companyId: string, visitIds: readonly string[]): Promise<Map<string, VisitPhotoCount>> {
+  const counts: Array<[string, VisitPhotoCount]> = [];
+  for (let start = 0; start < visitIds.length; start += PHOTO_COUNT_BATCH) {
+    counts.push(...(await loadVisitPhotoCounts(db, companyId, visitIds.slice(start, start + PHOTO_COUNT_BATCH))));
+  }
+  return new Map(counts);
+}

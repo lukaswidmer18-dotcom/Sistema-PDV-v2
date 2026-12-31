@@ -107,3 +107,21 @@ describe("retenção", () => {
     expect(h.company.sqlite.prepare("SELECT id FROM export_log ORDER BY id").all()).toEqual([{ id: "e1" }]);
   });
 });
+
+describe("Auditoria: filtro por coluna (ticket 30)", () => {
+  it("Acesso à posição filtra e ordena por nome", async () => {
+    const found = await get("/api/audit/location-access?f.viewer=sup");
+    expect(found.json.items.map((item: { id: string }) => item.id)).toEqual(["a2"]);
+    expect(found.json).toMatchObject({ page: 1, hasMore: false, truncated: false });
+    const sorted = await get("/api/audit/location-access?csort=viewer&cdir=asc");
+    expect(sorted.json.items.map((item: { viewer_name: string }) => item.viewer_name)).toEqual(["Admin", "Sup"]);
+    expect((await get("/api/audit/location-access?f.when=2026-12-01&tzo=0")).json.items.map((item: { id: string }) => item.id)).toEqual(["a1"]);
+  });
+
+  it("Exportações filtra por relatório, filtros e linhas", async () => {
+    addExport("e2", admin.id, "2026-12-21 11:00:00");
+    expect((await get("/api/audit/exports?f.user=admin")).json.items.map((item: { id: string }) => item.id)).toEqual(["e2"]);
+    expect((await get("/api/audit/exports?f.report=visitas&f.rows=%3E5")).json.items).toHaveLength(2);
+    expect((await get("/api/audit/exports?f.filters=nada")).json.items).toEqual([]);
+  });
+});

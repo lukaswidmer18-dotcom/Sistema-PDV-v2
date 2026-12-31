@@ -9,7 +9,9 @@
  */
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { listSecurityEvents, listUserAccess, parsePage } from "./security-log";
+import { SECURITY_EVENT_COLUMNS, USER_ACCESS_COLUMNS } from "./audit-columns";
+import { applyColumns, HISTORY_SCAN_MAX, hasColumnView, readColumnView, type Column, type ColumnViewState } from "./column-view";
+import { listSecurityEvents, listUserAccess, parsePage, type PageRequest } from "./security-log";
 
 export type SecurityLogRouteEnv = { Bindings: { DB: D1Database }; Variables: Record<string, unknown> };
 export type SecurityLogActor = { company_id: string; role: string };
@@ -19,6 +21,12 @@ export interface SecurityLogRouteDeps<E extends SecurityLogRouteEnv> {
 }
 
 const PRIVATE = { "cache-control": "private, no-store" } as const;
+
+/** Filtra e ordena a lista inteira; `total` passa a ser o das linhas que passaram, para o paginador contar certo. */
+function matchedPage<Row>(all: readonly Row[], columns: readonly Column<Row>[], view: ColumnViewState, { page, pageSize }: PageRequest, truncated: boolean) {
+  const found = applyColumns(all, columns, view);
+  return { rows: found.slice((page - 1) * pageSize, page * pageSize), total: found.length, page, pageSize, truncated };
+}
 
 export function createSecurityLogRoutes<E extends SecurityLogRouteEnv>(deps: SecurityLogRouteDeps<E>): Hono<E> {
   const routes = new Hono<E>();
@@ -34,13 +42,23 @@ export function createSecurityLogRoutes<E extends SecurityLogRouteEnv>(deps: Sec
     const ready = await admin(c);
     if ("error" in ready) return ready.error;
     const page = parsePage(c.req.query("page"), c.req.query("pageSize"));
-    return c.json(await listSecurityEvents(c.env.DB, ready.actor.company_id, { ...page, type: c.req.query("type") }), 200, PRIVATE);
+    const type = c.req.query("type");
+    const view = readColumnView((name) => c.req.query(name), SECURITY_EVENT_COLUMNS);
+    if (!hasColumnView(view)) return c.json(await listSecurityEvents(c.env.DB, ready.actor.company_id, { ...page, type }), 200, PRIVATE);
+    const all = await listSecurityEvents(c.env.DB, ready.actor.company_id, { page: 1, pageSize: HISTORY_SCAN_MAX, type });
+    const { rows: events, ...meta } = matchedPage(all.events, SECURITY_EVENT_COLUMNS, view, page, all.total > all.events.length);
+    return c.json({ events, ...meta }, 200, PRIVATE);
   });
 
   routes.get("/security-log/access", async (c) => {
     const ready = await admin(c);
     if ("error" in ready) return ready.error;
-    return c.json(await listUserAccess(c.env.DB, ready.actor.company_id, parsePage(c.req.query("page"), c.req.query("pageSize"))), 200, PRIVATE);
+    const page = parsePage(c.req.query("page"), c.req.query("pageSize"));
+    const view = readColumnView((name) => c.req.query(name), USER_ACCESS_COLUMNS);
+    if (!hasColumnView(view)) return c.json(await listUserAccess(c.env.DB, ready.actor.company_id, page), 200, PRIVATE);
+    const all = await listUserAccess(c.env.DB, ready.actor.company_id, { page: 1, pageSize: HISTORY_SCAN_MAX });
+    const { rows: users, ...meta } = matchedPage(all.users, USER_ACCESS_COLUMNS, view, page, all.total > all.users.length);
+    return c.json({ users, ...meta }, 200, PRIVATE);
   });
 
   return routes;

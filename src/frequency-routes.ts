@@ -9,6 +9,8 @@
  *
  * Nada aqui bloqueia, pontua ou aparece para o Promotor. Vive em arquivo próprio e recebe a autenticação por injeção.
  */
+import { applyColumns, readColumnView } from "./column-view";
+import { OVERDUE_COLUMNS } from "./overdue-columns";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { readJsonObject } from "./json-body";
@@ -129,7 +131,9 @@ export function createFrequencyRoutes<E extends FrequencyEnv>(deps: FrequencyRou
     const { settings } = await loadFrequencySettings(db, actor.company_id);
     const pdvs = await evaluateActivePdvs(db, actor.company_id, settings, filters, { now: nowOf() });
     const counts = countByClass(pdvs);
-    const ranked = rankOverdue(situation === "all" ? pdvs : pdvs.filter((pdv) => pdv.status === "overdue"));
+    // O filtro por coluna e a ordem pelo título valem para a lista toda, antes de cortar a página.
+    const view = readColumnView((name) => c.req.query(name), OVERDUE_COLUMNS);
+    const ranked = applyColumns(rankOverdue(situation === "all" ? pdvs : pdvs.filter((pdv) => pdv.status === "overdue")), OVERDUE_COLUMNS, view);
     const start = (page - 1) * OVERDUE_PAGE_SIZE;
     const overdueTotal = PDV_CLASSES.reduce((sum, pdvClass) => sum + counts[pdvClass].overdue, 0);
     return c.json({ items: ranked.slice(start, start + OVERDUE_PAGE_SIZE).map(publicPdv), total: ranked.length, page, pageSize: OVERDUE_PAGE_SIZE, activeTotal: pdvs.length, overdueTotal, counts, settings }, 200, PRIVATE_HEADERS);

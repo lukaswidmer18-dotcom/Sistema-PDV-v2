@@ -12,7 +12,7 @@ import { shownDate, useContentReport } from "./use-content-report";
 
 type Row = Record<string, string | number | null>;
 type Report = {
-  generatedAt: string; page: number; hasMore: boolean; view: StockoutView;
+  generatedAt: string; page: number; hasMore: boolean; truncated?: boolean; view: StockoutView;
   totals: { records: number; visits: number; pdvs: number; products: number };
   proportion: StockoutGroups & { completed: number; shares: StockoutGroups };
   columns: Array<{ key: string; label: string }>; rows: Row[];
@@ -101,6 +101,7 @@ export function ContentStockoutTab({ options }: { options: ContentOptions }) {
       <div className="table-wrap">
         {report || loading ? (
           <ContentReportTable
+            view={report?.view ?? filters.view} control={state.columns}
             columns={report?.columns ?? []} rows={report?.rows ?? []} sortable={STOCKOUT_SORTS[report?.view ?? filters.view].keys}
             sort={filters.sort} dir={filters.dir} onSort={state.sortBy} renderCell={cell} loading={loading} loadingLabel="Carregando Ruptura"
             empty={{ title: "Nenhuma Ruptura no período", description: "Nenhuma Visita com Ruptura registrada neste período e com estes filtros." }}
@@ -110,7 +111,7 @@ export function ContentStockoutTab({ options }: { options: ContentOptions }) {
           />
         ) : null}
       </div>
-      {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
+      {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} control={state.columns} truncated={report.truncated} /> : null}
     </VisitDetailSwap>
   );
 }

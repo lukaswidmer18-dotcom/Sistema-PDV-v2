@@ -6,7 +6,8 @@ import { GpsFilterBar } from "./gps-filter-bar";
 import { buildMapModel, formatEventTime, type MapModel } from "./gps-points";
 import type { TileHealth } from "./gps-map-config";
 import { defaultFilterState, fitKeyOf, validateFilterRange, type GpsFilterState, type GpsView } from "./gps-screen-model";
-import { HistoryTable, LiveTable } from "./gps-tables";
+import { GPS_PAGE_SIZE, HISTORY_COLUMNS, HistoryTable, LIVE_COLUMNS, LiveTable } from "./gps-tables";
+import { useColumnView } from "./use-column-view";
 import { useGpsData, useGpsDirectories } from "./gps-use-data";
 import { useCompanySwitches } from "./use-company-switches";
 
@@ -51,6 +52,9 @@ export function GpsScreen() {
     promoterId: filters.promoterId || null, regionId: filters.regionId || null, now: data.updatedAt ?? Date.now(),
   }), [view, data.live, data.history, data.updatedAt, directories.pdvs, filters.showPdvs, filters.promoterId, filters.regionId]);
 
+  // O filtro por coluna mora aqui: sobrevive à atualização de 15 s, ao "Atualizar" e à troca de aba. O mapa não muda com ele.
+  const liveTable = useColumnView(model.live, LIVE_COLUMNS, GPS_PAGE_SIZE);
+  const historyTable = useColumnView(model.evidence, HISTORY_COLUMNS, GPS_PAGE_SIZE);
   const hasPoints = view === "Ao vivo" ? model.live.length > 0 : model.evidence.length > 0;
   const showEmpty = !data.loading && !data.error && !hasPoints && !rangeError;
   const locate = (id: string) => setFocus({ id, nonce: Date.now() });
@@ -96,7 +100,7 @@ export function GpsScreen() {
 
     <section className="gps-tables" aria-labelledby="gps-tables-title">
       <h3 id="gps-tables-title">Posições em tabela</h3>
-      {view === "Ao vivo" ? (model.live.length ? <LiveTable rows={model.live} onLocate={locate} /> : null) : (model.evidence.length ? <HistoryTable rows={model.evidence} onLocate={locate} /> : null)}
+      {view === "Ao vivo" ? (model.live.length ? <LiveTable table={liveTable} onLocate={locate} /> : null) : (model.evidence.length ? <HistoryTable table={historyTable} onLocate={locate} /> : null)}
       {!hasPoints ? <p className="gps-empty-row">{data.loading ? "Carregando…" : "Sem posições para mostrar."}</p> : null}
     </section>
 

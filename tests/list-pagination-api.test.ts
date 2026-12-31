@@ -99,3 +99,57 @@ describe("Lista de PDVs: busca por cidade", () => {
     expect(res.json.hasMore).toBe(sorocaba > 10);
   });
 });
+
+describe("Filtro por coluna e ordem pelo título (ticket 30)", () => {
+  const names = (res: { json: any }, key: string) => res.json[key].map((row: Record<string, unknown>) => String(row.name ?? row.username));
+
+  it("filtra a lista inteira, não só a página aberta", async () => {
+    const res = await get("/api/pdvs?page=1&pageSize=10&f.clifor=cl2");
+    expect(res.status).toBe(200);
+    expect(names(res, "pdvs")).toEqual(["20", "21", "22", "23", "24", "25", "26", "27"].map((n) => `Mercado ${n}`));
+    expect(res.json).toMatchObject({ page: 1, hasMore: false, truncated: false });
+  });
+
+  it("pagina o resultado do filtro e soma com a busca", async () => {
+    const second = await get("/api/pdvs?page=2&pageSize=10&f.address=sorocaba");
+    expect(second.json.pdvs).toHaveLength(Math.floor(TOTAL / 2) - 10);
+    const both = await get("/api/pdvs?q=Sorocaba&f.name=1&page=1&pageSize=10");
+    expect(names(both, "pdvs")).toEqual(["Mercado 10", "Mercado 12", "Mercado 14", "Mercado 16", "Mercado 18"]);
+  });
+
+  it("ordena a lista inteira antes de cortar a página", async () => {
+    const res = await get("/api/pdvs?page=1&pageSize=10&csort=name&cdir=desc");
+    expect(names(res, "pdvs")[0]).toBe("Mercado 27");
+    expect(res.json.hasMore).toBe(true);
+  });
+
+  it("vale para Produtos e Usuários, com coluna de escolha e de número", async () => {
+    await post("/api/products", { name: "Caro", brand: "Gama", sku: "C1", suggestedPrice: 50 });
+    expect(names(await get("/api/products?page=1&pageSize=10&f.price=%3E10"), "products")).toEqual(["Caro"]);
+    expect((await get("/api/products?page=1&pageSize=100&f.brand=beta&f.status=1")).json.products).toHaveLength(Math.floor(TOTAL / 2));
+    expect(names(await get("/api/users?page=1&pageSize=10&f.role=admin"), "users")).toEqual(["Admin Um"]);
+    expect((await get("/api/users?page=1&pageSize=10&f.role=promotor&f.region=r1")).json.hasMore).toBe(true);
+  });
+
+  it("filtro sem page devolve a primeira página, e coluna desconhecida é ignorada", async () => {
+    expect((await get("/api/pdvs?f.name=07")).json).toMatchObject({ page: 1, hasMore: false });
+    expect((await get("/api/pdvs?f.senha=x&csort=senha&cdir=asc")).json.pdvs).toHaveLength(TOTAL);
+  });
+
+  it("a exportação sai com o mesmo recorte da tela", async () => {
+    const res = await h.request("/api/exports", { method: "POST", token: admin.token, body: { report: "pdvs", format: "xlsx", query: "f.clifor=cl2&csort=name&cdir=desc" } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json.rows.map((row: Record<string, unknown>) => row.pdv)).toEqual(["27", "26", "25", "24", "23", "22", "21", "20"].map((n) => `Mercado ${n}`));
+    expect(res.json.filters).toContainEqual(["Colunas", "Clifor: cl2 · ordem: PDV decrescente"]);
+  });
+});
+
+describe("exportação com filtro de Região", () => {
+  it("escreve o nome da Região, nunca o identificador", async () => {
+    for (const report of ["pdvs", "users"]) {
+      const res = await h.request("/api/exports", { method: "POST", token: admin.token, body: { report, format: "xlsx", query: "f.region=r1" } });
+      expect(res.status, res.text).toBe(200);
+      expect(res.json.filters).toContainEqual(["Colunas", "Região: Campinas"]);
+    }
+  });
+});

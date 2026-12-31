@@ -181,3 +181,13 @@ describe("GET /api/visits?missedStops=1", () => {
     expect(second.hasMore).toBe(false);
   });
 });
+
+describe("filtro por coluna nas paradas sem Visita (ticket 30)", () => {
+  it("vale para Visitas e paradas juntas", async () => {
+    stop(ana, "2026-12-22", "p1");
+    stop(bia, "2026-12-22", "p2");
+    visit("v1", ana, "2026-12-21", "p1", { linked: false });
+    expect(await ids(admin, { "f.status": "NOT_ATTENDED", csort: "promoter", cdir: "desc" })).toEqual(["stop:stop-bia-2026-12-22-p2", "stop:stop-ana-2026-12-22-p1"]);
+    expect(await ids(admin, { "f.promoter": "ana", csort: "start", cdir: "asc" })).toEqual(["v1", "stop:stop-ana-2026-12-22-p1"]);
+  });
+});

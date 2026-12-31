@@ -11,6 +11,9 @@ import { isMissedStop, missedStopReason, routeDayLabel, type MissedStopRow } fro
 import { VisitFilterBar, type PromoterOption } from "./visit-filter-bar";
 import { EMPTY_VISIT_FILTERS, changeVisitFilters, hasActiveVisitFilters, parseStoredVisitFilters, visitFiltersProblem, visitsQuery, type VisitFilterState } from "./visit-filters-model";
 import { usePersistedState } from "./use-persisted-state";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnState } from "./use-column-view";
+import { VISIT_COLUMNS } from "./visit-columns";
 
 /** Visita como o painel a recebe: com a conta de fotos. */
 type ListedVisit = Visit & { photos?: VisitPhotoCount };
@@ -21,6 +24,8 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
   const [promoters, setPromoters] = useState<PromoterOption[]>([]);
   const [rows, setRows] = useState<Array<ListedVisit | MissedStopRow>>([]);
   const [hasMore, setHasMore] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+  const columns = useColumnState(300);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Visit | null>(null);
@@ -28,9 +33,24 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
   const [revision, setRevision] = useState(0);
   const page = filters.page;
   const change = useCallback((next: Partial<VisitFilterState>) => setFilters((current) => changeVisitFilters(current, next)), [setFilters]);
-  const clear = useCallback(() => setFilters(EMPTY_VISIT_FILTERS), [setFilters]);
+  const clear = () => {
+    setFilters(EMPTY_VISIT_FILTERS);
+    columns.clear();
+  };
+  // Filtro ou ordem de coluna novos voltam para a primeira página.
+  const firstPage = () => {
+    if (page !== 1) change({ page: 1 });
+  };
+  const filterColumn = (key: string, value: string) => {
+    columns.setFilter(key, value);
+    firstPage();
+  };
+  const sortColumn = (key: string) => {
+    columns.toggleSort(key);
+    firstPage();
+  };
   const problem = visitFiltersProblem(filters);
-  const query = visitsQuery(filters);
+  const query = [visitsQuery(filters), columns.query].filter(Boolean).join("&");
   useEffect(() => {
     if (!canPickPromoter) return;
     let current = true;
@@ -54,7 +74,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
     }
     let current = true;
     setLoading(true);
-    requestJson<{ visits: Array<ListedVisit | MissedStopRow>; hasMore: boolean }>(query)
+    requestJson<{ visits: Array<ListedVisit | MissedStopRow>; hasMore: boolean; truncated?: boolean }>(query)
       .then((data) => {
         if (current) {
           if (data.visits.length === 0 && page > 1) {
@@ -64,6 +84,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
           }
           setRows(data.visits);
           setHasMore(data.hasMore);
+          setTruncated(Boolean(data.truncated));
           setError("");
         }
       })
@@ -88,7 +109,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
         <VisitFilterBar filters={filters} promoters={promoters} onChange={change} onClear={clear} />
         <ErrorNotice error={error} />
         <div className="table-wrap">
-          {loading && !rows.length ? (
+          {loading && !rows.length && !columns.touched ? (
             <div className="visits-table-skeleton" aria-label="Carregando visitas">
               <span className="skeleton-line" />
               <span className="skeleton-line" />
@@ -97,20 +118,9 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
             </div>
           ) : (
             <table>
-              <thead>
-                <tr>
-                  <th>Promotor</th>
-                  <th>PDV</th>
-                  <th>Início</th>
-                  <th>Fim</th>
-                  <th>Status</th>
-                  <th>Caixas</th>
-                  <th>Fotos</th>
-                  <th>Motivo</th>
-                  <th>Ações</th>
-                </tr>
-              </thead>
+              <ColumnHead columns={VISIT_COLUMNS} state={columns.state} onFilter={filterColumn} onSort={sortColumn} />
               <tbody>
+                {!rows.length && !loading && columns.touched ? <ColumnEmptyRow span={VISIT_COLUMNS.length} active={columns.active} onClear={columns.clear} message="Nenhuma visita." /> : null}
                 {rows.map((row) => isMissedStop(row) ? (
                   <tr key={row.id}>
                     <td>{row.promoter_name}</td>
@@ -153,7 +163,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
               </tbody>
             </table>
           )}
-          {!loading && !rows.length && !problem ? (
+          {!loading && !rows.length && !problem && !columns.active ? (
             hasActiveVisitFilters(filters) ? (
               <EmptyState title="Nenhuma visita com esses filtros" description="Mude ou limpe os filtros para ver outras visitas." />
             ) : (
@@ -161,20 +171,7 @@ export function VisitsScreen({ userId, canPickPromoter }: { userId: string; canP
             )
           ) : null}
         </div>
-        <nav className="pagination-controls" aria-label="Páginas de visitas">
-          <button
-            className="ghost-button"
-            type="button"
-            onClick={() => change({ page: Math.max(1, page - 1) })}
-            disabled={page === 1 || loading}
-          >
-            Anterior
-          </button>
-          <span>Página {page}</span>
-          <button className="ghost-button" type="button" onClick={() => change({ page: page + 1 })} disabled={!hasMore || loading}>
-            Próxima
-          </button>
-        </nav>
+        <TableFooter label="Páginas de visitas" active={columns.active} onClear={columns.clear} page={page} hasMore={hasMore} loading={loading} onPage={(target) => change({ page: target })} truncated={truncated} />
         <AdminLunchPanel />
       </VisitDetailSwap>
     </section>

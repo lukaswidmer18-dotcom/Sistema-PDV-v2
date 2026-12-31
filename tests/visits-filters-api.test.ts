@@ -95,3 +95,41 @@ describe("GET /api/visits com filtros", () => {
     expect(await ids("status=COMPLETED", ana.token)).toEqual(["v1"]);
   });
 });
+
+describe("GET /api/visits: filtro por coluna (ticket 30)", () => {
+  const page = async (query: string) => {
+    const res = await h.request(`/api/visits?page=1&pageSize=10&${query}`, { token: admin.token });
+    expect(res.status, res.text.slice(0, 200)).toBe(200);
+    return { ids: res.json.visits.map((visit: { id: string }) => visit.id) as string[], body: res.json };
+  };
+
+  it("filtra por qualquer coluna, na lista toda", async () => {
+    expect((await page("f.pdv=padaria")).ids.sort()).toEqual(["v2", "v4"]);
+    expect((await page("f.pdv=cl003")).ids).toEqual(["v5"]);
+    expect((await page("f.start=2026-12-20")).ids).toEqual(["v4"]);
+    expect((await page("f.status=COMPLETED&f.promoter=ana")).ids).toEqual(["v1"]);
+  });
+
+  it("ordena pelo título antes de cortar a página", async () => {
+    expect((await page("f.status=COMPLETED&csort=promoter&cdir=desc")).ids).toEqual(["v5", "v3", "v1"]);
+    expect((await page("f.promoter=bruno&csort=start&cdir=asc")).ids).toEqual(["v3", "v4"]);
+  });
+
+  it("soma com os filtros do topo e diz que olhou tudo", async () => {
+    const found = await page(`promoterId=${ana.id}&f.pdv=central`);
+    expect(found.ids).toEqual(["v1"]);
+    expect(found.body).toMatchObject({ page: 1, hasMore: false, truncated: false });
+  });
+
+  it("a coluna Fotos filtra por completas ou faltando", async () => {
+    expect((await page("f.photos=complete")).ids).toEqual([]);
+    expect((await page("f.photos=missing")).ids).toHaveLength(5);
+  });
+
+  it("a exportação sai com o mesmo recorte", async () => {
+    const res = await h.request("/api/exports", { method: "POST", token: admin.token, body: { report: "visits", format: "xlsx", query: "f.pdv=padaria&csort=promoter&cdir=desc" } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json.rows.map((row: Record<string, unknown>) => row.promoter)).toEqual(["Bruno", "Ana"]);
+    expect(res.json.filters).toContainEqual(["Colunas", "PDV: padaria · ordem: Promotor decrescente"]);
+  });
+});

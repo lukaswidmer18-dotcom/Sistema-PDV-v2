@@ -11,7 +11,7 @@ import { shownDate, useContentReport } from "./use-content-report";
 
 type Row = Record<string, string | number | null>;
 type Report = {
-  generatedAt: string; page: number; hasMore: boolean; view: ContentView;
+  generatedAt: string; page: number; hasMore: boolean; truncated?: boolean; view: ContentView;
   totals: { boxes: number; visits: number; promoters: number; pdvs: number };
   columns: Array<{ key: string; label: string }>; rows: Row[];
 };
@@ -58,6 +58,7 @@ export function ContentBoxesTab({ options }: { options: ContentOptions }) {
       <div className="table-wrap">
         {report || loading ? (
           <ContentReportTable
+            view={report?.view ?? filters.view} control={state.columns}
             columns={report?.columns ?? []} rows={report?.rows ?? []} sortable={BOXES_SORTS[report?.view ?? filters.view].keys}
             sort={filters.sort} dir={filters.dir} onSort={state.sortBy} renderCell={cell} loading={loading}
             empty={{ title: "Nenhuma caixa aberta no recorte", description: "Nenhuma Visita com caixas abertas registradas neste período e com estes filtros." }}
@@ -67,7 +68,7 @@ export function ContentBoxesTab({ options }: { options: ContentOptions }) {
           />
         ) : null}
       </div>
-      {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} /> : null}
+      {report ? <ContentPagination page={filters.page} hasMore={report.hasMore} loading={loading} onPage={state.goToPage} control={state.columns} truncated={report.truncated} /> : null}
     </VisitDetailSwap>
   );
 }

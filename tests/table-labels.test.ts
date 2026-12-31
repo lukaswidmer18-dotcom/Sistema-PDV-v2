@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellLabels } from "../src/table-labels";
+import { cellLabels, headerRowIndex } from "../src/table-labels";
 
 const header = (text: string, span = 1) => ({ text, span });
 
@@ -24,5 +24,13 @@ describe("rótulos da tabela no celular", () => {
 
   it("tira a seta de ordenação do nome da coluna", () => {
     expect(cellLabels([header("Promotor ▲"), header("Caixas ▼")], [1, 1])).toEqual(["Promotor", "Caixas"]);
+  });
+});
+
+describe("qual linha do cabeçalho dá o nome das colunas", () => {
+  it("pula as linhas de filtro, e sem filtro continua sendo a última", () => {
+    expect(headerRowIndex(["", "column-extra-row column-toggle-row", "column-extra-row column-filter-row"])).toBe(0);
+    expect(headerRowIndex(["grupos", ""])).toBe(1);
+    expect(headerRowIndex([])).toBe(-1);
   });
 });

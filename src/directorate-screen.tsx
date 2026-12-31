@@ -4,6 +4,19 @@ import { errorMessage, requestJson } from "./api-client";
 import { ErrorNotice, PanelHeading } from "./app-shared";
 import { variationLabel, type DirectorateOverview } from "./overview-domain";
 import { RegionTable, dayLabel, overdueLabel, percentLabel, scoreLabel } from "./overview-parts";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnView } from "./use-column-view";
+import type { Column } from "./column-view";
+
+type DegustationLine = DirectorateOverview["degustation"]["regions"][number];
+
+const DEGUSTATION_COLUMNS: readonly Column<DegustationLine>[] = [
+  { key: "name", label: "Região do PDV", kind: "text", value: (row) => row.name },
+  { key: "pending", label: "Pendentes", kind: "number", value: (row) => row.pending },
+  { key: "overdue", label: "Pendentes com data vencida", kind: "number", value: (row) => row.overdue },
+  { key: "approved", label: "Aprovadas", kind: "number", value: (row) => row.approved },
+  { key: "rejected", label: "Recusadas", kind: "number", value: (row) => row.rejected },
+];
 
 /** Resumo da Diretoria (ticket 05): só somas e contagens. Hoje ela é de uma Empresa; somar várias é o ticket 16. */
 export function DirectorateScreen({ companyName }: { companyName: string }) {
@@ -11,6 +24,7 @@ export function DirectorateScreen({ companyName }: { companyName: string }) {
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const degustation = useColumnView(overview?.degustation.regions ?? [], DEGUSTATION_COLUMNS);
   useEffect(() => {
     let current = true;
     setError("");
@@ -63,13 +77,16 @@ export function DirectorateScreen({ companyName }: { companyName: string }) {
             {overview.degustation.regions.length ? (
               <div className="performance-table-wrap">
                 <table>
-                  <thead><tr><th>Região do PDV</th><th>Pendentes</th><th>Pendentes com data vencida</th><th>Aprovadas</th><th>Recusadas</th></tr></thead>
+                  <ColumnHead columns={DEGUSTATION_COLUMNS} state={degustation.state} onFilter={degustation.setFilter} onSort={degustation.toggleSort} />
                   <tbody>
-                    {[...overview.degustation.regions, { name: "Total", ...overview.degustation.total }].map((row) => (
+                    {!degustation.rows.length && degustation.active ? <ColumnEmptyRow span={DEGUSTATION_COLUMNS.length} active onClear={degustation.clear} message="" /> : null}
+                    {/* O Total é o da Empresa: fica preso no fim, fora do filtro e da ordem. */}
+                    {[...degustation.rows, { name: "Total", ...overview.degustation.total }].map((row) => (
                       <tr key={row.name}><td><strong>{row.name}</strong></td><td>{row.pending}</td><td>{row.overdue}</td><td>{row.approved}</td><td>{row.rejected}</td></tr>
                     ))}
                   </tbody>
                 </table>
+                <TableFooter label="Páginas de Degustações" active={degustation.active} onClear={degustation.clear} page={degustation.page} hasMore={degustation.hasMore} loading={false} onPage={degustation.goToPage} />
               </div>
             ) : <p className="performance-empty">Nenhuma Degustação pendente ou deste mês.</p>}
           </section>

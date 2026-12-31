@@ -5,6 +5,9 @@ import type { SystemDialogRequest } from "./system-dialog";
 import {
   DEFAULT_TERM_TITLE, checkTermForm, latestVersion, publishTermDialog, termPublishedLabel, termStatusLabel, type MasterTermVersion,
 } from "./master-consent-term-copy";
+import { ColumnEmptyRow, ColumnHead, TableFooter } from "./column-head";
+import { useColumnView } from "./use-column-view";
+import type { Column } from "./column-view";
 
 type CompanyRow = { id: string; name: string; customer_name: string; d1_provisioned: number };
 
@@ -13,16 +16,27 @@ interface MasterConsentTermsProps {
   ask: (request: SystemDialogRequest) => void;
 }
 
+/** O termo vigente é lido linha a linha, por Empresa: só Cliente e Empresa filtram. */
+const COLUMNS: readonly Column<CompanyRow>[] = [
+  { key: "customer", label: "Cliente", kind: "text", value: (company) => company.customer_name },
+  { key: "company", label: "Empresa", kind: "text", value: (company) => company.name },
+  { key: "term", label: "Termo vigente" },
+  { key: "published", label: "Publicado" },
+  { key: "actions", label: "Ações" },
+];
+
 /** Seção "Termo de ciência" da Central: a versão vigente de cada Empresa e o formulário que publica a seguinte. Só o Master chega aqui. */
 export function MasterConsentTerms({ companies, ask }: MasterConsentTermsProps) {
+  const view = useColumnView(companies, COLUMNS);
   return <section className="panel data-panel master-list">
     <p className="eyebrow">Política da Empresa</p>
     <h2>Termo de ciência</h2>
     <p className="lede compact">Sem o termo da versão vigente aceito, o Promotor não abre Jornada e o app não lê a localização. Cada Empresa tem o seu, com versão; só o Master publica. Antes do aval do jurídico, use texto de teste.</p>
     <div className="table-wrap"><table>
-      <thead><tr><th>Cliente</th><th>Empresa</th><th>Termo vigente</th><th>Publicado</th><th>Ações</th></tr></thead>
-      <tbody>{companies.map((company) => <ConsentTermRow key={company.id} company={company} ask={ask} />)}</tbody>
+      <ColumnHead columns={COLUMNS} state={view.state} onFilter={view.setFilter} onSort={view.toggleSort} />
+      <tbody>{!view.rows.length && view.active ? <ColumnEmptyRow span={COLUMNS.length} active onClear={view.clear} message="" /> : null}{view.rows.map((company) => <ConsentTermRow key={company.id} company={company} ask={ask} />)}</tbody>
     </table></div>
+    <TableFooter label="Páginas de termos" active={view.active} onClear={view.clear} page={view.page} hasMore={view.hasMore} loading={false} onPage={view.goToPage} />
   </section>;
 }
 
