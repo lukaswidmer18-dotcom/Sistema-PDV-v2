@@ -29,6 +29,8 @@ Na Central do ambiente, cadastre um Cliente e uma Empresa. Para cada Empresa:
 6. Na Central Master do ambiente, selecione **Validar banco**. A API confere binding, tabelas e Empresa local antes de marcar o banco como pronto. Sem o passo 5 publicado ela recusa com "Binding da Empresa não está incluído nesta versão do Worker".
 7. Crie o primeiro Admin e, depois, habilite o suporte para a Empresa.
 
+**Corrigir cadastro.** A Central edita nome do Cliente, contato, e-mail, telefone e nome da Empresa. O nome da Empresa vai também para o banco dela quando ele já está publicado. Não mude o nome entre o passo 4 e o passo 6: o banco ainda guarda o nome antigo e a validação recusa. Se acontecer, volte o nome, valide e renomeie depois.
+
 ### Copiar dados de teste de um ambiente para outro
 
 Só quando a pessoa pediu. Ensaie com leitura primeiro (dry-run) e confira as contagens por tabela no fim. Armadilhas já encontradas:

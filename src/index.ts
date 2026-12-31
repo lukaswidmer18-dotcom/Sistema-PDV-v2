@@ -262,6 +262,12 @@ async function sessionCompanyDatabase(c:AuthContext,companyId:string){
   }
 }
 function companyBindingName(companyId:string){return `COMPANY_${companyId.replace(/[^a-zA-Z0-9]/g,"_").toUpperCase()}`;}
+/** Espelho do nome no banco da Empresa; sem banco publicado neste ambiente não há o que atualizar. */
+async function renameInCompanyDatabase(c:AuthContext,companyId:string,name:string){
+  const db=c.env[companyBindingName(companyId)] as D1Database|undefined;
+  if(!db||typeof db.prepare!=="function")return;
+  await db.prepare("UPDATE companies SET name=?1 WHERE id=?2").bind(name,companyId).run();
+}
 function operationDatabase(c:AuthContext){
   const db=c.get("companyDb");
   if(!db)throw new Error("Banco da Empresa não definido nesta requisição: a rota precisa autenticar com requireUser antes de acessar dados operacionais");
@@ -465,10 +471,14 @@ app.patch("/master/customers/:id", async (c) => {
   if (body.billingStatus !== undefined && !["manual","paid","pending","overdue"].includes(String(body.billingStatus))) return bad(c, "Status de cobrança inválido");
   if (body.status !== undefined && !["active","suspended"].includes(String(body.status))) return bad(c, "Status do Cliente inválido");
   if (body.nextBillingAt !== undefined && body.nextBillingAt !== "" && !isRealCalendarDate(String(body.nextBillingAt))) return bad(c,"Informe a próxima cobrança como uma data válida (AAAA-MM-DD)");
+  // A Central manda só o campo alterado: cada um é validado apenas quando vem.
   const contactEmail = body.contactEmail === undefined ? undefined : cleanText(body.contactEmail,160).toLowerCase();
-  if (!contactEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return bad(c, "Informe o e-mail valido do primeiro administrador");
+  if (contactEmail !== undefined && !isValidEmail(contactEmail)) return bad(c, "Informe o e-mail valido do primeiro administrador");
+  if (body.name !== undefined && !cleanText(body.name,140)) return bad(c, "Informe o nome do Cliente");
+  const contactName = body.contactName === undefined ? undefined : normalizePersonName(body.contactName);
+  if (contactName !== undefined && !validPersonName(contactName)) return bad(c, "Informe um nome do contato válido");
   await c.env.DB.prepare(`UPDATE customers SET name=COALESCE(?1,name),contact_name=COALESCE(?2,contact_name),contact_email=COALESCE(?3,contact_email),phone=COALESCE(?4,phone),plan_name=COALESCE(?5,plan_name),billing_status=COALESCE(?6,billing_status),billing_notes=COALESCE(?7,billing_notes),next_billing_at=COALESCE(?8,next_billing_at),status=COALESCE(?9,status),updated_at=datetime('now') WHERE id=?10`)
-    .bind(body.name === undefined ? null : cleanText(body.name,140),body.contactName === undefined ? null : cleanText(body.contactName,120),contactEmail === undefined ? null : contactEmail,body.phone === undefined ? null : cleanText(body.phone,50),body.planName === undefined ? null : cleanText(body.planName,100),body.billingStatus ?? null,body.billingNotes === undefined ? null : cleanText(body.billingNotes,500),body.nextBillingAt === undefined ? null : cleanText(body.nextBillingAt,30),body.status ?? null,id).run();
+    .bind(body.name === undefined ? null : cleanText(body.name,140),contactName ?? null,contactEmail ?? null,body.phone === undefined ? null : cleanText(body.phone,50),body.planName === undefined ? null : cleanText(body.planName,100),body.billingStatus ?? null,body.billingNotes === undefined ? null : cleanText(body.billingNotes,500),body.nextBillingAt === undefined ? null : cleanText(body.nextBillingAt,30),body.status ?? null,id).run();
   await writeMasterAudit(c, master.id, "customer.update", { customerId: id, detail: "Dados comerciais atualizados" });
   return c.json({ ok: true });
 });
@@ -489,6 +499,11 @@ app.patch("/master/companies/:id", async (c) => {
   const body = await readJsonObject<{ name?: unknown; status?: unknown; planName?: unknown }>(c.req); if (!body) return bad(c, "Corpo da requisição inválido");
   if (body.status !== undefined && !["active","suspended"].includes(String(body.status))) return bad(c, "Status da Empresa inválido");
   if (body.name !== undefined && !cleanText(body.name,140)) return bad(c,"Informe o nome da Empresa");
+  // O banco da Empresa vai primeiro: se falhar, a Central não fica com um nome que o sistema não mostra.
+  if (body.name !== undefined) {
+    try { await renameInCompanyDatabase(c, companyId, cleanText(body.name,140)); }
+    catch { return c.json({ error: "Não foi possível mudar o nome no banco da Empresa" }, 409); }
+  }
   await c.env.DB.prepare("UPDATE companies SET name=COALESCE(?1,name),status=COALESCE(?2,status),plan_name=COALESCE(?3,plan_name) WHERE id=?4")
     .bind(body.name === undefined ? null : cleanText(body.name,140),body.status ?? null,body.planName === undefined ? null : cleanText(body.planName,100),companyId).run();
   await writeMasterAudit(c,master.id,"company.update",{customerId:company.customer_id ?? undefined,companyId,detail:"Empresa atualizada"});
